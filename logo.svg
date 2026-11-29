@@ -1,27 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Boîte ouverte rouge corail">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Boîte ouverte corail">
   <defs>
-    <clipPath id="body">
-      <path d="M57 181 L455 181 L437 331 Q436 347 421 356 L273 436 Q256 445 239 436 L91 356 Q76 347 75 331 Z"/>
+    <clipPath id="corps">
+      <path d="M84 188 L428 188 L422 326 Q419 354 396 367 L284 431 Q256 445 228 431 L116 367 Q93 354 90 326 Z"/>
     </clipPath>
-    <clipPath id="opening">
-      <path d="M246 106 Q256 101 266 106 L408 180 Q416 184 408 188 L266 263 Q256 268 246 263 L104 188 Q96 184 104 180 Z"/>
+    <clipPath id="creux">
+      <path d="M282.8 121.4 L373.2 166.6 Q400 180 373.2 193.4 L282.8 238.6 Q256 252 229.2 238.6 L138.8 193.4 Q112 180 138.8 166.6 L229.2 121.4 Q256 108 282.8 121.4 Z"/>
     </clipPath>
   </defs>
-  <!-- Tapered body, with two solid faces. -->
-  <g clip-path="url(#body)">
-    <path fill="#F2695D" d="M45 170 H256 V450 H45 Z"/>
-    <path fill="#D94A48" d="M256 170 H467 V450 H256 Z"/>
-    <path d="M256 276 V440" fill="none" stroke="#48262C" stroke-width="10" stroke-linecap="round"/>
+  <!-- corps dodu, deux faces -->
+  <g clip-path="url(#corps)">
+    <path fill="#FF7A6B" d="M40 170 H256 V460 H40 Z"/>
+    <path fill="#E5524E" d="M256 170 H472 V460 H256 Z"/>
   </g>
-  <path d="M57 181 L455 181 L437 331 Q436 347 421 356 L273 436 Q256 445 239 436 L91 356 Q76 347 75 331 Z" fill="none" stroke="#48262C" stroke-width="12" stroke-linejoin="round"/>
-  <!-- Continuous rounded rim. -->
-  <path d="M239 77 Q256 68 273 77 L445 167 Q462 176 455 190 Q452 196 444 200 L273 290 Q256 299 239 290 L68 200 Q51 191 57 177 Q60 171 68 167 Z" fill="#FF8876" stroke="#48262C" stroke-width="12" stroke-linejoin="round"/>
-  <!-- Recess, with a visible floor and two interior walls. -->
-  <g clip-path="url(#opening)">
-    <path fill="#C64643" d="M90 97 H256 V280 H90 Z"/>
-    <path fill="#A33538" d="M256 97 H425 V280 H256 Z"/>
-    <path d="M91 270 L256 190 L421 270 L256 350 Z" fill="#E65A51"/>
-    <path d="M256 106 V190" stroke="#873134" stroke-width="5" stroke-linecap="round"/>
+  <path d="M256 284 V434" stroke="#4A2E37" stroke-width="12" stroke-linecap="round" opacity=".9"/>
+  <path d="M84 188 L428 188 L422 326 Q419 354 396 367 L284 431 Q256 445 228 431 L116 367 Q93 354 90 326 Z" fill="none" stroke="#4A2E37" stroke-width="15" stroke-linejoin="round"/>
+  <!-- rebord arrondi -->
+  <path d="M300.7 102.4 L411.3 157.6 Q456 180 411.3 202.4 L300.7 257.6 Q256 280 211.3 257.6 L100.7 202.4 Q56 180 100.7 157.6 L211.3 102.4 Q256 80 300.7 102.4 Z" fill="#FF9484" stroke="#4A2E37" stroke-width="15" stroke-linejoin="round"/>
+  <!-- creux : parois et fond -->
+  <g clip-path="url(#creux)">
+    <path fill="#CC4A47" d="M100 100 H256 V270 H100 Z"/>
+    <path fill="#AE3B3E" d="M256 100 H412 V270 H256 Z"/>
+    <path d="M104 262 Q256 160 408 262 Q256 364 104 262 Z" fill="#EE625A"/>
   </g>
-  <path d="M246 106 Q256 101 266 106 L408 180 Q416 184 408 188 L266 263 Q256 268 246 263 L104 188 Q96 184 104 180 Z" fill="none" stroke="#48262C" stroke-width="9" stroke-linejoin="round"/>
+  <path d="M282.8 121.4 L373.2 166.6 Q400 180 373.2 193.4 L282.8 238.6 Q256 252 229.2 238.6 L138.8 193.4 Q112 180 138.8 166.6 L229.2 121.4 Q256 108 282.8 121.4 Z" fill="none" stroke="#4A2E37" stroke-width="11" stroke-linejoin="round"/>
+  <!-- reflet de jouet sur le rebord et la face avant -->
+  <path d="M112 166 Q150 145 196 123" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" opacity=".55"/>
+  <path d="M104 236 Q106 290 118 330" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" opacity=".35"/>
 </svg>
