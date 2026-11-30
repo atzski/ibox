@@ -123,6 +123,21 @@
     radial-gradient(60% 55% at 85% 100%, color-mix(in srgb, var(--ibox-peach) 34%, transparent), transparent 70%),
     radial-gradient(50% 50% at 10% 95%, color-mix(in srgb, var(--ibox-mint) 34%, transparent), transparent 70%);
 
+  /*
+   * — Verre des fiches — (`.ibox-glass`, screens/gameTools.css) : surfaces translucides posées sur
+   * l'illustration du jeu, sans flou. Opacités réglées par « Visibilité des fonds »
+   * (`theme/backdropMix.ts`, posées sur <html> par App.tsx) ; reflet, liseré et ombre ici.
+   */
+  --glass-alpha: 0.66;
+  --glass-clear-alpha: 0.28;
+  --glass-gloss: light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.1));
+  --glass-gloss-key: light-dark(rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.12));
+  --glass-rim: light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.1));
+  --glass-rim-top: light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.22));
+  --glass-drop: light-dark(rgba(74, 46, 55, 0.4), rgba(0, 0, 0, 0.65));
+  /* halo du texte posé sur le verre clair (option de la fiche) */
+  --glass-halo: light-dark(rgba(255, 248, 246, 0.95), rgba(24, 16, 20, 0.9));
+
   /* — Espacements (base 4 px, en rem pour suivre l'échelle TV) — */
   --space-1: 0.25rem;
   --space-2: 0.5rem;

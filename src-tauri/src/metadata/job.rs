@@ -417,7 +417,15 @@ impl Job<'_> {
 
         if self.options.uses("launchbox") && launchbox::supports(&game.platform) {
             let has_full = has_media(conn, game.id, MediaKind::Full)?;
-            if let Some(images) = launchbox::box_images(conn, &game.platform, &game.title, pref)? {
+            // titre exact, puis sans mention de version (« … PC ») : mêmes essais que la fenêtre « Images du jeu »
+            let mut found = None;
+            for title in super::formats::title_variants(&game.title, &game.platform, &game.platform) {
+                found = launchbox::box_images(conn, &game.platform, &title, pref)?;
+                if found.is_some() {
+                    break;
+                }
+            }
+            if let Some(images) = found {
                 for (kind, url) in images {
                     let kind = match kind.as_str() {
                         "back" => MediaKind::Back,

@@ -10,6 +10,8 @@
  * qu'approximée. Photographies : voir `public/platforms/CREDITS.md`.
  */
 
+import { language } from "@/i18n/languages";
+
 export type ConsoleKind = "home" | "handheld" | "hybrid" | "arcade";
 
 /** full : bibliothèque + lancement ; discovery : fiche et émulateur, sans bibliothèque. */
@@ -546,18 +548,35 @@ export function consoleInfo(id: string): ConsoleInfo | undefined {
   return BY_ID.get(id);
 }
 
-/** Valeur technique dans la langue de l'interface (unités). */
+/**
+ * Texte d'une langue tierce (pt-BR, ja…) pour un texte français du catalogue : sa traduction dans
+ * `src/i18n/<langue>.ts`, sinon rien (l'appelant retombe sur l'anglais du catalogue). L'anglais
+ * du catalogue est repris tel quel dans `en.ts` (vérifié par `interface.test.ts`).
+ */
+function translated(fr: string, lang: string): string | undefined {
+  if (lang === "fr" || lang === "en") return undefined;
+  const out = language(lang)?.strings[fr];
+  return out && out.trim() ? out : undefined;
+}
+
+/** Histoire d'une console dans la langue de l'interface (anglais à défaut de traduction). */
+export function consoleHistory(info: ConsoleInfo, lang: string): string {
+  return lang === "fr" ? info.history.fr : (translated(info.history.fr, lang) ?? info.history.en);
+}
+
+/** Valeur technique dans la langue de l'interface (unités ; anglais à défaut de traduction). */
 export function localizeSpec(value: string, lang: string): string {
   if (lang === "fr") return value;
-  return value
+  return translated(value, lang) ?? value
     .replace(/(\d),(\d)/g, "$1.$2")
     .replace(/ Mo\b/g, " MB")
     .replace(/ Ko\b/g, " KB")
     .replace(/ Go\b/g, " GB")
     .replace(/ octets\b/g, " bytes")
     .replace(/de mémoire vidéo/g, "video memory")
-    .replace(/jusqu'à /gi, "up to ")
     .replace(/Jusqu'à /g, "Up to ")
+    .replace(/jusqu'à /g, "up to ")
+    .replace(/ à (?=\d)/g, " to ")
     .replace(/ et /g, " and ")
     .replace(/ cœurs/g, " cores")
     .replace(/double cœur/g, "dual-core")

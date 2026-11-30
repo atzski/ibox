@@ -1,4 +1,4 @@
-import { FALLBACK_LANG, SOURCE_LANG, language, offeredLanguages, pickLanguage, type Lang } from "./languages";
+import { FALLBACK_LANG, SOURCE_LANG, intlLocale, language, offeredLanguages, pickLanguage, type Lang } from "./languages";
 
 export { LANGUAGES, offeredLanguages, intlLocale, share, type Lang, type Language } from "./languages";
 
@@ -167,4 +167,14 @@ export function defaultLang(): Lang {
   if (typeof navigator === "undefined") return FALLBACK_LANG;
   const preferred = navigator.languages?.length ? navigator.languages : [navigator.language];
   return pickLanguage(preferred.filter(Boolean), offeredLanguages());
+}
+
+/** Locale `Intl` de la langue de la page (nombres, dates) : `toLocaleString(uiLocale())`. */
+export function uiLocale(): string {
+  return intlLocale(active);
+}
+
+/** Unités de taille de la langue de la page (français : o, Ko, Mo… ; sinon B, KB, MB…). */
+export function byteUnits(): readonly string[] {
+  return active === SOURCE_LANG ? ["o", "Ko", "Mo", "Go", "To"] : ["B", "KB", "MB", "GB", "TB"];
 }

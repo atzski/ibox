@@ -287,7 +287,7 @@ export function GroupChatView({ group, onLeft }: { group: ChatGroup; onLeft: () 
 
       <AnimatePresence initial={false}>{panel && <MembersPanel group={group} onLeft={onLeft} onClose={() => setPanel(false)} />}</AnimatePresence>
 
-      <div ref={list} data-no-i18n className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-4 pb-3">
+      <div ref={list} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-4 pb-3">
         {items === null ? (
           <div className="flex justify-center pt-10">
             <TypingDots />
@@ -312,7 +312,7 @@ export function GroupChatView({ group, onLeft }: { group: ChatGroup; onLeft: () 
                   <span className="w-7 shrink-0 self-end">{showName && <PlayerLink player={m.displayName && m.fromId ? { id: m.fromId, name: m.displayName, avatar: author?.avatar ?? null } : null}><Avatar size={28} choice={author?.avatar ?? null} name={m.displayName ?? "?"} /></PlayerLink>}</span>
                 )}
                 <div className={`flex max-w-[78%] flex-col ${m.mine ? "items-end" : "items-start"}`}>
-                  {showName && <span className="mb-0.5 ml-1 text-[0.72rem] font-extrabold text-ink-soft">{m.displayName && m.fromId ? <PlayerLink player={{ id: m.fromId, name: m.displayName, avatar: author?.avatar ?? null }} className="!rounded-md hover:underline">{m.displayName}</PlayerLink> : "Ancien membre"}</span>}
+                  {showName && <span className="mb-0.5 ml-1 text-[0.72rem] font-extrabold text-ink-soft">{m.displayName && m.fromId ? <PlayerLink player={{ id: m.fromId, name: m.displayName, avatar: author?.avatar ?? null }} className="!rounded-md hover:underline"><span data-no-i18n>{m.displayName}</span></PlayerLink> : "Ancien membre"}</span>}
                   {m.failed ? (
                     <button
                       type="button"
@@ -321,12 +321,12 @@ export function GroupChatView({ group, onLeft }: { group: ChatGroup; onLeft: () 
                       className={`rounded-[1.2rem] px-3.5 py-2 text-left text-[0.92rem] font-semibold break-words whitespace-pre-wrap ${m.mine ? "rounded-br-md bg-[linear-gradient(135deg,#88CBF5,#B5A0E9)] text-white" : "rounded-bl-md bg-cream-deep text-ink"} ${m.pending ? "opacity-60" : ""} ${m.failed ? "ring-2 ring-peach-deep" : ""}`}
                   
                     >
-                      {m.body}
+                      <span data-no-i18n>{m.body}</span>
                     </button>
                   ) : (
                     <div title={new Date(m.createdAt).toLocaleString()} className={`rounded-[1.2rem] px-3.5 py-2 text-left text-[0.92rem] font-semibold break-words whitespace-pre-wrap ${m.mine ? "rounded-br-md bg-[linear-gradient(135deg,#88CBF5,#B5A0E9)] text-white" : "rounded-bl-md bg-cream-deep text-ink"} ${m.pending ? "opacity-60" : ""} ${m.failed ? "ring-2 ring-peach-deep" : ""}`}
                   >
-                      <RichText text={m.body} people={people} />
+                      <span data-no-i18n><RichText text={m.body} people={people} /></span>
                     </div>
                   )}
                   {m.failed && <span className="mt-0.5 text-[0.7rem] font-bold text-peach-deep">Non envoyé · touchez pour réessayer</span>}

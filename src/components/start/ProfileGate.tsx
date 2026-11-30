@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { input } from "@/input/InputController";
+import { useNavRoot } from "@/input/useInput";
 import { rememberedFocus, useNav } from "@/app/navigation";
 import { Avatar } from "@/components/profile/Avatar";
 import { Button } from "@/components/ui/Button";
@@ -21,6 +22,7 @@ import { sound } from "@/services/sound";
  * entièrement utilisable à la manette.
  */
 export function ProfileGate() {
+  const navRoot = useNavRoot();
   // la liste se relit à chaque rendu : elle suit les ajouts et suppressions
   useSettings((s) => s.profiles);
   const activeId = useSettings((s) => s.activeProfileId);
@@ -70,7 +72,7 @@ export function ProfileGate() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, transition: TWEEN.exit }}
-      data-nav-root
+      {...navRoot}
     >
       <motion.img src="/logo.svg" alt="iBox" width={64} height={64} initial={{ y: -12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.05 }} />
       <h1 className="mt-6 font-display text-[2.4rem] font-semibold text-ink">Qui joue ?</h1>

@@ -110,8 +110,10 @@ pub struct CandidatesPage {
     pub items: Vec<Candidate>,
     /// Console dont les jaquettes sont proposées (celle du jeu par défaut).
     pub format: String,
-    /// Adresse de l'image trouvée par iBox au départ, quand elle a été remplacée.
+    /// Adresse de l'image trouvée par iBox (« Trouvée par iBox »), actuelle ou remplacée depuis.
     pub auto_url: Option<String>,
+    /// Adresse d'origine de l'image actuelle, si elle vient d'une source.
+    pub current_url: Option<String>,
     /// Sources qui n'ont pas répondu (les autres propositions restent affichées).
     pub notes: Vec<String>,
 }
@@ -166,23 +168,20 @@ pub async fn media_candidates(
         let wanted = query.clone().unwrap_or_else(|| formats::title_for_format(&title, &platform, &format));
         let mut notes: Vec<String> = Vec::new();
 
-        // l'image trouvée par iBox au départ, si elle a été remplacée
+        // l'image trouvée par iBox (actuelle, ou remplacée depuis par un choix)
         let auto = match query {
             Some(_) => None,
-            None => st.media.auto_origin(conn, game_id, kind)?.filter(|(_, url)| steamgriddb::allowed_image_host(url)).map(|(source, url)| Candidate {
-                provider: provider_id(&source),
-                kind,
-                thumb: url.clone(),
-                url,
-                label: String::new(),
-                width: None,
-                height: None,
-                score: 1.0,
-                source_game: None,
-                console: None,
-            }),
+            None => match st.media.auto_origin(conn, game_id, kind)?.filter(|(_, url)| steamgriddb::allowed_image_host(url)) {
+                Some((source, url)) => {
+                    // console de la boîte d'origine, quand la source la connaît (LaunchBox)
+                    let console = launchbox::games_of_images(conn, std::slice::from_ref(&url))?.into_iter().next().map(|g| g.2);
+                    Some(Candidate { provider: provider_id(&source), kind, thumb: url.clone(), url, label: String::new(), width: None, height: None, score: 1.0, source_game: None, console })
+                }
+                None => None,
+            },
         };
         let auto_url = auto.as_ref().map(|c| c.url.clone());
+        let current_url = st.media.current_ref(conn, game_id, kind)?;
 
         // iiDB (clé de l'utilisateur) : galerie du jeu reconnu, toutes consoles
         let mut iidb = Vec::new();
@@ -227,11 +226,37 @@ pub async fn media_candidates(
             }
         }
         if options.uses("launchbox") && plan.launchbox {
+            let mut list = Vec::new();
+            if query.is_none() {
+                // la boîte dont iBox a déjà posé des images (tranche, dos…) : ses autres faces
+                for game in launchbox::games_of_images(conn, &st.media.launchbox_refs(conn, game_id)?)? {
+                    list.extend(launchbox::game_candidates(conn, &game, &format, kind, 1.0, pref)?);
+                }
+            }
+            // puis par le titre : exact, puis sans mention de version (« … PC »), comme la recherche automatique
+            let titles = match &query {
+                Some(q) => vec![q.clone()],
+                None => formats::title_variants(&title, &platform, &format),
+            };
+            for t in titles {
+                let found = launchbox::candidates(conn, &format, &t, kind, query.is_some(), pref)?;
+                let hit = found.iter().any(|c| c.console.as_deref() == Some(format.as_str()));
+                list.extend(found);
+                if hit {
+                    break;
+                }
+            }
             // pour une autre console que celle du jeu : seulement ses boîtes à elle
-            let list = launchbox::candidates(conn, &format, &wanted, kind, query.is_some(), pref)?;
             boxes.extend(list.into_iter().filter(|c| own || c.console.as_deref() == Some(format.as_str())));
         }
-        if options.uses("gametdb") && plan.gametdb && query.is_none() {
+        if options.uses("gametdb") && plan.gametdb && query.is_none() && kind == MediaKind::Disc {
+            for url in gametdb::disc_urls(conn, &platform, serial.as_deref(), &title)? {
+                let region = url.split('/').rev().nth(1).unwrap_or("").to_string();
+                let label = format!("GameTDB · {region}{}", if url.contains("/disccustom/") { " · retouchée" } else { "" });
+                boxes.push(Candidate { provider: "gametdb", kind, thumb: url.clone(), url, label, width: None, height: None, score: 1.0, source_game: None, console: Some(platform.clone()) });
+            }
+        }
+        if options.uses("gametdb") && plan.gametdb && query.is_none() && kind == MediaKind::Full {
             for url in gametdb::full_cover_urls(conn, &platform, serial.as_deref(), &title)? {
                 let region = url.split('/').rev().nth(1).unwrap_or("").to_string();
                 let hd = url.contains("coverfullHQ");
@@ -287,7 +312,7 @@ pub async fn media_candidates(
                 return Err(MetaError::Invalid(notes.join(" · ")));
             }
         }
-        Ok(CandidatesPage { items, format, auto_url, notes })
+        Ok(CandidatesPage { items, format, auto_url, current_url, notes })
     })
     .await
 }

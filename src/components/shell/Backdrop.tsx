@@ -14,6 +14,7 @@ import { useWallpaperUrl } from "@/services/wallpaper";
 import { presetById, type HomePreset } from "@/services/homeBackgrounds";
 import { usePerformanceMode } from "@/services/performance";
 import { useSoftenedImage } from "@/art/soften";
+import { backdropLevel, backdropOpacity } from "@/theme/backdropMix";
 
 /**
  * Arrière-plan vivant : fond crème, halos pastel qui dérivent lentement et
@@ -66,6 +67,7 @@ export function Backdrop({ home = false }: { home?: boolean }) {
   const fixedImage = bgStyle === "image" ? (wallpaper ?? customPlatformHero) : null;
   const shownGame = bgStyle === "calm" ? null : bgStyle === "image" ? customGame : game;
   const layer = useBackdropLayer(shownGame);
+  const sheetArt = stage && !preset && (!!fixedImage || !!layer?.hero);
 
   // sans console ni jeu : le ciel suit l'heure (matin pêche, jour ciel, soir lavande, nuit bleu profond)
   const sky = useSkyOfTheDay();
@@ -88,6 +90,8 @@ export function Backdrop({ home = false }: { home?: boolean }) {
     return () => window.removeEventListener("pointermove", onMove);
   }, [px, py, reduced]);
 
+  // Paramètres › Apparence › Visibilité des fonds : dose de l'image face au voile crème
+  const level = backdropLevel(useSettings((s) => s.backdropVisibility));
   const transition = { duration: 1.1, ease: EASE.out } as const;
 
   return (
@@ -111,20 +115,23 @@ export function Backdrop({ home = false }: { home?: boolean }) {
       />
 
       <AnimatePresence initial={false}>
-        {preset && <PresetBackdrop key={`preset|${preset.id}`} preset={preset} reduced={reduced} dark={dark} />}
+        {preset && <PresetBackdrop key={`preset|${preset.id}`} preset={preset} reduced={reduced} dark={dark} level={level} />}
       </AnimatePresence>
 
       <motion.div className="absolute -inset-[3%]" style={{ x: sx, y: sy }}>
         <AnimatePresence initial={false}>
           {preset ? null : fixedImage ? (
-            <GameBackdrop key={`p|${fixedImage}`} src={fixedImage} hero stage={stage || onHome} dark={dark} reduced={reduced} vivid={onHome} soft={home} />
+            <GameBackdrop key={`p|${fixedImage}`} src={fixedImage} hero stage={stage || onHome} dark={dark} reduced={reduced} vivid={onHome} soft={home} level={level} />
           ) : (
-            shownGame && layer && <GameBackdrop key={layer.key} src={layer.src} hero={layer.hero} stage={stage} dark={dark} reduced={reduced} soft={home} />
+            shownGame && layer && <GameBackdrop key={layer.key} src={layer.src} hero={layer.hero} stage={stage} dark={dark} reduced={reduced} soft={home} level={level} />
           )}
         </AnimatePresence>
       </motion.div>
 
-      <AmbientShapes />
+      {/* fiche avec illustration : l'image est le décor, les petites formes s'effacent */}
+      <div className={`absolute inset-0 transition-opacity duration-700 ${sheetArt ? "opacity-0" : ""}`}>
+        <AmbientShapes />
+      </div>
 
       {/* trame de points très légère */}
       <div className="absolute inset-0 bg-[radial-gradient(var(--ibox-dots)_1px,transparent_1.2px)] [background-size:28px_28px] [mask-image:linear-gradient(to_bottom,black,transparent_75%)]" />
@@ -206,12 +213,13 @@ function useBackdropLayer(game: Game | null): Layer | null {
 
 /** Image d'ambiance d'un jeu (déjà décodée). */
 /** Motif iBox de l'accueil : plein écran, qui glisse doucement. */
-function PresetBackdrop({ preset, reduced, dark }: { preset: HomePreset; reduced: boolean; dark: boolean }) {
+function PresetBackdrop({ preset, reduced, dark, level }: { preset: HomePreset; reduced: boolean; dark: boolean; level: number }) {
   return (
     <motion.div
       className="absolute inset-0"
       initial={{ opacity: 0 }}
-      animate={{ opacity: dark && !preset.dark ? 0.55 : 0.92 }}
+      // motif clair la nuit : nettement atténué pour ne pas éblouir
+      animate={{ opacity: backdropOpacity("pattern", level, false) * (dark && !preset.dark ? 0.6 : 1) }}
       exit={{ opacity: 0 }}
       transition={{ duration: reduced ? 0 : 0.8, ease: EASE.out }}
     >
@@ -229,12 +237,13 @@ function PresetBackdrop({ preset, reduced, dark }: { preset: HomePreset; reduced
   );
 }
 
-function GameBackdrop({ src, hero, stage, dark, reduced, vivid = false, soft = false }: { src: string; hero: boolean; stage: boolean; dark: boolean; reduced: boolean; vivid?: boolean; soft?: boolean }) {
+function GameBackdrop({ src, hero, stage, dark, reduced, level, vivid = false, soft = false }: { src: string; hero: boolean; stage: boolean; dark: boolean; reduced: boolean; level: number; vivid?: boolean; soft?: boolean }) {
   // Fond large : net sur la fiche, adouci ailleurs. Jaquette : simple halo coloré.
   // Fond choisi pour l'accueil : bien visible, presque sans voile.
   // accueil : le grand fond n'est qu'à peine adouci, pour qu'on en profite derrière les cases
   const blur = hero ? (soft ? 2 : stage ? 0 : 10) : 60;
-  const opacity = (vivid ? 0.82 : hero ? (stage ? 0.5 : 0.36) : 0.5) * (dark ? 0.8 : 1);
+  // fiche d'un jeu : l'illustration est le décor, bien visible sous le verre (réglage « Visibilité des fonds »)
+  const opacity = backdropOpacity(vivid ? "fixed" : hero ? (stage ? "sheet" : "ambient") : "cover", level, dark);
   // mode performance : l'image est adoucie une fois (bitmap réduit, saturation comprise) au lieu
   // d'un filtre de flou recalculé à chaque image du mouvement de caméra ; à défaut, le filtre reste
   const lite = usePerformanceMode() && blur > 0;
@@ -259,6 +268,9 @@ function GameBackdrop({ src, hero, stage, dark, reduced, vivid = false, soft = f
             filter: baked ? undefined : blur ? `blur(${blur}px) saturate(1.15)` : "saturate(1.05)",
             maskImage: vivid
               ? "linear-gradient(to bottom, black 0%, black 70%, rgba(0,0,0,0.55) 100%)"
+              : hero && stage
+              ? // fiche : l'illustration couvre tout l'écran, à peine fondue tout en bas
+                "linear-gradient(to bottom, black 0%, black 62%, rgba(0,0,0,0.4) 100%)"
               : hero
               ? "linear-gradient(to bottom, black 0%, black 35%, transparent 92%)"
               : "radial-gradient(ellipse at 60% 40%, black 0%, transparent 75%)",

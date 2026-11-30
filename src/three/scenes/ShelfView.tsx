@@ -37,6 +37,7 @@ import { drawPath, pickDraw } from "@/domain/draw";
 import { DRAW_EVENT, drawPending, takeDraw } from "@/app/draw";
 import { MediaModal } from "@/components/library/MediaModal";
 import { usePlatformArt } from "@/services/platformArt";
+import { PERSPECTIVE, flowFov, flowWindow, rowPoses, rowReach, rowReference, type Pose } from "@/domain/flowWindow";
 
 /** Android : un boîtier de plus tous les tant de pixels glissés. */
 const SWIPE_STEP = 64;
@@ -52,20 +53,26 @@ import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 
 /** Durée de la sortie du boîtier avant d'afficher la fiche. */
 const PULL_MS = 430;
-/** Boîtiers montés de chaque côté de la sélection. */
-const WINDOW = 10;
 /** Place sur l'écran du centre de la rangée (fraction de la hauteur). */
 const TRACK_Y = 0.34;
 /** Hauteur d'un boîtier rangé, en fraction de la hauteur de la vue. */
 const CASE_SHARE = 0.46;
 /**
- * Vitrine de l'accueil : sans titre ni actions dessous, la rangée se pose un peu au-dessus du
- * milieu de la case (place pour le reflet au sol) et les boîtiers y sont plus grands.
+ * Vitrine de l'accueil : sans titre ni actions dessous, la rangée se pose au milieu de la case
+ * (les voisins restent sous le titre « Ma collection », le reflet tient dessous) et les boîtiers y
+ * sont plus grands.
  */
-const AMBIENT_TRACK_Y = 0.46;
+const AMBIENT_TRACK_Y = 0.5;
 const AMBIENT_SHARE = 0.66;
-/** Vitrine : fondu des boîtiers vers les bords gauche et droit. */
-const SIDE_FADE = "linear-gradient(90deg, transparent 0%, #000 17%, #000 83%, transparent 100%)";
+/**
+ * Vitrine : fondu des boîtiers vers les bords gauche et droit (17 % de chaque côté). `reach` : la
+ * rangée s'arrête avant le bord (case très large) ; le fondu se pose alors sur sa fin.
+ */
+const sideFade = (reach = 1) => {
+  const a = Math.round(50 * (1 - reach) * 10) / 10;
+  const b = Math.round((a + 17 * reach) * 10) / 10;
+  return `linear-gradient(90deg, transparent ${a}%, #000 ${b}%, #000 ${100 - b}%, transparent ${100 - a}%)`;
+};
 /** Durée du tour que fait le boîtier tiré au hasard. */
 const CHEER_MS = 820;
 /** Figures de la vitrine de l'accueil, jouées par le boîtier du milieu. */
@@ -85,11 +92,7 @@ const GROUP_STEP_MS = 85;
 export const TRICKS = Object.keys(TRICK_MS) as Trick[];
 /** Délai avant de charger le décor d'une sélection stabilisée. */
 const DECOR_SETTLE_MS = 300;
-/** Distance de la caméra, en largeurs de boîtier (perspective du carrousel). */
-const PERSPECTIVE = 7.5;
 const DEG = Math.PI / 180;
-
-type Pose = { x: number; y: number; z: number; ry: number };
 
 interface Shelf {
   id: string;
@@ -116,16 +119,6 @@ function buildShelves(games: Game[], mixed = false): Shelf[] {
   return [...map.entries()]
     .sort((a, b) => b[1].length - a[1].length)
     .map(([id, list]) => ({ id, platform: requirePlatform(id), games: list, specs: list.map((g) => caseFor(g.platformId)) }));
-}
-
-/** Place d'un boîtier selon son écart à la sélection (bw, bd : largeur et épaisseur de référence). */
-function slotPose(d: number, bw: number, bd: number, tight = false): Pose {
-  if (d === 0) return { x: 0, y: 0, z: bw * 1.05, ry: 22 * DEG };
-  const ad = Math.abs(d);
-  const sg = Math.sign(d);
-  // vitrine de l'accueil (`tight`) : voisins collés au boîtier du milieu, rangée plus serrée
-  if (tight) return { x: sg * (bw * 0.94 + (ad - 1) * (bw * 0.16 + bd * 0.75)), y: 0, z: -bw * 0.55 - ad * bw * 0.025, ry: -sg * 62 * DEG };
-  return { x: sg * (bw * 1.22 + (ad - 1) * (bw * 0.22 + bd * 0.9)), y: 0, z: -bw * 0.7 - ad * bw * 0.025, ry: -sg * 60 * DEG };
 }
 
 // ——— Courbes ———
@@ -220,9 +213,9 @@ const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 -
 function FlowCase({
   game,
   offset,
+  pose,
   spec,
   bw,
-  bd,
   reduced,
   flipped,
   spin,
@@ -233,15 +226,16 @@ function FlowCase({
   flown,
   returning,
   entering,
-  tight = false,
   onClick,
   register,
+  vitrine = false,
 }: {
   game: Game;
   offset: number;
+  /** Place au repos dans la rangée (`rowPoses`). */
+  pose: Pose;
   spec: CaseSpec;
   bw: number;
-  bd: number;
   reduced: boolean;
   flipped: boolean;
   /** Rotation libre du boîtier choisi (stick droit), en radians. */
@@ -257,18 +251,19 @@ function FlowCase({
   returning: boolean;
   /** Arrivée de la rangée : les boîtiers se posent en vague. */
   entering: boolean;
-  /** Vitrine de l'accueil : rangée resserrée. */
-  tight?: boolean;
   onClick: () => void;
   register: (id: string, g: Group | null) => void;
+  /** Vitrine de l'accueil : boîtiers plus petits, textures moins fines. */
+  vitrine?: boolean;
 }) {
   const slot = useRef<Group>(null);
   const box = useRef<Group>(null);
-  const textures = useCaseTextures(game, spec);
+  // vitrine de l'accueil (case réduite) : faces deux fois moins fines, quatre fois moins de mémoire
+  const textures = useCaseTextures(game, spec, vitrine ? "vitrine" : "shelf");
   const [hover, setHover] = useState(false);
   const selected = offset === 0;
 
-  const rest = slotPose(offset, bw, bd, tight);
+  const rest = pose;
   const pulledPose: Pose = { x: 0, y: 0.32, z: rest.z + 2.1, ry: 0 };
   const tween = useRef<PoseTween | null>(null);
   if (!tween.current) {
@@ -512,7 +507,7 @@ function FlowCamera({ spec, reduced, trackY = TRACK_Y, share = CASE_SHARE }: { s
   const pointer = useThree((s) => s.pointer);
   const dist = PERSPECTIVE * spec.width;
   useLayoutEffect(() => {
-    camera.fov = (2 * Math.atan(spec.height / (share * 2 * dist))) / DEG;
+    camera.fov = flowFov(spec.height, dist, share);
     camera.setViewOffset(size.width, size.height, 0, (0.5 - trackY) * size.height, size.width, size.height);
     camera.updateProjectionMatrix();
   }, [camera, size.width, size.height, spec.height, dist, trackY, share]);
@@ -774,16 +769,45 @@ export function ShelfView({
   const playState = usePlayState(sel ?? games[0]);
   const first = shelf?.specs[0] ?? caseFor("gamecube");
   // Mixed shelves must fit every case independently of insertion order.
-  const ref = mixed && shelf ? shelf.specs.reduce((frame, spec) => ({
-    ...frame,
-    width: Math.max(frame.width, spec.width),
-    height: Math.max(frame.height, spec.height),
-    depth: Math.max(frame.depth, spec.depth),
-  }), first) : first;
+  // rangée mêlée : espacée sur la taille la plus courante, cadrée sur la plus haute (même résultat
+  // quel que soit l'ordre des jeux)
+  const ref = mixed && shelf ? rowReference(shelf.specs) : first;
 
   useEffect(() => {
     if (shelfIndex > shelves.length - 1) setShelfIndex(Math.max(0, shelves.length - 1));
   }, [shelves.length, shelfIndex]);
+
+  // format de la vue (largeur / hauteur) : sur un écran large (21:9, 32:9), le champ vertical fixe
+  // voit plus loin sur les côtés, et la rangée monte assez de boîtiers pour aller jusqu'aux bords
+  const view = useRef<HTMLDivElement>(null);
+  const [aspect, setAspect] = useState(16 / 9);
+  useLayoutEffect(() => {
+    const el = view.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) setAspect(Math.round((el.clientWidth / el.clientHeight) * 20) / 20);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [!!shelf]);
+  const frame = { aspect, bw: ref.width, bh: ref.height, bd: ref.depth, share: ambient ? AMBIENT_SHARE : CASE_SHARE, tight: ambient };
+  const span = flowWindow(frame);
+  const fade = ambient ? sideFade(rowReach(frame, span)) : "";
+  // écart de chaque jeu à la sélection ; la vitrine défile en boucle (après le dernier jeu revient
+  // le premier) : sa rangée boucle aussi, sinon elle se vidait d'un côté en fin de liste
+  const count = shelf?.games.length ?? 0;
+  const loop = ambient && count > 2 * span + 1;
+  const offsets = useMemo(
+    () => Array.from({ length: count }, (_, i) => {
+      let d = i - index;
+      if (loop) d = ((d % count) + count + Math.floor(count / 2)) % count - Math.floor(count / 2);
+      return Math.abs(d) > span ? null : d;
+    }),
+    [count, index, loop, span],
+  );
+  const poses = useMemo(() => (shelf ? rowPoses(shelf.specs, offsets, ref.width, ref.depth, ambient) : []), [shelf, offsets, ref.width, ref.depth, ambient]);
 
   useEffect(() => {
     if (!entering) return;
@@ -1103,6 +1127,7 @@ export function ShelfView({
 
   return (
     <div
+      ref={view}
       className="relative h-full overflow-hidden bg-[#07070c] text-[#f3f5fb] select-none"
       // vitrine : nuit cacao d'iBox (ou fond du thème), éclairée doucement derrière le boîtier du milieu
       style={ambient ? { background: `radial-gradient(ellipse 55% 70% at 50% ${trackY * 100}%, var(--vitrine-glow) 0%, var(--vitrine-mid) 55%, var(--vitrine-deep) 100%)` } : undefined}
@@ -1161,7 +1186,7 @@ export function ShelfView({
           transform: swap === "out" ? "translateY(18px)" : "none",
           transition: swap === "out" ? "opacity .25s, transform .25s" : "opacity .3s, transform .6s cubic-bezier(.22,.9,.25,1)",
           // vitrine : les boîtiers s'effacent en douceur vers les bords de la case
-          ...(ambient ? { maskImage: SIDE_FADE, WebkitMaskImage: SIDE_FADE } : {}),
+          ...(ambient ? { maskImage: fade, WebkitMaskImage: fade } : {}),
         }}
       >
         <Canvas
@@ -1182,14 +1207,14 @@ export function ShelfView({
           <CaptureThree target={three} />
           <group key={`${shelf.id}:${visit}`}>
             {shelf.games.map((g, i) =>
-              Math.abs(i - index) > WINDOW ? null : (
+              offsets[i] === null || !poses[i] ? null : (
                 <FlowCase
                   key={g.id}
                   game={g}
-                  offset={i - index}
+                  offset={offsets[i]!}
+                  pose={poses[i]!}
                   spec={shelf.specs[i]}
                   bw={ref.width}
-                  bd={ref.depth}
                   reduced={reduced}
                   flipped={i === index && flipped}
                   spin={spin}
@@ -1200,8 +1225,8 @@ export function ShelfView({
                   flown={flown}
                   returning={!!returnAt && shelfIndex === returnAt.row && i === returnAt.index && !reduced}
                   entering={entering}
-                  tight={ambient}
                   register={register}
+                  vitrine={ambient}
                   // vitrine de l'accueil : le clic revient à la case (elle ouvre la bibliothèque) ; ici, il
                   // lançait le vol vers une fiche qui ne s'ouvre jamais (boîtier resté en plan)
                   onClick={() => (ambient || swiped.current ? undefined : i === index ? open(g) : select(i))}
@@ -1277,7 +1302,7 @@ export function ShelfView({
             transition={{ duration: 0.45, ease: [0.22, 0.9, 0.25, 1] }}
             className="max-w-[min(64rem,90%)]"
           >
-            <div className="font-game text-[clamp(1.2rem,2vw,1.9rem)] leading-tight text-balance [text-shadow:0_2px_20px_rgba(0,0,0,.45)]">{sel.title}</div>
+            <div className="font-game text-[length:clamp(1.2rem,calc(2*var(--vu)),1.9rem)] leading-tight text-balance [text-shadow:0_2px_20px_rgba(0,0,0,.45)]">{sel.title}</div>
             <div className="mt-1.5 truncate text-[0.9rem] font-medium text-[rgba(243,245,251,.62)]">
               {meta || platform.name}
               {sel.lastPlayedAt && <span> · joué {relativeDay(sel.lastPlayedAt)}</span>}
@@ -1340,13 +1365,13 @@ function ConsoleLogoBanner({ platform }: { platform: Platform }) {
       >
         <span aria-hidden className="absolute inset-[-40%] rounded-full opacity-70 blur-3xl" style={{ background: `radial-gradient(circle, ${platform.theme.primary}, transparent 65%)` }} />
         {logo ? (
-          <img src={logo} alt={platform.name} draggable={false} className="relative max-h-[7.5rem] max-w-[min(34rem,60vw)] object-contain drop-shadow-[0_10px_24px_rgba(0,0,0,0.45)]" />
+          <img src={logo} alt={platform.name} draggable={false} className="relative max-h-[7.5rem] max-w-[min(34rem,calc(60*var(--vu)))] object-contain drop-shadow-[0_10px_24px_rgba(0,0,0,0.45)]" />
         ) : (
           <span className="relative flex items-center gap-4 rounded-[1.8rem] bg-white/95 px-7 py-4 text-ink shadow-[0_18px_40px_-14px_rgba(0,0,0,0.55)]">
             <span className="grid size-14 place-items-center rounded-2xl text-white" style={{ background: platform.theme.primary }}>
               <PlatformGlyph glyph={platform.glyph} size={34} />
             </span>
-            <span className="font-display text-[clamp(1.6rem,3vw,2.6rem)] font-semibold">{platform.shortName}</span>
+            <span className="font-display text-[length:clamp(1.6rem,calc(3*var(--vu)),2.6rem)] font-semibold">{platform.shortName}</span>
           </span>
         )}
       </motion.div>

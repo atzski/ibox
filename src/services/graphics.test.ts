@@ -22,8 +22,8 @@ describe("consoles Android", () => {
     expect(graphicsFor("battery", "handheld", { ...phone, refresh: 120 }).fps).toBe(30);
   });
   it("textures et boîtiers gardés selon le palier et la mémoire", () => {
-    expect(graphicsFor("deck", "low", phone)).toMatchObject({ textures: 0.55, keep: 6, shadowMap: 512 });
-    expect(graphicsFor("deck", "minimal", phone)).toMatchObject({ textures: 0.5, keep: 4 });
+    expect(graphicsFor("deck", "low", phone)).toMatchObject({ textures: 0.55, keep: 4, shadowMap: 512 });
+    expect(graphicsFor("deck", "minimal", phone)).toMatchObject({ textures: 0.5, keep: 2 });
     expect(keepFor(32, 11_700)).toBe(32);
     expect(keepFor(32, 7_800)).toBe(32);
     expect(keepFor(32, 5_700)).toBe(12);
@@ -48,7 +48,7 @@ describe("profils graphiques", () => {
     expect(resolveProfile("quality", true, true)).toBe("quality");
   });
   it("garde l'étagère, change seulement définition et rythme", () => {
-    const full = { idle: false, textures: 1, inspectTextures: 1.6, shadowMap: 2048, keep: 32, antialias: true };
+    const full = { idle: false, textures: 1, inspectTextures: 1.6, shadowMap: 2048, keep: 8, antialias: true };
     expect(graphicsFor("quality")).toEqual({ profile: "quality", dpr: [1, 1.5], fps: null, ...full });
     expect(graphicsFor("deck")).toEqual({ profile: "deck", dpr: 1, fps: 60, ...full });
     expect(graphicsFor("battery")).toEqual({ profile: "battery", dpr: 1, fps: 30, ...full });
@@ -59,13 +59,13 @@ describe("profils graphiques", () => {
     expect(resolveProfile("auto", false, true, true)).toBe("battery");
     // le profil choisi à la main reste respecté, seule la mise au repos s'ajoute
     expect(resolveProfile("quality", false, false, true)).toBe("quality");
-    const lite = { idle: true, textures: 0.7, inspectTextures: 1.1, shadowMap: 1024, keep: 12, antialias: false };
+    const lite = { idle: true, textures: 0.7, inspectTextures: 1.1, shadowMap: 1024, keep: 6, antialias: false };
     expect(graphicsFor("quality", "lite")).toEqual({ profile: "quality", dpr: [1, 1.5], fps: null, ...lite });
     expect(graphicsFor("deck", "lite")).toEqual({ profile: "deck", dpr: 1, fps: 60, ...lite });
   });
   it("console portable puissante : rendu affiné, 60 im/s, au repos quand rien ne bouge", () => {
     expect(resolveProfile("auto", false, false, false, true)).toBe("handheld");
     expect(resolveProfile("auto", false, true, false, true)).toBe("battery");
-    expect(graphicsFor("handheld", "handheld")).toEqual({ profile: "handheld", dpr: [1, 1.5], fps: 60, idle: true, textures: 1, inspectTextures: 1.6, shadowMap: 2048, keep: 32, antialias: true });
+    expect(graphicsFor("handheld", "handheld")).toEqual({ profile: "handheld", dpr: [1, 1.5], fps: 60, idle: true, textures: 1, inspectTextures: 1.6, shadowMap: 2048, keep: 8, antialias: true });
   });
 });

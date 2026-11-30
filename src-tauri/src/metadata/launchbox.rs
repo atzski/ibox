@@ -368,22 +368,93 @@ mod tests {
         assert!(other[0].label.contains("Nintendo Switch 2") && other[0].url.ends_with("abc-02.jpg"));
         // aucune tranche nulle part : rien d'inventé
         assert!(candidates(&conn, "switch2", "Mario Kart World", crate::metadata::MediaKind::Spine, false, Region::Pal).unwrap().is_empty());
+        // boîte retrouvée par l'adresse d'une image déjà posée, même si le jeu a changé de nom
+        let games = games_of_images(&conn, &["https://images.launchbox-app.com/abc-01.jpg".into(), "https://cdn2.steamgriddb.com/x.png".into()]).unwrap();
+        assert_eq!(games, vec![(900, "Mario Kart World".to_string(), "switch2".to_string())]);
+        let backs = game_candidates(&conn, &games[0], "switch2", crate::metadata::MediaKind::Back, 1.0, Region::Pal).unwrap();
+        assert_eq!(backs.iter().map(|c| c.url.as_str()).collect::<Vec<_>>(), ["https://images.launchbox-app.com/abc-02.jpg", "https://images.launchbox-app.com/abc-01.jpg"]);
+        assert_eq!(backs[0].console.as_deref(), Some("switch2"));
     }
 }
 
+
+/// Face de boîte LaunchBox d'un type d'image (`None` : LaunchBox n'en a pas).
+fn face_of(kind: super::MediaKind) -> Option<&'static str> {
+    use super::MediaKind as K;
+    Some(match kind {
+        K::Front => "front",
+        K::Back => "back",
+        K::Spine => "spine",
+        K::Full => "full",
+        K::Disc => "disc",
+        _ => return None,
+    })
+}
+
+/// Fiches LaunchBox d'où viennent des images déjà posées (adresses `images.launchbox-app.com`) :
+/// identifiant, nom et console. Sert à reproposer les autres faces de la même boîte, quel que
+/// soit le titre actuel du jeu (renommé depuis, mention « PC »…).
+pub fn games_of_images(conn: &Connection, urls: &[String]) -> Result<Vec<(i64, String, String)>> {
+    let prefix = format!("https://{IMAGE_HOST}/");
+    let mut out: Vec<(i64, String, String)> = Vec::new();
+    for url in urls {
+        let Some(path) = url.strip_prefix(&prefix) else { continue };
+        let file = super::http::decode_percent(path);
+        let hit: Option<(i64, String, String)> = conn
+            .query_row(
+                "SELECT g.db_id, g.name, g.platform_id FROM ref_launchbox_images i JOIN ref_launchbox g ON g.db_id = i.db_id WHERE i.file = ?1 LIMIT 1",
+                [&file],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        if let Some(hit) = hit {
+            if !out.iter().any(|(id, ..)| *id == hit.0) {
+                out.push(hit);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Images d'une face pour une fiche LaunchBox, la meilleure région d'abord. `format` : la
+/// console demandée ; une fiche d'une autre console porte son nom dans l'intitulé.
+pub fn game_candidates(conn: &Connection, (id, name, game_platform): &(i64, String, String), format: &str, kind: super::MediaKind, score: f32, pref: Region) -> Result<Vec<super::Candidate>> {
+    let Some(face) = face_of(kind) else { return Ok(Vec::new()) };
+    let mut rows: Vec<(Option<String>, String)> = conn
+        .prepare("SELECT region, file FROM ref_launchbox_images WHERE db_id = ?1 AND kind = ?2")?
+        .query_map(params![id, face], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    rows.sort_by_key(|(region, _)| region_rank(region.as_deref(), pref));
+    let other = (game_platform != format).then(|| PLATFORMS.iter().find(|(p, _)| p == game_platform).map(|(_, n)| *n).unwrap_or(""));
+    Ok(rows
+        .into_iter()
+        .map(|(region, file)| {
+            let url = image_url(&file);
+            let region = region.as_deref().unwrap_or("toutes régions");
+            super::Candidate {
+                provider: "launchbox",
+                kind,
+                thumb: url.clone(),
+                url,
+                label: match other {
+                    Some(p) => format!("{name} · {p} · {region}"),
+                    None => format!("{name} · {region}"),
+                },
+                width: None,
+                height: None,
+                score,
+                source_game: None,
+                console: Some(game_platform.clone()),
+            }
+        })
+        .collect())
+}
 
 /// Propositions pour le sélecteur d'images : toutes les images de boîte d'une
 /// face (toutes régions), pour le titre exact du jeu ou, en recherche libre,
 /// pour les jeux dont le titre contient les mots cherchés.
 pub fn candidates(conn: &Connection, platform: &str, text: &str, kind: super::MediaKind, search: bool, pref: Region) -> Result<Vec<super::Candidate>> {
-    use super::MediaKind as K;
-    let face = match kind {
-        K::Front => "front",
-        K::Back => "back",
-        K::Spine => "spine",
-        K::Full => "full",
-        _ => return Ok(Vec::new()),
-    };
+    let Some(face) = face_of(kind) else { return Ok(Vec::new()) };
     let key = title_key(text);
     if key.len() < 2 {
         return Ok(Vec::new());
@@ -410,41 +481,16 @@ pub fn candidates(conn: &Connection, platform: &str, text: &str, kind: super::Me
             ))?
             .query_map(params![platform, if *fuzzy { &like } else { &key }, face], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<std::result::Result<_, _>>()?;
-        for (id, name, game_platform) in games {
-            let mut rows: Vec<(Option<String>, String)> = conn
-                .prepare("SELECT region, file FROM ref_launchbox_images WHERE db_id = ?1 AND kind = ?2")?
-                .query_map(params![id, face], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect::<std::result::Result<_, _>>()?;
-            rows.sort_by_key(|(region, _)| region_rank(region.as_deref(), pref));
-            let other = (game_platform != platform).then(|| PLATFORMS.iter().find(|(p, _)| *p == game_platform).map(|(_, n)| *n).unwrap_or(""));
-            for (region, file) in rows {
-                let url = image_url(&file);
-                let region = region.as_deref().unwrap_or("toutes régions");
-                out.push(super::Candidate {
-                    provider: "launchbox",
-                    kind,
-                    thumb: url.clone(),
-                    url,
-                    label: match other {
-                        Some(p) => format!("{name} · {p} · {region}"),
-                        None => format!("{name} · {region}"),
-                    },
-                    width: None,
-                    height: None,
-                    score: match (search, other.is_some()) {
-                        (false, false) => 1.0,
-                        (true, false) => 0.8,
-                        (false, true) => 0.7,
-                        (true, true) => 0.6,
-                    },
-                    source_game: None,
-                    console: Some(game_platform.clone()),
-                });
-            }
+        for game in games {
+            let score = match (search, game.2 != platform) {
+                (false, false) => 1.0,
+                (true, false) => 0.8,
+                (false, true) => 0.7,
+                (true, true) => 0.6,
+            };
+            out.extend(game_candidates(conn, &game, platform, kind, score, pref)?);
         }
     }
     out.truncate(80);
     Ok(out)
 }
-
-

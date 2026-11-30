@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_THEMES, snapStroke } from "./appThemes";
+import { APP_THEMES, NEUTRAL, snapStroke } from "./appThemes";
 import { resolveLightDark } from "./useCssVar";
 
 describe("thèmes", () => {
@@ -18,6 +18,23 @@ describe("thèmes", () => {
     for (const [k, val] of Object.entries(wii.vars)) expect(val, k).not.toMatch(/light-dark\(\s*inset/);
     // sans tranche : la touche ne s'enfonce pas d'un cran entier
     expect(wii.vars["--key-lip"]).toBe("0px");
+  });
+
+  it("les palettes colorent les touches, pas le fond : même fond neutre partout, sans décor", () => {
+    const palettes = APP_THEMES.filter((t) => t.id !== "ibox" && !t.full);
+    expect(palettes.length).toBeGreaterThan(5);
+    for (const t of palettes) {
+      expect(t.vars["--ibox-cream"], t.id).toBe(`light-dark(${NEUTRAL.cream}, ${NEUTRAL.dark})`);
+      expect(t.vars["--ibox-cream-deep"], t.id).toBe(`light-dark(${NEUTRAL.creamDeep}, ${NEUTRAL.darkDeep})`);
+      expect(t.vars["--ibox-night"], t.id).toBe(NEUTRAL.night);
+      expect(t.vars["--ibox-backdrop"], t.id).toBe("none");
+      // les touches, elles, prennent la couleur de la palette
+      for (const k of ["--accent", "--accent-key", "--key-line", "--key-surface", "--key-ink", "--focus-ring"]) expect(t.vars[k], `${t.id} ${k}`).toBeTruthy();
+      expect(t.colors[0], t.id).toBe(NEUTRAL.cream);
+    }
+    // le thème Wii garde son identité : gris clair et fines rayures
+    const wii = APP_THEMES.find((t) => t.id === "wii")!;
+    expect(wii.vars["--ibox-backdrop"]).toMatch(/^repeating-linear-gradient/);
   });
 
   it("les couleurs lues par la scène 3D se résolvent en couleur simple, jour comme nuit", () => {

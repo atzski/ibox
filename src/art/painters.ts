@@ -1,5 +1,6 @@
 import type { Game, Platform } from "@/domain/types";
 import { requirePlatform } from "@/domain/platforms";
+import { bandLabels, mediaMention, pcStores } from "@/domain/pcBand";
 import { caseFor } from "@/three/cases/caseSpecs";
 import { MOTIFS } from "./motifs";
 import type { ArtAssets, Palette } from "./assets";
@@ -21,6 +22,8 @@ export interface PaintMarks {
   /** Logo et icône choisis pour la console (Paramètres → Consoles). */
   logo: ImageBitmap | null;
   icon: ImageBitmap | null;
+  /** Textes fixes du dos, déjà traduits par le fil principal (le worker n'a pas le dictionnaire). */
+  text?: { demo: string; generated: string; reference: string; availableOn: string; androidApp: string };
 }
 let marks: PaintMarks = { key: "", logo: null, icon: null };
 
@@ -166,8 +169,12 @@ function placeholderLook(game: Game, a: ArtAssets) {
 
 /** Illustration de base : vraie jaquette si disponible, sinon motif généré. */
 const sceneCache = new Map<string, PaintCanvas>();
-/** Illustrations de base gardées (~3,6 Mo chacune) : elles ne servent qu'à peindre les faces. */
-const SCENES_KEPT = 24;
+/**
+ * Illustrations de base gardées (~3,6 Mo chacune, dans chaque contexte qui peint : fil principal
+ * et worker) : elles ne servent qu'à peindre les faces, toutes peintes d'affilée pour un même
+ * boîtier. Huit suffisent pour repeindre les voisins ; 24 gardaient ~86 Mo par contexte.
+ */
+const SCENES_KEPT = 8;
 function scene(game: Game, a: ArtAssets, w: number = ART_SIZE.front.w, h: number = ART_SIZE.front.h, fill = false): PaintCanvas {
   const key = `${marks.key}|${w}x${h}${fill ? "|fill" : ""}`;
   const cached = sceneCache.get(key);
@@ -603,8 +610,8 @@ function paintBack(game: Game, a: ArtAssets, dims: { w: number; h: number } = AR
   ctx.fillStyle = alpha(ink, 0.75);
   ctx.fillText(
     game.isDemo
-      ? "Jaquette de démonstration originale — iBox"
-      : [game.publisher, game.serial ? `Réf. ${game.serial}` : null].filter(Boolean).join("  ·  ") || "Dos généré par iBox",
+      ? marks.text?.demo ?? "Jaquette de démonstration originale — iBox"
+      : [game.publisher, game.serial ? marks.text?.reference ?? `Réf. ${game.serial}` : null].filter(Boolean).join("  ·  ") || marks.text?.generated || "Dos généré par iBox",
     textX + 28 * s,
     footerY + 54 * s,
     textRoom,
@@ -916,17 +923,14 @@ function paintDisc(game: Game, a: ArtAssets): PaintCanvas {
 // ——— Jeux PC : boîtier DVD-ROM ———
 
 /** Boutique du jeu PC (version préférée), en capitales pour le bandeau. */
-const PC_STORE_NAMES: Record<string, string> = {
-  steam: "Steam", "steam-family": "Steam", epic: "Epic Games", gog: "GOG", ubisoft: "Ubisoft Connect", ea: "EA app",
-  xbox: "Xbox", battlenet: "Battle.net", rockstar: "Rockstar", riot: "Riot Games", rsi: "RSI", itch: "itch.io",
-};
-function pcStores(game: Game): string[] {
-  const list = [...(game.pcInstalls ?? [])].sort((a, b) => Number(b.preferred) - Number(a.preferred));
-  return [...new Set(list.map((i) => PC_STORE_NAMES[i.source]).filter((n): n is string => !!n))];
-}
-
-/** Bandeau noir « PC DVD-ROM » d'un boîtier PC ; renvoie sa hauteur. */
+/**
+ * Bandeau noir « PC DVD-ROM » d'un boîtier PC ; renvoie sa hauteur. Réglable par jeu
+ * (`domain/pcBand.ts`) : retiré (hauteur 0, la jaquette prend toute la face), autre support,
+ * autre boutique ou aucune.
+ */
 function drawPcBand(ctx: Ctx, game: Game, w: number, h: number): number {
+  const labels = bandLabels(game);
+  if (!labels) return 0;
   const bh = Math.round(Math.min(h * 0.062, w * 0.09));
   const g = ctx.createLinearGradient(0, 0, 0, bh);
   g.addColorStop(0, "#1d222d");
@@ -938,7 +942,7 @@ function drawPcBand(ctx: Ctx, game: Game, w: number, h: number): number {
   const pad = bh * 0.32;
   // pastille « PC » (« ANDROID » pour une application Android)
   const android = game.platformId === "android";
-  const mark = android ? "ANDROID" : "PC";
+  const mark = labels.mark;
   ctx.save();
   ctx.font = `900 ${Math.round(bh * (android ? 0.42 : 0.5))}px ${DISPLAY}`;
   ctx.textBaseline = "middle";
@@ -950,14 +954,14 @@ function drawPcBand(ctx: Ctx, game: Game, w: number, h: number): number {
   ctx.fillStyle = "#0c0f16";
   ctx.textAlign = "center";
   ctx.fillText(mark, pad + pw / 2, bh * 0.52);
-  // « DVD-ROM »
+  // « DVD-ROM » (ou le support choisi, ou rien)
   ctx.textAlign = "left";
   ctx.font = `800 ${Math.round(bh * 0.3)}px ${BODY}`;
   ctx.letterSpacing = `${Math.round(bh * 0.06)}px`;
   ctx.fillStyle = alpha("#ffffff", 0.9);
-  ctx.fillText(android ? "APPLICATION" : "DVD-ROM", pad + pw + bh * 0.28, bh * 0.52);
+  if (labels.media) ctx.fillText(labels.media.toUpperCase(), pad + pw + bh * 0.28, bh * 0.52);
   // boutique, à droite
-  const store = pcStores(game)[0];
+  const store = labels.store;
   if (store) {
     ctx.textAlign = "right";
     ctx.fillStyle = alpha("#ffffff", 0.62);
@@ -1078,7 +1082,7 @@ function paintPcBack(game: Game, a: ArtAssets, w: number, h: number): PaintCanva
   const textRoom = w - pad * 2 - barW - 70 * s;
   ctx.fillStyle = "#11141c";
   ctx.font = `900 ${26 * s}px ${DISPLAY}`;
-  ctx.fillText(game.platformId === "android" ? "ANDROID" : "PC DVD-ROM", pad + 26 * s, footerY + 18 * s, textRoom);
+  ctx.fillText(mediaMention(game), pad + 26 * s, footerY + 18 * s, textRoom);
   ctx.font = `700 ${18 * s}px ${BODY}`;
   ctx.fillStyle = alpha("#11141c", 0.72);
   const studio = [game.developer, game.publisher].filter((v, i, arr) => v && arr.indexOf(v) === i).join(" · ");
@@ -1086,7 +1090,7 @@ function paintPcBack(game: Game, a: ArtAssets, w: number, h: number): PaintCanva
   const stores = pcStores(game);
   ctx.fillStyle = deep;
   ctx.font = `800 ${16 * s}px ${BODY}`;
-  ctx.fillText(stores.length ? `Disponible sur ${stores.join(" · ")}` : game.platformId === "android" ? "Application Android" : "Windows", pad + 26 * s, footerY + 80 * s, textRoom);
+  ctx.fillText(stores.length ? `${marks.text?.availableOn ?? "Disponible sur"} ${stores.join(" · ")}` : game.platformId === "android" ? marks.text?.androidApp ?? "Application Android" : "Windows", pad + 26 * s, footerY + 80 * s, textRoom);
   drawBarcode(ctx, game.title, w - pad - 24 * s - barW, footerY + 16 * s, barW, footerH - 32 * s, "#11141c");
   drawGrain(ctx, w, h, 0.04);
   return c;
@@ -1138,7 +1142,7 @@ function paintPcDisc(game: Game, a: ArtAssets, c: PaintCanvas, ctx: Ctx, w: numb
   ctx.font = `900 ${Math.round(r * 0.1)}px ${DISPLAY}`;
   ctx.save();
   ctx.letterSpacing = `${Math.round(r * 0.012)}px`;
-  ctx.fillText(game.platformId === "android" ? "ANDROID" : "PC DVD-ROM", r, r * 1.62);
+  ctx.fillText(mediaMention(game), r, r * 1.62);
   ctx.restore();
   const studio = game.publisher ?? game.developer;
   if (studio) {
@@ -1221,4 +1225,6 @@ export function withPaintScale<T>(scale: number, paint: () => T): T {
 export const scenes = {
   has: (key: string) => sceneCache.has(key),
   forget: (key: string) => sceneCache.delete(key),
+  /** Ce canevas est une illustration gardée (à ne pas vider). */
+  holds: (canvas: PaintCanvas) => [...sceneCache.values()].includes(canvas),
 };

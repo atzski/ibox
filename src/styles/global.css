@@ -65,8 +65,18 @@
 @layer base {
 /* — Base — */
 html {
-  /* Échelle fluide : lisible sur moniteur comme sur une TV à 3 m */
-  font-size: calc(clamp(14px, 0.62vw + 7px, 24px) * var(--ui-scale, 1) * var(--mode-scale, 1));
+  /*
+   * Formats d'écran. `--vu` : 1 % de la largeur « utile », celle d'un écran 16:9 de même hauteur
+   * quand l'écran est plus large (21:9, 32:9) ; égale à 1vw en 16:9 et plus étroit (16:10).
+   * `--stage-w` : largeur de l'interface, bornée au 21:9 (au-delà, centrée sur le décor).
+   */
+  --vu: min(1vw, 1.7778vh);
+  --w169: min(100vw, 177.78vh);
+  --stage-w: min(100vw, 240vh);
+  --stage-inset: max(0px, (100vw - var(--stage-w)) / 2);
+  /* Échelle fluide : lisible sur moniteur comme sur une TV à 3 m ; suit la largeur utile, pour
+     qu'un écran large mais pas plus haut (2560×1080) ne grossisse pas tout */
+  font-size: calc(clamp(14px, 0.62 * var(--vu) + 7px, 24px) * var(--ui-scale, 1) * var(--mode-scale, 1));
   background: var(--ibox-cream);
   color: var(--ibox-ink);
   font-family: var(--font-body);
@@ -84,6 +94,14 @@ body,
 
 body {
   user-select: none;
+}
+
+/* Scène de l'interface (barre du haut, écrans, barre d'aide) : pleine largeur jusqu'au 21:9,
+   centrée au-delà (32:9) ; le décor de fond reste plein écran */
+.ibox-stage {
+  width: 100%;
+  max-width: var(--stage-w);
+  margin-inline: auto;
 }
 
 input,

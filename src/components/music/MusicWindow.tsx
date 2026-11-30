@@ -9,6 +9,7 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 import { Switch } from "@/components/ui/Switch";
 import { PadKeyboard } from "@/components/shell/PadKeyboard";
 import { input } from "@/input/InputController";
+import { useBack } from "@/input/useInput";
 import { useSettings } from "@/services/settings";
 import { Logo } from "./Logo";
 
@@ -453,16 +454,13 @@ export function MusicWindow() {
   }, [view, compact, detail?.list.id, artist?.id, album?.id, open, lyricsReady, hasTrack, restore]);
 
   // Retour : écran précédent (historique) → mini-lecteur → fermeture (ou retour au jeu)
-  useEffect(
-    () =>
-      input.onBack(() => {
-        if (stepBack()) return true;
-        if (stayOpen) release();
-        else close();
-        return "quiet";
-      }),
-    [close, release, stayOpen, stepBack],
-  );
+  // (enregistré une fois : le réglage d'un fondu, ouvert ensuite, garde son Retour)
+  useBack(() => {
+    if (stepBack()) return true;
+    if (stayOpen) release();
+    else close();
+    return "quiet";
+  });
   const act = useCallback(async (action: MusicAction, value?: number) => {
     if (busy.current && action !== "volume") return;
     busy.current = true;

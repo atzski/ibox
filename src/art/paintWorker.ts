@@ -7,7 +7,7 @@
  * (`PaintRequest` / `PaintReply`).
  */
 import type { ArtAssets } from "./assets";
-import { PAINT_FONTS, paintFace, type ArtDims, type ArtFace, type PaintCanvas } from "./painters";
+import { PAINT_FONTS, paintFace, scenes, type ArtDims, type ArtFace, type PaintCanvas } from "./painters";
 import type { Game } from "@/domain/types";
 
 /** Police déclarée par la feuille de style de l'application (`@font-face`), à recharger ici. */
@@ -23,6 +23,7 @@ export type PaintRequest =
       type: "paint";
       id: number;
       game: Game;
+      text?: import("./painters").PaintMarks["text"];
       /** `artKey(game)` : clé des images et des illustrations de base gardées ici. */
       key: string;
       /** Absent quand le worker est censé les avoir déjà (sinon il répond `need`). */
@@ -47,7 +48,12 @@ type Scope = {
 const scope = self as unknown as Scope;
 
 /** Images des derniers jeux peints (le même boîtier repasse souvent en parcourant). */
-const ASSETS_KEPT = 12;
+const ASSETS_KEPT = 8;
+
+/** Ferme les `ImageBitmap` d'un jeu oublié (mémoire hors du tas, libérée sans attendre). */
+function closeAll(held: { a: object; logo?: unknown; icon?: unknown }) {
+  for (const v of [...Object.values(held.a), held.logo, held.icon]) if (v instanceof ImageBitmap) v.close();
+}
 const assets = new Map<string, NonNullable<Extract<PaintRequest, { type: "paint" }>["assets"]>>();
 
 function supported(): boolean {
@@ -73,6 +79,17 @@ async function init(fonts: WorkerFont[]): Promise<boolean> {
   return fonts.length > 0 && PAINT_FONTS.every((f) => set.check(f));
 }
 
+/**
+ * Canevas peint, déjà copié (image ou WebP) : sa mémoire est rendue tout de suite. Sans cela, il
+ * attendait le ramasse-miettes du worker, rare (son tas JS est minuscule) : des dizaines de
+ * canevas de 3,6 Mo s'accumulaient dans le processus de la page en parcourant l'étagère.
+ */
+function release(canvas: PaintCanvas) {
+  if (scenes.holds(canvas)) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 /** Rendu d'un canevas en image prête pour WebGL : retournée et non prémultipliée, comme `CanvasTexture`. */
 const toBitmap = (c: PaintCanvas) => createImageBitmap(c, { imageOrientation: "flipY", premultiplyAlpha: "none" });
 
@@ -83,9 +100,17 @@ scope.onmessage = (e) => {
     return;
   }
   if (msg.assets) {
+    const before = assets.get(msg.key);
+    if (before && before !== msg.assets) closeAll(before);
     assets.delete(msg.key);
     assets.set(msg.key, msg.assets);
-    while (assets.size > ASSETS_KEPT) assets.delete(assets.keys().next().value!);
+    while (assets.size > ASSETS_KEPT) {
+      // copies reçues par le worker : à lui seul de les fermer (la peinture est synchrone, plus
+      // rien ne les lit une fois sorties d'ici)
+      const [key, gone] = assets.entries().next().value!;
+      assets.delete(key);
+      closeAll(gone);
+    }
   }
   const held = assets.get(msg.key);
   if (!held) {
@@ -96,7 +121,14 @@ scope.onmessage = (e) => {
   assets.set(msg.key, held);
   if (msg.encode) {
     // interface 2D : même qualité que `canvas.toBlob` du fil principal (`getArtUrl`)
-    void Promise.all(msg.faces.map(({ face, dims }) => (paintFace(msg.game, face, held.a, dims, { key: msg.key, logo: held.logo, icon: held.icon }) as OffscreenCanvas).convertToBlob({ type: "image/webp", quality: 0.92 }))).then(
+    void Promise.all(msg.faces.map(async ({ face, dims }) => {
+      const canvas = paintFace(msg.game, face, held.a, dims, { key: msg.key, logo: held.logo, icon: held.icon, text: msg.text }) as OffscreenCanvas;
+      try {
+        return await canvas.convertToBlob({ type: "image/webp", quality: 0.92 });
+      } finally {
+        release(canvas);
+      }
+    })).then(
       (blobs) => scope.postMessage({ type: "encoded", id: msg.id, blobs }),
       (error: unknown) => scope.postMessage({ type: "error", id: msg.id, message: String(error) }),
     );
@@ -105,8 +137,12 @@ scope.onmessage = (e) => {
   void (async () => {
     const bitmaps: ImageBitmap[] = [];
     for (const { face, dims } of msg.faces) {
-      const canvas = paintFace(msg.game, face, held.a, dims, { key: msg.key, logo: held.logo, icon: held.icon });
-      bitmaps.push(await toBitmap(canvas));
+      const canvas = paintFace(msg.game, face, held.a, dims, { key: msg.key, logo: held.logo, icon: held.icon, text: msg.text });
+      try {
+        bitmaps.push(await toBitmap(canvas));
+      } finally {
+        release(canvas);
+      }
     }
     return bitmaps;
   })().then(

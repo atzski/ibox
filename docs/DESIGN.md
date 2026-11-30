@@ -139,11 +139,14 @@ interface AppTheme { id; name; note; colors: string[] /* aperçu */; vars: Recor
 
 `applyAppTheme(id)` pose `vars` sur `<html>` (après `compat`) et `data-palette`. Le thème
 d'origine `ibox` a `vars: {}` : il garde les valeurs de `tokens.css`. Les autres passent par
-`v(…)`, qui dérive une vingtaine de variables de neuf teintes : fonds (`--ibox-cream`,
-`--ibox-cream-deep`, `--ibox-night`), teinte des surfaces (`--ibox-tint`), teintes douces
+`v(…)`, qui dérive une vingtaine de variables de sept teintes. Une palette **ne teinte pas le
+fond** : `--ibox-cream`, `--ibox-cream-deep` et `--ibox-night` prennent le fond neutre `NEUTRAL`
+(blanc cassé, anthracite) et `--ibox-backdrop` vaut `none` ; le fond appartient à l'utilisateur
+(jeu sélectionné, image, motif). Elle colore : teinte légère des cartes (`--ibox-tint`,
+`--ibox-white` à 3 %), teintes douces
 (`--ibox-sky`, `-lavender`, `-mint`, `-peach` et leurs `-soft`), accent (`--accent*`), dosage
-des tons d'action (`--theme-blend`, `--theme-blend-soft`, `--theme-veil`, `--theme-deep`) et
-décor de fond (`--ibox-backdrop`), et toutes les touches : trait et tranche dans l'encre du thème
+des tons d'action (`--theme-blend`, `--theme-blend-soft`, `--theme-veil`, `--theme-deep`), et
+toutes les touches : trait et tranche dans l'encre du thème
 (`--key-line`, `--key-line-soft`, `--brand-outline`), surface et encre des touches secondaires
 (`--key-surface`, `--key-ink`, absentes = cartes et encre d'iBox), facette des icônes
 (`--icon-facet`) et anneau de focus (`--focus-ring`). Réglage `appTheme` par profil

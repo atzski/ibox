@@ -70,11 +70,11 @@ export function resolveProfile(choice: GraphicsProfile, deck: boolean, onBattery
 
 /** Textures, ombres et mémoire par palier. */
 const TIER_EXTRAS: Record<PerfTier, Omit<GraphicsSettings, "profile" | "dpr" | "fps">> = {
-  full: { idle: false, textures: 1, inspectTextures: 1.6, shadowMap: 2048, keep: 32, antialias: true },
-  handheld: { idle: true, textures: 1, inspectTextures: 1.6, shadowMap: 2048, keep: 32, antialias: true },
-  lite: { idle: true, textures: 0.7, inspectTextures: 1.1, shadowMap: 1024, keep: 12, antialias: false },
-  low: { idle: true, textures: 0.55, inspectTextures: 0.9, shadowMap: 512, keep: 6, antialias: false },
-  minimal: { idle: true, textures: 0.5, inspectTextures: 0.8, shadowMap: 512, keep: 4, antialias: false },
+  full: { idle: false, textures: 1, inspectTextures: 1.6, shadowMap: 2048, keep: 8, antialias: true },
+  handheld: { idle: true, textures: 1, inspectTextures: 1.6, shadowMap: 2048, keep: 8, antialias: true },
+  lite: { idle: true, textures: 0.7, inspectTextures: 1.1, shadowMap: 1024, keep: 6, antialias: false },
+  low: { idle: true, textures: 0.55, inspectTextures: 0.9, shadowMap: 512, keep: 4, antialias: false },
+  minimal: { idle: true, textures: 0.5, inspectTextures: 0.8, shadowMap: 512, keep: 2, antialias: false },
 };
 
 /** Lignes de rendu visées sur Android, par palier (`battery` : comme `minimal`). */

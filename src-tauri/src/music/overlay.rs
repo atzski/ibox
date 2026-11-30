@@ -374,6 +374,7 @@ pub fn show(app: &AppHandle) {
             if let Some(m) = chosen_monitor(&app, &w) {
                 cover(&w, &m);
             }
+            crate::webview_memory::set_low(&w, false);
             let _ = w.show();
             let _ = w.set_always_on_top(true);
             let _ = w.set_focus();
@@ -399,6 +400,7 @@ pub fn hide(app: &AppHandle) {
             if let Some(w) = app.get_webview_window(LABEL) {
                 remember_monitor(&app, &w);
                 let _ = w.hide();
+                crate::webview_memory::set_low(&w, true);
             }
             restore_foreground();
         });

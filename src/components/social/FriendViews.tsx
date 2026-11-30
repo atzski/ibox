@@ -311,11 +311,11 @@ export function ChatView({ friend }: { friend: InetFriend }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div ref={list} data-no-i18n className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-4 pb-3">
+      <div ref={list} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-4 pb-3">
         {items === null ? (
           <div className="flex justify-center pt-10"><TypingDots /></div>
         ) : items.length === 0 ? (
-          <p className="pt-10 text-center text-[0.9rem] font-bold text-ink-soft">Dites bonjour à {friend.displayName} !</p>
+          <p className="pt-10 text-center text-[0.9rem] font-bold text-ink-soft">Dites bonjour à <span data-no-i18n>{friend.displayName}</span> !</p>
         ) : items.map((m) => (
           <motion.div key={m.id} layout="position" initial={{ opacity: 0, y: 8, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={SPRING.snappy} className={`flex flex-col ${m.mine ? "items-end" : "items-start"}`}>
@@ -327,7 +327,7 @@ export function ChatView({ friend }: { friend: InetFriend }) {
               title={m.failed ? "Envoi impossible : touchez pour réessayer" : new Date(m.createdAt).toLocaleString()}
               className={`max-w-[80%] rounded-[1.2rem] px-3.5 py-2 text-left text-[0.92rem] font-semibold break-words whitespace-pre-wrap transition-opacity ${m.mine ? "rounded-br-md bg-[linear-gradient(135deg,#88CBF5,#B5A0E9)] text-white" : "rounded-bl-md bg-cream-deep text-ink"} ${m.pending ? "opacity-60" : ""} ${m.failed ? "ring-2 ring-peach-deep" : ""}`}
             >
-              {m.body}
+              <span data-no-i18n>{m.body}</span>
             </button>
             {m.failed && <span className="mt-0.5 text-[0.7rem] font-bold text-peach-deep">Non envoyé · touchez pour réessayer</span>}
             {m === lastMine && seenUpTo !== null && seenUpTo >= m.createdAt && (

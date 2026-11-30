@@ -4,39 +4,95 @@ import { SRGBColorSpace, Texture } from "three";
 import type { Game } from "@/domain/types";
 import { artKey, forgetArtCanvas, paintCaseFaces, type ArtDims, type ArtFace } from "@/art/covers";
 import { useGraphics } from "@/services/budget";
+import { useAttention } from "@/services/attention";
 import type { CaseSpec } from "./cases/caseSpecs";
 
 type CaseFace = "front" | "back" | "spine" | "disc" | "label";
 export type CaseTextures = Record<CaseFace, Texture>;
 
-type CachedTextures = { pending: Promise<CaseTextures>; ready?: CaseTextures; users: number; forget: () => void };
+type CachedTextures = {
+  pending: Promise<CaseTextures>;
+  ready?: CaseTextures;
+  users: number;
+  /** Copie en mémoire graphique possiblement présente (libérée par `releaseGpu`, renvoyée au prochain affichage). */
+  onGpu: boolean;
+  forget: () => void;
+};
 /** Ordre d'insertion = ordre d'usage (une entrée relue est replacée à la fin). */
 const cache = new Map<string, CachedTextures>();
 
 /**
  * Jeux de textures gardés hors de l'écran (boîtiers démontés), au-delà desquels les plus anciens
- * sont libérés : ~11 Mo de mémoire graphique par boîtier (~6 Mo au palier allégé). Sans plafond,
- * parcourir 120 boîtiers gardait 1,5 Go (docs/HANDHELD.md).
+ * sont libérés : ~8 Mo d'images par boîtier (~4 Mo au palier allégé), plus leur copie en mémoire
+ * graphique tant qu'elle n'est pas rendue. Le plafond réel est `graphics.keep` du palier
+ * (`services/graphics.ts`). Sans plafond, parcourir 120 boîtiers gardait 1,5 Go (docs/HANDHELD.md).
+ * L'étagère garde déjà montés dix boîtiers de chaque côté : ceux-ci ne servent qu'à un retour de
+ * plus de dix places, d'où 8 (32 auparavant, ~250 Mo d'images pour rien).
  */
-export const KEEP_UNUSED = 32;
-/** Palier allégé (Steam Deck, mémoire partagée avec le jeu) : 12 jeux gardés hors de l'écran. */
-export const KEEP_UNUSED_LITE = 12;
+export const KEEP_UNUSED = 8;
+/** Palier allégé (Steam Deck, mémoire partagée avec le jeu). */
+export const KEEP_UNUSED_LITE = 6;
+/**
+ * Parmi eux, ceux qui gardent aussi leur copie en mémoire graphique (les derniers sortis de
+ * l'écran, qui y reviennent au premier pas en arrière sans renvoi d'images). Les autres ne
+ * gardent que leurs images : renvoyées à la carte graphique s'ils reviennent.
+ */
+export const KEEP_ON_GPU = 4;
 let keepUnused = KEEP_UNUSED;
+
+type PruneEntry = { users: number; ready: boolean; onGpu: boolean };
+
+/**
+ * Sort des jeux de textures, du plus ancien au plus récent (pur, testé) : les inutilisés au-delà
+ * de `keep` sont libérés (`free`) ; parmi ceux qui restent, seuls les `keepOnGpu` plus récents
+ * gardent leur copie graphique (`gpu` : copie à rendre).
+ */
+export function planPrune(entries: PruneEntry[], keep: number, keepOnGpu = KEEP_ON_GPU): { free: number[]; gpu: number[] } {
+  let unused = entries.filter((e) => e.users === 0 && e.ready).length;
+  const free: number[] = [];
+  const gpu: number[] = [];
+  entries.forEach((e, i) => {
+    if (e.users > 0 || !e.ready) return;
+    // `unused` : inutilisés restants, celui-ci compris (son rang depuis le plus récent)
+    if (unused > keep) free.push(i);
+    else if (unused > keepOnGpu && e.onGpu) gpu.push(i);
+    unused--;
+  });
+  return { free, gpu };
+}
 
 /** Libère les jeux de textures inutilisés les plus anciens au-delà de `keep`. Renvoie le nombre libéré. */
 export function pruneCaseTextures(keep = keepUnused): number {
-  let unused = 0;
-  for (const e of cache.values()) if (e.users === 0 && e.ready) unused++;
-  let freed = 0;
-  for (const [key, e] of cache) {
-    if (unused <= keep) break;
-    if (e.users > 0 || !e.ready) continue;
-    Object.values(e.ready).forEach(disposeTexture);
+  const entries = [...cache];
+  const plan = planPrune(entries.map(([, e]) => ({ users: e.users, ready: !!e.ready, onGpu: e.onGpu })), keep);
+  for (const i of plan.gpu) releaseGpu(entries[i][1]);
+  for (const i of plan.free) {
+    const [key, e] = entries[i];
+    Object.values(e.ready!).forEach(disposeTexture);
     e.forget();
     cache.delete(key);
-    unused--;
-    freed++;
   }
+  return plan.free.length;
+}
+
+/** Copie graphique d'un jeu de textures libérée ; ses images restent, three.js les renverra s'il est réaffiché. */
+function releaseGpu(e: CachedTextures) {
+  if (e.ready) Object.values(e.ready).forEach((t) => t.dispose());
+  e.onGpu = false;
+}
+
+/**
+ * Interface en veille (partie en cours, fenêtre masquée) : rien n'est dessiné, et le jeu a besoin
+ * de la mémoire graphique (partagée avec le processeur sur Steam Deck et consoles PC). Tous les
+ * jeux inutilisés partent, et les boîtiers montés rendent leur copie graphique : renvoyée à la
+ * première image après le réveil. Renvoie le nombre de jeux libérés.
+ */
+/** Délai entre l'endormissement de l'interface et la libération (scènes arrêtées entre-temps). */
+export const SLEEP_RELEASE_MS = 1500;
+
+export function sleepCaseTextures(): number {
+  const freed = pruneCaseTextures(0);
+  for (const e of cache.values()) if (e.onGpu) releaseGpu(e);
   return freed;
 }
 
@@ -48,7 +104,7 @@ function disposeTexture(t: Texture) {
 }
 
 /** Jeux de textures en cache (mesures, tests). */
-export const caseTextureStats = () => ({ entries: cache.size, inUse: [...cache.values()].filter((e) => e.users > 0).length });
+export const caseTextureStats = () => ({ entries: cache.size, inUse: [...cache.values()].filter((e) => e.users > 0).length, onGpu: [...cache.values()].filter((e) => e.onGpu).length });
 
 /** Dimensions des textures d'après les proportions réelles du boîtier. */
 function faceDims(spec: CaseSpec, k: number): Record<CaseFace, ArtDims | undefined> {
@@ -78,14 +134,26 @@ function faceDims(spec: CaseSpec, k: number): Record<CaseFace, ArtDims | undefin
  * écran) utilise des textures 1,6 fois plus fines que l'étagère (des dizaines
  * de boîtiers vus de loin). `null` tant qu'elles se préparent.
  */
-export type TextureDetail = "shelf" | "inspect";
+export type TextureDetail = "shelf" | "inspect" | "vitrine";
+
+/**
+ * Vitrine de l'accueil : la même rangée dans une case de l'accueil, deux fois plus petite à
+ * l'écran que l'étagère. Ses faces sont deux fois moins fines (quatre fois moins de mémoire) :
+ * une jaquette de 400 px de large pour un boîtier d'environ 250 px de haut à l'écran.
+ */
+export const VITRINE_SCALE = 0.5;
+
+/** Échelle des faces pour un niveau de détail (pur, testé). */
+export function textureScale(detail: TextureDetail, g: { textures: number; inspectTextures: number }): number {
+  return detail === "inspect" ? g.inspectTextures : detail === "vitrine" ? +(g.textures * VITRINE_SCALE).toFixed(3) : g.textures;
+}
 
 export function useCaseTextures(game: Game, spec: CaseSpec, detail: TextureDetail = "shelf"): CaseTextures | null {
   const gl = useThree((s) => s.gl);
   // palier allégé (Steam Deck) : faces de 560 px au lieu de 800 sur l'étagère, ×1,1 au lieu de ×1,6 en fiche
   const graphics = useGraphics();
-  const k = detail === "inspect" ? graphics.inspectTextures : graphics.textures;
-  keepUnused = graphics.textures < 1 ? KEEP_UNUSED_LITE : KEEP_UNUSED;
+  const k = textureScale(detail, graphics);
+  keepUnused = Math.min(graphics.keep, graphics.textures < 1 ? KEEP_UNUSED_LITE : KEEP_UNUSED);
   const key = `${artKey(game)}|${spec.kind}|${spec.width}x${spec.height}|${detail}|${k}`;
   const [, setResolved] = useState<CaseTextures>();
 
@@ -118,7 +186,7 @@ export function useCaseTextures(game: Game, spec: CaseSpec, detail: TextureDetai
       });
       // les canevas de ces dimensions ne servent qu'à ces textures : libérés avec elles
       const forget = () => faces.forEach((f) => forgetArtCanvas(game, art(f), dims[f]));
-      const created: CachedTextures = { pending, users: 0, forget };
+      const created: CachedTextures = { pending, users: 0, onGpu: true, forget };
       cache.set(key, created);
       void pending.then((textures) => { created.ready = textures; }, () => { cache.delete(key); });
       entry = created;
@@ -129,6 +197,8 @@ export function useCaseTextures(game: Game, spec: CaseSpec, detail: TextureDetai
     }
     const held = entry;
     held.users++;
+    // affiché : three.js renvoie ses images à la carte graphique s'il les avait rendues
+    held.onGpu = true;
     if (!held.ready) void held.pending.then((t) => { if (alive) setResolved(t); }, () => undefined);
     return () => {
       alive = false;
@@ -139,3 +209,13 @@ export function useCaseTextures(game: Game, spec: CaseSpec, detail: TextureDetai
 
   return cache.get(key)?.ready ?? null;
 }
+
+// veille de l'interface : la mémoire graphique est rendue au jeu. Un peu après l'endormissement :
+// les scènes doivent d'abord s'être arrêtées, sinon leur dernière image renvoie aussitôt les textures
+let wasAsleep = false;
+let sleepTimer: ReturnType<typeof setTimeout> | undefined;
+useAttention.subscribe((a) => {
+  if (a.asleep && !wasAsleep) sleepTimer = setTimeout(() => { if (useAttention.getState().asleep) sleepCaseTextures(); }, SLEEP_RELEASE_MS);
+  if (!a.asleep) clearTimeout(sleepTimer);
+  wasAsleep = a.asleep;
+});

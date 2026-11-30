@@ -1,3 +1,4 @@
+import { byteUnits, uiLocale } from "@/i18n";
 import { isTauri } from "./native";
 
 /** Ce que fera la désinstallation (calculé côté natif). */
@@ -34,12 +35,12 @@ export const uninstallApi = {
 };
 
 export function formatBytes(bytes: number): string {
-  const units = ["o", "Ko", "Mo", "Go", "To"];
+  const units = byteUnits();
   let v = bytes;
   let u = 0;
   while (v >= 1024 && u < units.length - 1) {
     v /= 1024;
     u++;
   }
-  return `${v.toLocaleString("fr-FR", { maximumFractionDigits: v < 10 && u > 0 ? 1 : 0 })} ${units[u]}`;
+  return `${v.toLocaleString(uiLocale(), { maximumFractionDigits: v < 10 && u > 0 ? 1 : 0 })} ${units[u]}`;
 }

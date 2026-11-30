@@ -19,7 +19,10 @@ export const MODAL_ACTIONS =
  * - Échap / Retour la ferme ;
  * - le focus revient à l'élément d'origine à la fermeture ;
  * - elle se retire en douceur : la demande de fermeture joue la sortie, puis prévient le parent
- *   (un parent qui la démonte lui-même la retire aussitôt, comme avant).
+ *   (un parent qui la démonte lui-même la retire aussitôt, comme avant). Pendant la sortie elle
+ *   n'est plus une racine de navigation : la manette revient tout de suite à l'écran dessous ;
+ * - un parent qui la garde après `onClose` (il change seulement son contenu) la retrouve ouverte :
+ *   avant, elle restait invisible et sans clics, mais gardait la manette et le Retour.
  */
 export function Modal({
   title,
@@ -48,13 +51,26 @@ export function Modal({
   lockedRef.current = locked;
   const [closing, setClosing] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  const mounted = useRef(true);
   const requestClose = useCallback(() => {
     if (timer.current !== undefined || lockedRef.current) return;
     setClosing(true);
     sound.play("close");
-    timer.current = window.setTimeout(() => closeRef.current(), DUR.exit * 1000);
+    timer.current = window.setTimeout(() => {
+      closeRef.current();
+      // toujours là après onClose (même fenêtre, autre contenu) : elle redevient utilisable
+      if (!mounted.current) return;
+      timer.current = undefined;
+      setClosing(false);
+    }, DUR.exit * 1000);
   }, []);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.clearTimeout(timer.current);
+    };
+  }, []);
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -67,13 +83,19 @@ export function Modal({
     return () => {
       off();
       cancelAnimationFrame(id);
-      if (previous?.isConnected) requestAnimationFrame(() => previous.focus({ preventScroll: true }));
+      // (la fenêtre principale le fait déjà pour toutes ses racines : ceci sert aux autres fenêtres,
+      // et seulement si rien d'autre n'a pris le focus entre-temps, une autre fenêtre par exemple)
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (previous?.isConnected && previous !== document.body && (!active || active === document.body)) input.focus(previous, { scroll: false });
+      });
     };
   }, [requestClose]);
 
   return createPortal(
     <motion.div
-      data-nav-root
+      data-nav-root={closing ? undefined : ""}
+      inert={closing || undefined}
       role="dialog"
       aria-modal="true"
       aria-label={title}

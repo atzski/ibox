@@ -2,21 +2,24 @@ import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import type { Game } from "@/domain/types";
 import { metadataApi, type CandidatesPage, type MediaKind } from "@/services/metadata";
-import { consoleTag, coverAspect, formatChoices, formatName, hasFormat, otherFormats } from "@/domain/coverFormats";
+import { consoleTag, coverAspect, coverShaped, formatChoices, formatName, hasFormat, otherFormats } from "@/domain/coverFormats";
 import { useLibrary } from "@/services/library";
 import { Modal } from "@/components/ui/Modal";
 import { Button, Segmented } from "@/components/ui/Button";
 import { sound } from "@/services/sound";
+import { useSettings } from "@/services/settings";
+import { CoverImage } from "@/components/game/CoverImage";
+import { isDefaultBand, pcStores, PC_BAND_STORES, PC_STORE_NAMES, type PcBand, type PcBandMedia } from "@/domain/pcBand";
 
-const KINDS: { value: MediaKind; label: string; auto: boolean }[] = [
-  { value: "front", label: "Jaquette", auto: true },
-  { value: "title", label: "Écran-titre", auto: true },
-  { value: "logo", label: "Logo", auto: true },
-  { value: "hero", label: "Fond", auto: true },
-  { value: "back", label: "Dos", auto: true },
-  { value: "spine", label: "Tranche", auto: true },
-  { value: "full", label: "Scan complet", auto: true },
-  { value: "disc", label: "Disque", auto: false },
+const KINDS: { value: MediaKind; label: string }[] = [
+  { value: "front", label: "Jaquette" },
+  { value: "title", label: "Écran-titre" },
+  { value: "logo", label: "Logo" },
+  { value: "hero", label: "Fond" },
+  { value: "back", label: "Dos" },
+  { value: "spine", label: "Tranche" },
+  { value: "full", label: "Scan complet" },
+  { value: "disc", label: "Disque" },
 ];
 
 /**
@@ -33,8 +36,10 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
   // format des jaquettes : la console dont on veut la boîte (celle du jeu par défaut)
   const [format, setFormat] = useState<string>(game.platformId);
   const [moreFormats, setMoreFormats] = useState(false);
-  // consoles où iiDB a des jaquettes de ce jeu (gardées d'un format à l'autre)
+  // consoles où ce jeu a de vraies boîtes (iiDB, LaunchBox, image trouvée par iBox), gardées d'un format à l'autre
   const [seen, setSeen] = useState<string[]>([]);
+  // vignettes que la source n'a pas pu servir (scan absent, adresse devinée) : retirées et non comptées
+  const [broken, setBroken] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,24 +48,26 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
   const [draft, setDraft] = useState("");
   const [link, setLink] = useState("");
   const [query, setQuery] = useState("");
-  const searchable = kind === "front" || kind === "logo" || kind === "hero" || kind === "back" || kind === "spine" || kind === "full";
+  const searchable = kind !== "title";
   const formatted = hasFormat(kind);
-  const choices = formatChoices(game.platformId, seen.map((console) => ({ provider: "iidb", console })), format);
+  const choices = formatChoices(game.platformId, seen.map((console) => ({ provider: "box", console })), format);
+  const shown = candidates?.filter((c) => !broken.includes(c.url)) ?? null;
   // sources qui n'ont pas répondu (les autres propositions restent)
   const silent = page?.notes.join(" · ") ?? "";
-  // jaquette : vignettes à la forme de la boîte choisie (DS plus large que haute, Switch étroite…)
-  const aspect = kind === "front" ? { aspectRatio: String(coverAspect(format)) } : undefined;
-  // forme des vignettes : fonds très larges, logos plutôt larges, jaquettes verticales, tranches fines
+  // jaquette et dos : vignettes à la forme de la boîte choisie (DS plus large que haute, Switch étroite…)
+  const aspect = coverShaped(kind) ? { aspectRatio: String(coverAspect(format)) } : undefined;
+  // forme des vignettes : fonds très larges, logos plutôt larges, jaquettes verticales, tranches fines, galettes rondes
   const shape =
-    kind === "hero" ? "aspect-[31/10]" : kind === "full" ? "aspect-[2/1.4]" : kind === "logo" ? "aspect-[4/3]" : kind === "spine" ? "aspect-[1/5]" : "aspect-[3/4]";
+    kind === "hero" ? "aspect-[31/10]" : kind === "full" ? "aspect-[2/1.4]" : kind === "logo" ? "aspect-[4/3]" : kind === "spine" ? "aspect-[1/5]" : kind === "disc" ? "aspect-square" : "aspect-[3/4]";
   const cols = kind === "hero" || kind === "full" ? "grid-cols-2" : kind === "spine" ? "grid-cols-8" : "grid-cols-4";
   const sourcesHint =
     kind === "back" || kind === "spine" || kind === "full"
       ? "vraies boîtes LaunchBox et GameTDB, ou une jaquette SteamGridDB pour habiller le dos en attendant"
+      : kind === "disc"
+      ? "vraies galettes LaunchBox et GameTDB"
       : null;
 
   const current = (game.media ?? []).find((m) => m.kind === kind && m.slot === 0);
-  const kindInfo = KINDS.find((k) => k.value === kind)!;
   const dbId = game.dbId!;
 
   // Aperçu de l'image actuelle
@@ -89,14 +96,14 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
     let alive = true;
     setPage(null);
     setError(null);
-    if (!kindInfo.auto) return;
+    setBroken([]);
     setLoading(true);
     metadataApi
       .candidates(dbId, kind, searchable ? query : undefined, formatted ? format : undefined)
       .then((p) => {
         if (!alive) return;
         setPage(p);
-        const found = p.items.filter((c) => c.provider === "iidb" && c.console).map((c) => c.console!);
+        const found = formatChoices(p.format, p.items, p.format).slice(1);
         if (found.length) setSeen((s) => [...new Set([...s, ...found])]);
       })
       .catch((e) => alive && setError(e instanceof Error ? e.message : String(e)))
@@ -104,7 +111,7 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
     return () => {
       alive = false;
     };
-  }, [dbId, kind, kindInfo.auto, query, searchable, formatted, format]);
+  }, [dbId, kind, query, searchable, formatted, format]);
 
   const run = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
@@ -175,7 +182,8 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
         {/* Image actuelle */}
         <div>
           <div className="text-[0.75rem] font-extrabold text-ink-soft">Actuelle</div>
-          <div className={`mt-2 grid ${shape} place-items-center overflow-hidden rounded-lg bg-cream-deep`}>
+          {/* tranche (1:5) : colonne étroite plutôt qu'une bande de 65 rem de haut */}
+          <div className={`mx-auto mt-2 grid ${kind === "spine" ? "w-[4.8rem]" : ""} ${shape} place-items-center overflow-hidden rounded-lg bg-cream-deep`} style={aspect}>
             {preview ? (
               <img src={preview} alt="" className="h-full w-full object-contain" />
             ) : (
@@ -239,7 +247,7 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
         <div className="min-w-0">
           <div className="flex items-center justify-between gap-3">
             <div className="text-[0.75rem] font-extrabold text-ink-soft">
-              Propositions{candidates && candidates.length > 0 ? ` · ${candidates.length}` : ""}
+              Propositions{shown && shown.length > 0 ? ` · ${shown.length}` : ""}
             </div>
             {query && (
               <button
@@ -266,7 +274,7 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
                 data-focusable
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder={kind === "spine" || kind === "full" ? "Autre nom du jeu" : "Autre nom, ou lien d'une page SteamGridDB"}
+                placeholder={kind === "spine" || kind === "full" || kind === "disc" ? "Autre nom du jeu" : "Autre nom, ou lien d'une page SteamGridDB"}
                 aria-label="Chercher d'autres images"
                 className="ibox-focusable h-10 min-w-0 flex-1 rounded-full bg-cream-deep px-4 text-[0.88rem] font-semibold text-ink placeholder:text-ink-soft [--ring-radius:999px]"
               />
@@ -276,24 +284,19 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
             </form>
           )}
           {sourcesHint && <p className="mt-2 text-[0.8rem] font-semibold text-ink-soft">Propositions : {sourcesHint}.</p>}
-          {!kindInfo.auto ? (
-            <p className="mt-2 rounded-lg bg-cream-deep px-4 py-3 text-[0.9rem] font-semibold text-ink-soft">
-              Aucune source libre ne fournit cette face de façon fiable. Importez votre propre scan, ou collez à
-              gauche le lien direct d'une image trouvée en ligne (clic droit sur l'image › « Copier l'adresse de
-              l'image ») : il remplacera l'habillage généré.{kind === "full" && " Un scan complet (dos, tranche et face) habille tout le boîtier 3D."}
-            </p>
-          ) : loading ? (
+          {loading ? (
             <div className={`mt-2 grid ${cols} gap-3`}>
               {Array.from({ length: 8 }, (_, i) => (
                 <div key={i} className={`ibox-shimmer ${shape} rounded-lg`} style={aspect} />
               ))}
             </div>
-          ) : candidates && candidates.length > 0 ? (
+          ) : shown && shown.length > 0 ? (
             <div className={`mt-2 grid max-h-[26rem] ${cols} gap-3 overflow-y-auto p-1`} data-nav-group="media-candidates">
-              {candidates.map((c, i) => {
+              {shown.map((c, i) => {
                 const auto = c.url === page?.autoUrl;
+                const isCurrent = c.url === page?.currentUrl;
                 const tag = consoleTag(c, format);
-                const label = auto ? "Trouvée par iBox" : tag ? `${tag} · ${c.label}` : c.label;
+                const label = auto ? (tag ? `Trouvée par iBox · ${tag}` : "Trouvée par iBox") : tag ? `${tag} · ${c.label}` : c.label;
                 return (
                 <motion.button
                   key={c.url}
@@ -304,10 +307,12 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
                   data-autofocus={i === 0 || undefined}
                   disabled={!!busy}
                   onClick={() => void run(c.url, () => metadataApi.apply(dbId, kind, c))}
+                  aria-current={isCurrent || undefined}
                   className="ibox-focusable group flex flex-col overflow-hidden rounded-lg bg-cream-deep text-left disabled:opacity-60 [--ring-radius:var(--radius-lg)]"
                   title={label}
                 >
-                  <span className={`relative grid ${shape} place-items-center overflow-hidden bg-white/40`} style={aspect}>
+                  {/* pas de fond plein sous la vignette : une image transparente (galette, logo) reste détourée */}
+                  <span className={`relative grid ${shape} place-items-center overflow-hidden`} style={aspect}>
                     {/* scintillement tant que la vignette arrive, puis fondu */}
                     <span className="ibox-shimmer absolute inset-0" />
                     <img
@@ -318,11 +323,14 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
                         e.currentTarget.classList.remove("opacity-0");
                         e.currentTarget.previousElementSibling?.remove();
                       }}
-                      // scan absent chez la source (adresse devinée) : la proposition disparaît
-                      onError={(e) => (e.currentTarget.closest("button") as HTMLElement | null)?.style.setProperty("display", "none")}
+                      // scan absent chez la source (adresse devinée) : la proposition disparaît et n'est plus comptée
+                      onError={() => setBroken((b) => (b.includes(c.url) ? b : [...b, c.url]))}
                       className="relative h-full w-full object-contain opacity-0 transition-[opacity,transform] duration-300 group-hover:scale-105"
                     />
                     {busy === c.url && <span className="ibox-shimmer absolute inset-0 opacity-70" />}
+                    {isCurrent && (
+                      <span className="absolute top-1.5 left-1.5 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[0.65rem] font-extrabold text-[#ffffff]">Actuelle</span>
+                    )}
                   </span>
                   <span className={`px-2 py-1.5 text-[0.72rem] leading-tight font-bold line-clamp-2 ${auto ? "text-accent-text" : "text-ink"}`}>{label}</span>
                 </motion.button>
@@ -332,17 +340,19 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
           ) : (
             !error && (
               <p className="mt-2 rounded-lg bg-cream-deep px-4 py-3 text-[0.9rem] font-semibold text-ink-soft">
-                {kind === "back" || kind === "spine" || kind === "full"
-                  ? "Pas encore de vraie image pour ce jeu. Cherchez un autre nom, importez votre propre image ou collez un lien : elle restera jusqu'à ce que vous la retiriez."
+                {candidates && candidates.length > 0
+                  ? "Les images proposées n'ont pas pu être chargées depuis leur source. Réessayez plus tard, cherchez un autre nom ou importez votre propre image."
                   : formatted && format !== game.platformId && !query
-                  ? "Aucune jaquette de cette console pour ce jeu. Essayez un autre nom, une autre console, ou importez votre propre image."
+                  ? "Aucune image de cette console pour ce jeu. Essayez un autre nom, une autre console, ou importez votre propre image."
+                  : kind === "back" || kind === "spine" || kind === "full" || kind === "disc"
+                  ? "Pas encore de vraie image pour ce jeu. Cherchez un autre nom, importez votre propre image ou collez un lien : elle restera jusqu'à ce que vous la retiriez."
                   : searchable
                   ? "Aucune proposition pour ce nom. Essayez un autre nom, ou collez le lien de la page du jeu sur SteamGridDB (par ex. steamgriddb.com/game/…)."
                   : "Aucune source libre ne propose ce type d'image pour cette console. Importez votre propre image."}
               </p>
             )
           )}
-          {silent && candidates && candidates.length > 0 && (
+          {silent && shown && shown.length > 0 && (
             <p className="mt-2 text-[0.75rem] font-semibold text-ink-soft">Sans réponse : {silent}</p>
           )}
           {error && (
@@ -352,6 +362,8 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
           )}
         </div>
       </div>
+
+      {game.platformId === "pc" && kind === "front" && <PcBandEditor game={game} />}
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-ink/8 pt-4">
         <Button
@@ -366,5 +378,79 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
         </Button>
       </div>
     </Modal>
+  );
+}
+
+const MEDIA_OPTIONS: { value: PcBandMedia; label: string }[] = [
+  { value: "dvd", label: "DVD-ROM" },
+  { value: "cd", label: "CD-ROM" },
+  { value: "bluray", label: "Blu-ray" },
+  { value: "none", label: "Aucun" },
+];
+
+/**
+ * Bandeau noir du boîtier PC (« PC · DVD-ROM · STEAM ») : affiché ou retiré, support et boutique.
+ * Réglage par jeu, mémorisé dans les réglages ; l'aperçu se repeint aussitôt.
+ */
+function PcBandEditor({ game }: { game: Game }) {
+  const live = useLibrary((s) => s.realGames.find((g) => g.id === game.id)) ?? game;
+  const bands = useSettings((s) => s.pcBands);
+  const setSetting = useSettings((s) => s.set);
+  const band = bands?.[game.id] ?? {};
+  const put = (patch: Partial<PcBand>) => {
+    const next = { ...band, ...patch };
+    const all = { ...bands };
+    if (isDefaultBand(next)) delete all[game.id];
+    else all[game.id] = next;
+    setSetting("pcBands", all);
+    sound.play("tab");
+  };
+  const own = pcStores(live)[0];
+  const stores = [
+    { value: "auto", label: own ? `Automatique (${own})` : "Automatique" },
+    ...PC_BAND_STORES.map((id) => ({ value: id, label: PC_STORE_NAMES[id] })),
+    { value: "none", label: "Aucune" },
+  ];
+  const chip = (active: boolean) =>
+    `ibox-focusable shrink-0 rounded-full px-3 py-1.5 text-[0.8rem] font-bold [--ring-radius:999px] ${active ? "bg-[var(--accent)] text-[#ffffff]" : "bg-cream-deep text-ink hover:bg-ink/10"}`;
+  return (
+    <section className="mt-5 grid grid-cols-[9.5rem_minmax(0,1fr)] gap-5 rounded-lg bg-cream-deep/60 p-4" aria-label="Bandeau du boîtier">
+      {/* aperçu : la face posée sur le boîtier 3D, repeinte à chaque choix */}
+      <div className="self-start">
+        <CoverImage game={live} face="caseFront" sheen={false} className="w-full shadow-[var(--shadow-slab)]" />
+      </div>
+      <div className="flex min-w-0 flex-col gap-3">
+        <div>
+          <div className="font-display text-[1rem] font-semibold text-ink">Bandeau du boîtier</div>
+          <p className="text-[0.8rem] font-semibold text-ink-soft">Le bandeau noir en haut de la jaquette sur le boîtier 3D : PC, support et boutique.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Segmented<"shown" | "hidden">
+            label="Bandeau"
+            value={band.hidden ? "hidden" : "shown"}
+            onChange={(v) => put({ hidden: v === "hidden" })}
+            options={[{ value: "shown", label: "Affiché" }, { value: "hidden", label: "Retiré" }]}
+          />
+        </div>
+        {!band.hidden && (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="w-20 shrink-0 text-[0.75rem] font-extrabold text-ink-soft">Support</span>
+              <Segmented<PcBandMedia> label="Support" value={band.media ?? "dvd"} onChange={(media) => put({ media })} options={MEDIA_OPTIONS} />
+            </div>
+            <div className="flex items-start gap-3">
+              <span className="w-20 shrink-0 pt-1.5 text-[0.75rem] font-extrabold text-ink-soft">Boutique</span>
+              <div className="flex flex-wrap gap-2" data-nav-group="media-band-store" role="radiogroup" aria-label="Boutique">
+                {stores.map((s) => (
+                  <button key={s.value} data-focusable role="radio" aria-checked={(band.store ?? "auto") === s.value} onClick={() => put({ store: s.value })} className={chip((band.store ?? "auto") === s.value)}>
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
   );
 }

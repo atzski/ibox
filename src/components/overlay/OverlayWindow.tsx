@@ -110,7 +110,7 @@ export function OverlayWindow() {
               <img src="/logo.svg" alt="" className="size-9" />
               <div className="min-w-0 flex-1">
                 <div className="text-[0.7rem] font-extrabold text-white/55">Overlay iBox</div>
-                <div data-no-i18n className="truncate font-display text-[1.3rem] font-semibold">{state?.game ?? "Capture d’écran"}</div>
+                <div data-no-i18n={!!state?.game || undefined} className="truncate font-display text-[1.3rem] font-semibold">{state?.game ?? "Capture d’écran"}</div>
               </div>
               {platform && <span className="rounded-full bg-white/10 px-3 py-1 text-[0.8rem] font-bold">{platform.shortName}</span>}
               <button onClick={close} className="grid size-10 place-items-center rounded-full bg-white/10 hover:bg-white/20" aria-label="Reprendre la partie">

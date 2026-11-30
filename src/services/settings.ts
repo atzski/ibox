@@ -151,6 +151,10 @@ export interface SettingsState {
   notificationsEnabled: boolean;
   /** Fond : jeu sélectionné, image choisie, ou halos seuls. */
   backgroundStyle: "ambient" | "image" | "calm";
+  /** Visibilité des fonds face aux voiles et au verre posés dessus, de 0 à 1 (`theme/backdropMix.ts`) ; absent : 0,7. */
+  backdropVisibility?: number;
+  /** Fiche d'un jeu : zone des touches en verre transparent, l'illustration passe au travers. */
+  clearSheet?: boolean;
   /** Fond de l'accueil seulement : motif iBox, illustration d'un jeu ou d'une console, image téléchargée ou du PC. */
   homeBackground?: HomeBackground | null;
   /** Case « Ma collection » : vitrine 3D (boîtiers qui tournent) ou étagères de jaquettes qui défilent. Absent = vitrine. */
@@ -171,6 +175,8 @@ export interface SettingsState {
   /** Boutiques PC synchronisées (les autres sont ignorées). */
   emulatorAlternatives?: Record<string, number[]>;
   pcConnectors: Record<string, boolean>;
+  /** Bandeau des boîtiers PC réglé par jeu (« Images du jeu »), par identifiant de jeu ; absent = bandeau d'origine. */
+  pcBands?: Record<string, import("@/domain/pcBand").PcBand>;
   /** Jeux de la Famille Steam (avec la clé API Web Steam). */
   steamFamily: boolean;
   /** Overlay en jeu : mémoire des dernières secondes pour les clips. */

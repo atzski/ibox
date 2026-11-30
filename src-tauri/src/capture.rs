@@ -312,6 +312,7 @@ fn show(app: &AppHandle) {
                 let _ = w.set_position(*m.position());
                 let _ = w.set_size(*m.size());
             }
+            crate::webview_memory::set_low(&w, false);
             let _ = w.show();
             let _ = w.set_always_on_top(true);
             let _ = w.set_focus();
@@ -332,7 +333,10 @@ fn hide(app: &AppHandle) {
     std::thread::spawn(move || {
         let main = app.clone();
         let _ = main.run_on_main_thread(move || {
-            if let Some(w) = app.get_webview_window(LABEL) { let _ = w.hide(); }
+            if let Some(w) = app.get_webview_window(LABEL) {
+                let _ = w.hide();
+                crate::webview_memory::set_low(&w, true);
+            }
         });
     });
 }

@@ -1,7 +1,7 @@
 import { EASE } from "@/motion/tokens";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { consoleInfo, localizeSpec, type ConsoleInfo } from "@/domain/platformCatalog";
+import { consoleHistory, consoleInfo, localizeSpec, type ConsoleInfo } from "@/domain/platformCatalog";
 import { PLATFORM_BLURBS } from "@/domain/platformBlurbs";
 import { getPlatform } from "@/domain/platforms";
 import { useNav } from "@/app/navigation";
@@ -125,14 +125,14 @@ function Sheet({ info, android }: { info: ConsoleInfo; android?: AndroidState })
         <div className="text-[0.8rem] font-bold text-ink-soft">
           {info.manufacturer} · <span data-no-i18n>{info.year}</span> · {KIND_LABEL[info.kind]}
         </div>
-        <h1 data-no-i18n className="mt-1 font-display text-[clamp(2.2rem,3.6vw,3.3rem)] leading-[1.02] font-semibold text-ink">
+        <h1 data-no-i18n className="mt-1 font-display text-[length:clamp(2.2rem,calc(3.6*var(--vu)),3.3rem)] leading-[1.02] font-semibold text-ink">
           {info.name}
         </h1>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <StatusPill status={status} />
           {info.generation && (
             <span className="rounded-full bg-white px-2.5 py-0.5 text-[0.78rem] font-bold text-ink-soft">
-              {lang !== "fr" ? <span data-no-i18n>Generation {info.generation}</span> : <span data-no-i18n>{info.generation}e génération</span>}
+              {`${info.generation}${info.generation === 1 ? "re" : "e"} génération`}
             </span>
           )}
           {info.support === "discovery" && (
@@ -141,7 +141,7 @@ function Sheet({ info, android }: { info: ConsoleInfo; android?: AndroidState })
         </div>
 
         <p data-no-i18n className="mt-5 max-w-[38rem] text-[1.08rem] leading-relaxed font-semibold text-ink">
-          {info.history[lang === "fr" ? "fr" : "en"]}
+          {consoleHistory(info, lang)}
         </p>
 
         {android ? <AndroidHeroAction info={info} status={status} /> : <HeroAction info={info} status={status} />}

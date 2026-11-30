@@ -153,6 +153,8 @@ export interface Game {
   discCount?: number;
   /** Jeux PC : installations connues (une par source). */
   pcInstalls?: PcInstall[];
+  /** Jeux PC : bandeau du boîtier réglé dans « Images du jeu » (réglage `pcBands`, ajouté par la bibliothèque). */
+  pcBand?: import("./pcBand").PcBand;
   /** Images en cache (phase 3). */
   media?: import("@/services/metadata").MediaRef[];
   /** Recherche de jaquette : trouvée, à choisir, ou rien trouvé. */

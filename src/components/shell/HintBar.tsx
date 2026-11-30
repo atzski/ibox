@@ -117,7 +117,8 @@ export function HintBar() {
                     {k}
                   </kbd>
                 ))}
-            <span>{h.label}</span>
+            {/* halo du fond : lisible sur l'illustration d'une fiche comme sur le crème */}
+            <span className="text-ink [text-shadow:0_0_6px_var(--glass-halo),0_0_14px_var(--glass-halo)]">{h.label}</span>
           </motion.div>
         ))}
       </AnimatePresence>

@@ -1,3 +1,4 @@
+import { uiLocale } from "@/i18n";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { create } from "zustand";
@@ -17,7 +18,7 @@ import { useSettings } from "@/services/settings";
 import { sound } from "@/services/sound";
 import { platformOnDevice } from "@/services/capabilities";
 import { SPRING } from "@/motion/tokens";
-import { channelTiles, dropChannel, nudgeChannel, type HomeLayout, type Tile } from "@/services/homeTiles";
+import { IMAGE_FILL, channelTiles, dropChannel, nudgeChannel, scaleOf, type HomeLayout, type ImageScale, type Tile } from "@/services/homeTiles";
 import { playPackEvent, playPackJingle, playPackStartup, usePackFrames, usePackImage, useThemePack, type PackImage } from "@/services/themePack";
 import { AmbientShelf } from "./AmbientShelf";
 import { EditableTile, GameTile, useHomeEditor, type AimContext } from "./HomeTiles";
@@ -182,7 +183,7 @@ export function ChannelHome({ onSearch, editing, onEditingChange, canCustomize }
       {editor.bar}
       <div
         ref={setArea}
-        className={`relative min-h-0 flex-1 px-[4.5%] pt-3 pb-4 ${editing ? "touch-none overflow-y-auto overscroll-contain select-none" : "overflow-hidden"}`}
+        className={`relative min-h-0 flex-1 px-[max(4.5%,calc((100%-var(--w169)*0.91)/2))] pt-3 pb-4 ${editing ? "touch-none overflow-y-auto overscroll-contain select-none" : "overflow-hidden"}`}
         onWheel={editing ? undefined : (e) => { if (Math.abs(e.deltaY) > 30 || Math.abs(e.deltaX) > 30) turn(at + Math.sign(e.deltaX || e.deltaY)); }}
       >
         {editing ? (
@@ -354,7 +355,7 @@ function ChannelFace({ tile, visible }: { tile: Tile; visible: boolean }) {
       return <GameTile tile={tile} />;
     case "collection":
     case "image":
-      return tile.config?.collectionId !== undefined ? <CollectionFace id={tile.config.collectionId} /> : null;
+      return tile.config?.collectionId !== undefined ? <CollectionFace id={tile.config.collectionId} scale={tile.config.scale} /> : null;
     default:
       return null;
   }
@@ -366,7 +367,7 @@ function ChannelFace({ tile, visible }: { tile: Tile; visible: boolean }) {
  * une bannière (l'icône floutée en fond, l'icône nette au centre). Les autres collections gardent leur
  * carte (fond choisi, jaquettes).
  */
-function CollectionFace({ id }: { id: number }) {
+function CollectionFace({ id, scale }: { id: number; scale?: ImageScale }) {
   const collection = useCollections((s) => s.list.find((c) => c.id === id));
   const style = useCollectionStyles((s) => s.styles[id]);
   const icon = useCollectionArt(id, "icon", style?.iconStamp);
@@ -377,7 +378,8 @@ function CollectionFace({ id }: { id: number }) {
   if (style?.decor) {
     return (
       <div className="ibox-channel-decor relative grid place-items-center" aria-label={collection.name} role="img">
-        {icon && <img src={icon} alt="" draggable={false} onLoad={onLoad} style={{ imageRendering: pixel ? "pixelated" : undefined }} className="ibox-channel-decor-img" />}
+        {/* Petit, Moyen, Grand : hauteur de l'image dans la chaîne (un sprite grandit, net) */}
+        {icon && <img src={icon} alt="" draggable={false} onLoad={onLoad} style={{ imageRendering: pixel ? "pixelated" : undefined, height: `${Math.round(IMAGE_FILL[scaleOf({ config: { scale } }, style.decorSize)] * 100)}%` }} className="ibox-channel-decor-img" />}
       </div>
     );
   }
@@ -476,7 +478,7 @@ function Dock({ onSettings, onSearch, onCustomize, onCommunity, editing }: { onS
   const h = now.getHours();
   const hours = clock12h ? String(h % 12 || 12) : String(h).padStart(2, "0");
   const minutes = String(now.getMinutes()).padStart(2, "0");
-  const date = now.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "numeric" });
+  const date = now.toLocaleDateString(uiLocale(), { weekday: "short", day: "numeric", month: "numeric" });
   const digits = useClockDigits();
   const colon = usePackImage("clockColon");
   const am = usePackImage("clockAm");
@@ -516,7 +518,7 @@ function Dock({ onSettings, onSearch, onCustomize, onCommunity, editing }: { onS
               {clock12h && <span className="ibox-dock-ampm">{h < 12 ? "AM" : "PM"}</span>}
             </div>
           )}
-          <div className="ibox-dock-date">{date}</div>
+          <div className="ibox-dock-date" data-no-i18n>{date}</div>
         </div>
         <div className="flex items-center justify-end">
           <DockButton big label="Communauté" onClick={onCommunity} art={mailArt ?? roundArt}>

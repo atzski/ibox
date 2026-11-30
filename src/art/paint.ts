@@ -108,6 +108,24 @@ export function sparkle(ctx: Ctx, x: number, y: number, r: number): void {
 
 /** Découpe un texte en lignes tenant dans `maxWidth`. */
 export function wrapText(ctx: Ctx, text: string, maxWidth: number): string[] {
+  // Japonais (et chinois) : pas d’espace entre les mots, on coupe entre deux caractères ; une
+  // ponctuation fermante (。、」…) reste au bout de la ligne au lieu d’en commencer une.
+  if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) {
+    const lines: string[] = [];
+    let line = "";
+    const segments = typeof Intl.Segmenter === "function"
+      ? new Intl.Segmenter("ja", { granularity: "grapheme" }).segment(text)
+      : Array.from(text, segment => ({ segment }));
+    for (const { segment } of segments) {
+      if (line && !/^[。、，．・：；！？」』）〕】ー…]/u.test(segment) && ctx.measureText(line + segment).width > maxWidth) {
+        lines.push(line.trimEnd());
+        line = "";
+      }
+      line += segment;
+    }
+    if (line) lines.push(line.trimEnd());
+    return lines;
+  }
   const words = text.split(/\s+/);
   const lines: string[] = [];
   let line = "";

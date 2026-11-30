@@ -51,6 +51,7 @@ pub mod plugins;
 pub mod clips;
 pub mod crash;
 pub mod toast;
+pub mod webview_memory;
 pub mod remote_play;
 pub mod smartconfig;
 mod achievements;
@@ -330,6 +331,7 @@ pub fn run() {
             achievements::achievements_ra_connected,
             achievements::achievements_ra_disconnect,
             toast::toast_update,
+            webview_memory::webview_memory_low,
             toast::toast_notice,
             toast::toast_pull,
             toast::toast_done,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { consoleTag, coverAspect, formatChoices, formatName, hasFormat, otherFormats } from "./coverFormats";
+import { consoleTag, coverAspect, coverShaped, formatChoices, formatName, hasFormat, otherFormats } from "./coverFormats";
 
 const iidb = (console: string | null) => ({ provider: "iidb", console });
 
@@ -7,6 +7,11 @@ describe("format des jaquettes", () => {
   it("propose la console du jeu, puis celles où iiDB a vraiment des jaquettes", () => {
     const items = [iidb("n64"), iidb("ds"), iidb("ds"), iidb(null), iidb("inconnue"), { provider: "steamgriddb", console: "pc" }];
     expect(formatChoices("pc", items, "pc")).toEqual(["pc", "n64", "ds"]);
+  });
+
+  it("les vraies boîtes LaunchBox comptent aussi, jamais les grilles PC", () => {
+    const items = [{ provider: "launchbox", console: "3ds" }, { provider: "steam", console: "pc" }, { provider: "steamgriddb", console: "pc" }];
+    expect(formatChoices("ds", items, "ds")).toEqual(["ds", "3ds"]);
   });
 
   it("garde le format choisi dans la liste même sans jaquette iiDB", () => {
@@ -36,7 +41,9 @@ describe("format des jaquettes", () => {
   });
 
   it("le format ne concerne que les faces de la boîte", () => {
-    expect(hasFormat("front") && hasFormat("full") && hasFormat("spine")).toBe(true);
+    expect(hasFormat("front") && hasFormat("back") && hasFormat("full") && hasFormat("spine") && hasFormat("disc")).toBe(true);
+    expect(coverShaped("front") && coverShaped("back")).toBe(true);
+    expect(coverShaped("spine") || coverShaped("disc")).toBe(false);
     expect(hasFormat("logo") || hasFormat("hero") || hasFormat("title")).toBe(false);
   });
 });

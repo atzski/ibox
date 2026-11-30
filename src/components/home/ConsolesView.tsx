@@ -135,10 +135,12 @@ export function ConsolesView() {
     if (centre(selected?.id, reduced || !centred.current ? "auto" : "smooth")) centred.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id, reduced]);
-  // une autre marque : ses consoles sont posées d'un coup à leur place, avant d'entrer (voir RailMounted)
+  // une autre marque : ses consoles sont posées d'un coup à leur place, avant d'entrer (voir RailMounted).
+  // Au montage de l'onglet (retour d'une console), le rail n'a pas encore sa référence à ce moment :
+  // c'est alors l'effet ci-dessus qui centre, d'un coup. Avant, le centrage était noté comme fait :
+  // l'effet glissait doucement, le focus rendu l'interrompait, la console restait au bord de l'écran.
   const onRailMounted = () => {
-    centreRef.current(selectedRef.current, "auto");
-    centred.current = true;
+    if (centreRef.current(selectedRef.current, "auto")) centred.current = true;
   };
 
   if (!current) return null;
@@ -147,7 +149,7 @@ export function ConsolesView() {
       <Ambience platform={selected} />
 
       {/* au changement de marque, son nom passe en grand derrière les consoles et s'efface */}
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-[5.5rem] -z-10 h-[calc(min(16vw,13rem)*1.15)] overflow-hidden opacity-[0.1]">
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-[5.5rem] -z-10 h-[calc(min(calc(16*var(--vu)),13rem)*1.15)] overflow-hidden opacity-[0.1]">
         <AnimatePresence initial={false} custom={dir}>
           {flash && (
           <motion.div
@@ -168,7 +170,7 @@ export function ConsolesView() {
             initial="enter"
             animate="show"
             exit="leave"
-            className="absolute inset-x-0 top-0 text-center font-display text-[min(16vw,13rem)] leading-none font-bold whitespace-nowrap text-ink will-change-[transform,opacity]"
+            className="absolute inset-x-0 top-0 text-center font-display text-[length:min(calc(16*var(--vu)),13rem)] leading-none font-bold whitespace-nowrap text-ink will-change-[transform,opacity]"
             data-no-i18n
           >
             {flash}
@@ -215,8 +217,10 @@ export function ConsolesView() {
         </button>
       </div>
 
-      {/* le carrousel : la console choisie en avant, les autres en retrait */}
-      <div ref={rail} data-nav-group="console-rail" className="relative -mx-[3rem] mt-6 overflow-x-auto overflow-y-visible py-8 no-scrollbar">
+      {/* le carrousel : la console choisie en avant, les autres en retrait. Un conteneur qui défile
+          rogne tout ce qui dépasse : la marge du bas laisse place à l'ombre de la console choisie
+          (sinon une bande droite et claire restait sous elle), rendue à la mise en page (`-mb-12`) */}
+      <div ref={rail} data-nav-group="console-rail" className="relative -mx-[3rem] mt-6 -mb-12 overflow-x-auto overflow-y-visible pt-8 pb-20 no-scrollbar">
         {/* les consoles de l'ancienne marque partent d'abord (vite), puis les nouvelles entrent déjà
             centrées : les deux rangées ne se croisent jamais dans le même défilement */}
         <AnimatePresence mode="wait" initial={false} custom={dir}>

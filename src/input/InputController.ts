@@ -4,6 +4,7 @@ import { scrollerOf } from "./gamepad";
 import { useNav } from "@/app/navigation";
 import { sound } from "@/services/sound";
 import { isConsoleMode } from "@/services/interactionMode";
+import { findByKey, remember, rememberedIn, restorePlace, ROOT_SELECTOR, type FocusPlace } from "./focusMemory";
 
 /**
  * Actions abstraites. Le clavier et la manette produisent exactement les mêmes,
@@ -61,10 +62,14 @@ const ROW_PAGE = 6;
 
 class InputControllerImpl {
   private backHandlers: BackHandler[] = [];
-  private tabHandler: TabHandler | null = null;
+  private tabHandlers: TabHandler[] = [];
   private groupMemory = new Map<string, HTMLElement>();
 
-  /** Le dernier gestionnaire enregistré est prioritaire (modales, sous-vues). */
+  /**
+   * Le dernier gestionnaire enregistré est prioritaire (modales, sous-vues). Un composant doit
+   * l'enregistrer une fois (`useBack`) : réenregistré à chaque rendu, il passait au-dessus des
+   * fenêtres ouvertes après lui et leur volait le Retour.
+   */
   onBack(handler: BackHandler): () => void {
     this.backHandlers.push(handler);
     return () => {
@@ -72,16 +77,47 @@ class InputControllerImpl {
     };
   }
 
+  /** Comme `onBack` : une pile, le dernier enregistré a la main ; le retirer rend la main au précédent. */
   onTab(handler: TabHandler): () => void {
-    this.tabHandler = handler;
+    this.tabHandlers.push(handler);
     return () => {
-      if (this.tabHandler === handler) this.tabHandler = null;
+      this.tabHandlers = this.tabHandlers.filter((h) => h !== handler);
     };
   }
 
+  /**
+   * Racine de navigation active : la dernière de la page. Une fenêtre qui se retire (animation de
+   * sortie) est `inert` ou n'a plus `data-nav-root` : la manette revient aussitôt à ce qu'il y a dessous.
+   */
   root(): HTMLElement | null {
-    const roots = document.querySelectorAll<HTMLElement>("[data-nav-root]");
+    const roots = document.querySelectorAll<HTMLElement>(ROOT_SELECTOR);
     return roots[roots.length - 1] ?? null;
+  }
+
+  /** Élément à reprendre quand plus rien de l'écran actif n'a le focus : le dernier choisi. */
+  private resume(items: HTMLElement[]): HTMLElement | null {
+    const el = rememberedIn(this.root());
+    return el && items.includes(el) ? el : null;
+  }
+
+  /** Racine active connue (fenêtres qui s'ouvrent ou se ferment). */
+  private top: HTMLElement | null = null;
+
+  /**
+   * La racine active a changé. Fenêtre fermée (l'ancienne racine n'est plus là) : le focus revient
+   * sur l'élément choisi avant elle, sans défilement ; la fenêtre qui s'ouvre place elle-même le sien.
+   */
+  private syncLayers(): void {
+    const top = this.root();
+    const before = this.top;
+    if (top === before) return;
+    this.top = top;
+    const closed = !!before && !(before.isConnected && before.matches(ROOT_SELECTOR));
+    if (!closed || !top) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && top.contains(active)) return;
+    const el = rememberedIn(top);
+    if (el && this.focusables().includes(el)) this.focus(el, { scroll: false });
   }
 
   focusables(): HTMLElement[] {
@@ -95,12 +131,43 @@ class InputControllerImpl {
     );
   }
 
-  focus(el: HTMLElement, opts: { sound?: boolean; instant?: boolean } = {}): void {
+  /** `scroll: false` : focus rendu à un élément déjà à sa place (fenêtre fermée, retour) ; rien ne défile. */
+  focus(el: HTMLElement, opts: { sound?: boolean; instant?: boolean; scroll?: boolean } = {}): void {
     el.focus({ preventScroll: true });
-    el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: opts.instant || document.documentElement.dataset.motion === "reduced" ? "instant" : "smooth" });
+    if (opts.scroll !== false) el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: opts.instant || document.documentElement.dataset.motion === "reduced" ? "instant" : "smooth" });
     const group = el.closest<HTMLElement>("[data-nav-group]")?.dataset.navGroup;
     if (group) this.groupMemory.set(group, el);
+    remember(el);
     if (opts.sound) sound.play("move");
+  }
+
+  /**
+   * Retour sur un écran : l'élément quitté (`place`), remis au même endroit de l'écran (défilement
+   * vertical et rangée horizontale), sans glissement. Réessaie quelques images tant que l'écran
+   * n'est pas monté ou pas assez long ; faute de le retrouver, focus initial.
+   */
+  restore(place: FocusPlace, tries = 40): void {
+    const seq = ++this.initialSeq;
+    const step = (left: number) => {
+      if (seq !== this.initialSeq) return;
+      const root = this.root();
+      const el = root ? findByKey(root, place.key) : null;
+      const usable = el && this.focusables().includes(el) ? el : null;
+      if (usable) {
+        const settled = restorePlace(usable, place);
+        if (document.activeElement !== usable) this.focus(usable, { scroll: false });
+        if (settled || left <= 0) return;
+      } else if (left <= 0) {
+        return this.focusInitial();
+      }
+      requestAnimationFrame(() => {
+        // l'utilisateur a déjà bougé : on ne lui reprend pas la main
+        const active = document.activeElement;
+        if (usable && active !== usable && active !== document.body) return;
+        step(left - 1);
+      });
+    };
+    step(tries);
   }
 
   /**
@@ -109,7 +176,7 @@ class InputControllerImpl {
    * que le premier écran est laissé pour le premier élément visible (sinon la page défilait
    * jusqu'à lui et l'accueil revenait au milieu).
    */
-  focusInitial(preferId?: string, opts: { top?: boolean } = {}, tries = 30): void {
+  focusInitial(preferId?: string, opts: { top?: boolean; avoid?: Element } = {}, tries = 30): void {
     const seq = ++this.initialSeq;
     // écran dont le contenu arrive juste après (profils de « Qui joue ? », liste chargée) : rien
     // n'était sélectionné ; on réessaie quelques images tant que rien ne l'est
@@ -124,7 +191,9 @@ class InputControllerImpl {
     if (!root) return retry();
     // seulement des éléments qu'on peut vraiment sélectionner : un bouton désactivé (« Reprendre »
     // d'un jeu qui ne se lance pas) refuse le focus et laissait l'écran sans rien de sélectionné
-    const usable = this.focusables();
+    const all = this.focusables();
+    // `avoid` : le champ qu'on vient de quitter (Échap) ; le focus initial ne doit pas y retomber
+    const usable = opts.avoid && all.length > 1 ? all.filter((e) => e !== opts.avoid) : all;
     const remembered = preferId ? usable.find((e) => e.dataset.focusId === preferId) ?? null : null;
     const auto = pickInitial(usable.map((e) => ({ autofocus: e.getAttribute("data-autofocus"), chrome: !!e.closest("[data-nav-chrome]") })));
     let el = remembered ?? (auto >= 0 ? usable[auto] : undefined);
@@ -202,8 +271,9 @@ class InputControllerImpl {
       case "tabPrev":
       case "tabNext":
         // une fenêtre ouverte par-dessus garde la main : l'écran derrière ne change pas d'onglet
-        if (!this.tabHandler || !this.isMainRoot()) return false;
-        if (this.tabHandler(action === "tabPrev" ? -1 : 1) !== "quiet") sound.play("tab");
+        const tab = this.tabHandlers[this.tabHandlers.length - 1];
+        if (!tab || !this.isMainRoot()) return false;
+        if (tab(action === "tabPrev" ? -1 : 1) !== "quiet") sound.play("tab");
         return true;
       case "confirm": {
         const el = document.activeElement as HTMLElement | null;
@@ -221,10 +291,15 @@ class InputControllerImpl {
   move(dir: NavDirection): boolean {
     const items = this.focusables();
     if (items.length === 0) return false;
-    const active = document.activeElement as HTMLElement | null;
+    let active = document.activeElement as HTMLElement | null;
     if (!active || !items.includes(active)) {
-      this.focusInitial();
-      return true;
+      // plus rien de sélectionné (fenêtre refermée, élément retiré) : l'appui part du dernier
+      // élément choisi de l'écran, pas du haut de la page
+      active = this.resume(items);
+      if (!active) {
+        this.focusInitial();
+        return true;
+      }
     }
     const others = items.filter((el) => el !== active);
     // D'abord dans le même groupe (une grille qui défile) : sinon un élément visible
@@ -280,11 +355,14 @@ class InputControllerImpl {
    */
   page(sign: -1 | 1): boolean {
     const items = this.focusables();
-    const active = document.activeElement as HTMLElement | null;
+    let active = document.activeElement as HTMLElement | null;
     if (!active || !items.includes(active)) {
       if (!items.length) return false;
-      this.focusInitial();
-      return true;
+      active = this.resume(items);
+      if (!active) {
+        this.focusInitial();
+        return true;
+      }
     }
     const pool = this.pool(active, items);
     const a = toRect(active);
@@ -329,8 +407,9 @@ class InputControllerImpl {
   /** Début / fin de la liste. */
   edge(sign: -1 | 1): boolean {
     const items = this.focusables();
-    const active = document.activeElement as HTMLElement | null;
+    const focused = document.activeElement as HTMLElement | null;
     if (!items.length) return false;
+    const active = focused && items.includes(focused) ? focused : this.resume(items);
     const pool = active && items.includes(active) ? this.pool(active, items) : items;
     const target = sign < 0 ? pool[0] : pool[pool.length - 1];
     if (!target || target === active) return true;
@@ -359,7 +438,7 @@ class InputControllerImpl {
         // Dans un champ texte : seules ↑ ↓ et Échap quittent le champ
         if (action === "back" && e.key === "Escape") {
           target!.blur();
-          this.focusInitial();
+          this.focusInitial(undefined, { avoid: target! });
           e.preventDefault();
           return;
         }
@@ -381,10 +460,30 @@ class InputControllerImpl {
       if (html.dataset.input !== "pointer") html.dataset.input = "pointer";
     };
 
+    // tout élément choisi (clavier, manette, souris) devient le dernier choisi de sa racine
+    const onFocusIn = (e: FocusEvent) => {
+      if (e.target instanceof HTMLElement) remember(e.target);
+    };
+    // fenêtres qui s'ouvrent et se ferment : vérifié une image au plus après le changement
+    let layerFrame = 0;
+    const layers = new MutationObserver(() => {
+      if (layerFrame) return;
+      layerFrame = requestAnimationFrame(() => {
+        layerFrame = 0;
+        this.syncLayers();
+      });
+    });
+    this.top = this.root();
+    layers.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-nav-root", "inert"] });
+
     window.addEventListener("keydown", onKey);
+    window.addEventListener("focusin", onFocusIn);
     window.addEventListener("pointermove", onPointer, { passive: true });
     window.addEventListener("pointerdown", onPointer, { passive: true });
     return () => {
+      layers.disconnect();
+      cancelAnimationFrame(layerFrame);
+      window.removeEventListener("focusin", onFocusIn);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointermove", onPointer);
       window.removeEventListener("pointerdown", onPointer);

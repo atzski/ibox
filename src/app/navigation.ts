@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { SettingsCategoryId } from "@/screens/settings/categories";
+import { mainFocus, placeOf, type FocusPlace } from "@/input/focusMemory";
 
 /**
  * Navigation applicative sous forme de pile d'écrans.
@@ -35,16 +36,27 @@ interface NavState {
   home: () => void;
 }
 
-/** Élément focalisé mémorisé par écran, restauré au retour. */
-const focusMemory = new Map<string, string>();
+/**
+ * Élément choisi de chaque écran quitté, et sa place à l'écran : au retour, le même élément
+ * revient au même endroit (et non le haut de la page). Une fenêtre ouverte par-dessus l'écran
+ * (collection, recherche) ne compte pas : c'est l'élément qui l'a ouverte qui est retenu.
+ */
+const focusMemory = new Map<string, FocusPlace>();
 
 function rememberFocus(route: Route | undefined) {
   if (!route) return;
-  const id = (document.activeElement as HTMLElement | null)?.dataset?.focusId;
-  if (id) focusMemory.set(routeKey(route), id);
+  const el = mainFocus();
+  if (el) focusMemory.set(routeKey(route), placeOf(el));
 }
 
+/** `data-focus-id` de l'élément retenu pour cet écran (s'il en a un). */
 export function rememberedFocus(route: Route): string | undefined {
+  const key = focusMemory.get(routeKey(route))?.key;
+  return key && !key.startsWith("@") ? key : undefined;
+}
+
+/** Élément retenu et sa place à l'écran. */
+export function rememberedPlace(route: Route): FocusPlace | undefined {
   return focusMemory.get(routeKey(route));
 }
 

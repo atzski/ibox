@@ -150,16 +150,40 @@ impl MediaStore {
         Ok(())
     }
 
-    /// Image trouvée automatiquement au départ (source, adresse), si elle n'est plus l'image actuelle.
+    /// Image trouvée automatiquement (source, adresse) : celle d'origine si l'utilisateur en a
+    /// choisi une autre depuis, sinon l'image actuelle quand c'est une image automatique
+    /// (téléchargée, ni importée ni choisie). La fenêtre « Images du jeu » la propose en tête.
     pub fn auto_origin(&self, conn: &Connection, game_id: i64, kind: MediaKind) -> Result<Option<(String, String)>> {
         Ok(conn
             .query_row(
-                "SELECT auto_source, auto_ref FROM media WHERE game_id = ?1 AND kind = ?2 AND slot = 0
-                 AND auto_ref IS NOT NULL AND auto_ref IS NOT COALESCE(source_ref, '')",
+                "SELECT COALESCE(auto_source, source), COALESCE(auto_ref, source_ref) FROM media
+                 WHERE game_id = ?1 AND kind = ?2 AND slot = 0
+                   AND (auto_ref IS NOT NULL OR (pinned = 0 AND source <> 'user' AND source_ref LIKE 'https://%'))",
                 params![game_id, kind.as_str()],
                 |r| Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get(1)?)),
             )
             .optional()?)
+    }
+
+    /// Adresse d'origine de l'image actuelle (null pour une image importée du PC).
+    pub fn current_ref(&self, conn: &Connection, game_id: i64, kind: MediaKind) -> Result<Option<String>> {
+        Ok(conn
+            .query_row(
+                "SELECT source_ref FROM media WHERE game_id = ?1 AND kind = ?2 AND slot = 0 AND source_ref LIKE 'https://%'",
+                params![game_id, kind.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Adresses des images LaunchBox posées pour ce jeu (actuelles ou d'origine), tous types confondus.
+    pub fn launchbox_refs(&self, conn: &Connection, game_id: i64) -> Result<Vec<String>> {
+        let mut stmt = conn.prepare(
+            "SELECT source_ref FROM media WHERE game_id = ?1 AND source = 'launchbox' AND source_ref IS NOT NULL
+             UNION SELECT auto_ref FROM media WHERE game_id = ?1 AND auto_source = 'launchbox' AND auto_ref IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([game_id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn remove(&self, conn: &Connection, game_id: i64, kind: MediaKind, slot: i64) -> Result<()> {
@@ -283,26 +307,32 @@ pub(crate) mod tests {
     fn souvenir_de_l_image_trouvee_automatiquement() {
         let (_tmp, conn, store) = setup();
         let pin = || conn.execute("UPDATE media SET pinned = 1 WHERE game_id = 1 AND kind = 'front'", []).unwrap();
+        let auto = Some(("iidb".to_string(), "https://assets.iisu.network/ds.png".to_string()));
         store.save(&conn, 1, MediaKind::Front, 0, &tiny_png(20, 30), "iidb", Some("https://assets.iisu.network/ds.png")).unwrap();
-        assert_eq!(store.auto_origin(&conn, 1, MediaKind::Front).unwrap(), None, "image actuelle : rien à reproposer");
+        assert_eq!(store.auto_origin(&conn, 1, MediaKind::Front).unwrap(), auto, "image actuelle trouvée par iBox : proposée");
         // premier choix : l'image automatique est gardée
         store.remember_auto(&conn, 1, MediaKind::Front).unwrap();
         store.save(&conn, 1, MediaKind::Front, 0, &tiny_png(20, 30), "steamgriddb", Some("https://cdn2.steamgriddb.com/a.png")).unwrap();
         pin();
-        let auto = Some(("iidb".to_string(), "https://assets.iisu.network/ds.png".to_string()));
         assert_eq!(store.auto_origin(&conn, 1, MediaKind::Front).unwrap(), auto);
+        assert_eq!(store.current_ref(&conn, 1, MediaKind::Front).unwrap().as_deref(), Some("https://cdn2.steamgriddb.com/a.png"));
         // second choix : le souvenir reste celui de départ
         store.remember_auto(&conn, 1, MediaKind::Front).unwrap();
         store.save(&conn, 1, MediaKind::Front, 0, &tiny_png(20, 30), "steamgriddb", Some("https://cdn2.steamgriddb.com/b.png")).unwrap();
         assert_eq!(store.auto_origin(&conn, 1, MediaKind::Front).unwrap(), auto);
-        // revenue à l'image de départ : plus proposée en double
-        store.save(&conn, 1, MediaKind::Front, 0, &tiny_png(20, 30), "iidb", Some("https://assets.iisu.network/ds.png")).unwrap();
-        assert_eq!(store.auto_origin(&conn, 1, MediaKind::Front).unwrap(), None);
         // une image importée n'est jamais prise pour une image automatique
         store.save(&conn, 1, MediaKind::Back, 0, &tiny_png(20, 30), "user", Some("C:/x.png")).unwrap();
         store.remember_auto(&conn, 1, MediaKind::Back).unwrap();
-        store.save(&conn, 1, MediaKind::Back, 0, &tiny_png(20, 30), "launchbox", Some("https://images.launchbox-app.com/b.png")).unwrap();
         assert_eq!(store.auto_origin(&conn, 1, MediaKind::Back).unwrap(), None);
+        conn.execute("UPDATE media SET pinned = 1 WHERE game_id = 1 AND kind = 'back'", []).unwrap();
+        store.save(&conn, 1, MediaKind::Back, 0, &tiny_png(20, 30), "launchbox", Some("https://images.launchbox-app.com/b.png")).unwrap();
+        assert_eq!(store.auto_origin(&conn, 1, MediaKind::Back).unwrap(), None, "choisie par l'utilisateur, pas trouvée par iBox");
+        // tranche posée par la recherche automatique : proposée, et sa boîte LaunchBox connue
+        store.save(&conn, 1, MediaKind::Spine, 0, &tiny_png(20, 30), "launchbox", Some("https://images.launchbox-app.com/s.png")).unwrap();
+        assert_eq!(store.auto_origin(&conn, 1, MediaKind::Spine).unwrap().map(|a| a.1).as_deref(), Some("https://images.launchbox-app.com/s.png"));
+        let mut refs = store.launchbox_refs(&conn, 1).unwrap();
+        refs.sort();
+        assert_eq!(refs, ["https://images.launchbox-app.com/b.png", "https://images.launchbox-app.com/s.png"]);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import { byteUnits, uiLocale } from "@/i18n";
 import { saved } from "@/services/saved";
 import "./gameTools.css";
 import { interfaceAsleep } from "@/services/attention";
@@ -45,9 +46,10 @@ import { PlatformPicker } from "@/components/platform/PlatformPicker";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { EmptyState } from "@/components/ui/Section";
 import { sound } from "@/services/sound";
-import { input } from "@/input/InputController";
+import { useBack } from "@/input/useInput";
 import { usePlatform } from "@/services/platform";
 import { useCapability } from "@/services/capabilities";
+import { useSettings } from "@/services/settings";
 import type { Game } from "@/domain/types";
 
 export function GameScreen({ gameId, siblings }: { gameId: string; siblings?: string[] }) {
@@ -82,6 +84,8 @@ function GameSheet({ game }: { game: Game }) {
   const dark = useIsDark();
   const favorite = useIsFavorite(game);
   const toggleFavorite = useLibrary((s) => s.toggleFavorite);
+  // zone des touches en verre clair (touche en haut du panneau, ou Paramètres › Apparence)
+  const clearSheet = useSettings((s) => s.clearSheet === true);
 
   const controller = useMemo(() => new InspectController(), []);
   const [open, setOpen] = useState(false);
@@ -188,21 +192,20 @@ function GameSheet({ game }: { game: Game }) {
   };
 
   // « Retour » range d'abord le disque, puis referme la boîte, puis quitte l'écran
-  useEffect(() => {
-    return input.onBack(() => {
-      if (discOut) {
-        setDiscOut(false);
-        sound.play("mediaIn");
-        return "quiet";
-      }
-      if (open) {
-        setOpen(false);
-        sound.play(closeCue);
-        return "quiet";
-      }
-      return false;
-    });
-  }, [open, discOut, closeCue]);
+  // (enregistré une fois : une fenêtre ouverte depuis la fiche garde son Retour)
+  useBack(() => {
+    if (discOut) {
+      setDiscOut(false);
+      sound.play("mediaIn");
+      return "quiet";
+    }
+    if (open) {
+      setOpen(false);
+      sound.play(closeCue);
+      return "quiet";
+    }
+    return false;
+  });
 
   // Synchronise l'état des boutons de face après une rotation libre
   useEffect(() => {
@@ -218,12 +221,16 @@ function GameSheet({ game }: { game: Game }) {
         animate={{ opacity: 1, x: 0 }}
         transition={{ ...SPRING.smooth, delay: 0.05 }}
         className={`${SHEET_SURFACE} mt-2 mb-3 flex min-h-0 flex-col overflow-y-auto px-6 pt-5 pb-5`}
+        data-clear={clearSheet || undefined}
       >
-        <span className="inline-flex w-fit items-center gap-1.5 text-[0.88rem] font-bold text-ink-soft">
-          <PlatformGlyph glyph={platform.glyph} size={16} strokeWidth={3} />
-          {platform.name}
-          {game.isDemo && <span className="font-semibold">· démo</span>}
-        </span>
+        <div className="flex items-center justify-between gap-3">
+          <span className="inline-flex w-fit items-center gap-1.5 text-[0.88rem] font-bold text-ink-soft">
+            <PlatformGlyph glyph={platform.glyph} size={16} strokeWidth={3} />
+            {platform.name}
+            {game.isDemo && <span className="font-semibold">· démo</span>}
+          </span>
+          <ClearSheetKey />
+        </div>
 
         {game.missing && <MissingNotice game={game} />}
         {noCover && sgdbKey === false && !game.missing && (
@@ -248,7 +255,7 @@ function GameSheet({ game }: { game: Game }) {
         <GameTitle game={game} />
 
         {/* l'essentiel en une ligne */}
-        {facts.length > 0 && <div className="mt-3 text-[0.98rem] font-bold text-ink-soft">{facts.join("  ·  ")}</div>}
+        {facts.length > 0 && <div className="mt-3 text-[0.98rem] font-bold text-ink-soft">{facts.map((fact, i) => <span key={i}>{i > 0 && "  ·  "}<span>{fact}</span></span>)}</div>}
 
         {/* votre activité, seulement si vous y avez joué */}
         {((game.playSeconds ?? 0) > 0 || game.lastPlayedAt) && (
@@ -455,10 +462,36 @@ function MissingNotice({ game }: { game: Game }) {
   );
 }
 
-/** Surface de la fiche : papier blanc posé sur une ombre pleine, lisible sur n'importe quelle illustration. */
-export const SHEET_SURFACE = "rounded-[1.75rem] bg-white shadow-[var(--shadow-slab)] ring-1 ring-[var(--ibox-line)]";
-/** Rappel des gestes sur la visionneuse 3D : petite pastille pleine. */
-export const HINT_PILL = "pointer-events-none absolute z-10 flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-[0.78rem] font-bold text-ink-soft shadow-[var(--shadow-slab-sm)]";
+/** Surface de la fiche : verre teinté posé sur l'illustration du jeu (screens/gameTools.css), sans flou. */
+export const SHEET_SURFACE = "ibox-glass rounded-[1.75rem]";
+/** Rappel des gestes sur la visionneuse 3D : petite pastille de verre. */
+export const HINT_PILL = "ibox-glass ibox-glass-dense pointer-events-none absolute z-10 flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[0.78rem] font-bold text-ink-soft";
+
+/**
+ * Panneau transparent : la zone des touches de la fiche passe en verre clair, l'illustration du
+ * jeu se voit au travers. Petite touche ronde en haut du panneau ; le choix est gardé (réglage
+ * `clearSheet`, aussi dans Paramètres › Apparence › Fond d'écran).
+ */
+export function ClearSheetKey() {
+  const on = useSettings((s) => s.clearSheet === true);
+  const set = useSettings((s) => s.set);
+  const label = on ? "Panneau opaque" : "Panneau transparent";
+  return (
+    <button
+      data-focusable
+      aria-pressed={on}
+      aria-label={label}
+      title={label}
+      onClick={() => {
+        sound.play("toggle");
+        set("clearSheet", !on);
+      }}
+      className="ibox-focusable ibox-key grid size-9 shrink-0 place-items-center rounded-full! [--ring-radius:999px]"
+    >
+      <Icon name="image" size="1.05em" />
+    </button>
+  );
+}
 
 /** Favori : la touche étoile, toujours juste à droite de « Jouer » (jaune : c'est son sens). */
 export function FavoriteKey({ favorite, onToggle }: { favorite: boolean; onToggle: () => void }) {
@@ -538,14 +571,14 @@ const ID_METHODS: Record<NonNullable<Game["idMethod"]>, string> = {
 };
 
 export function formatSize(bytes: number): string {
-  const units = ["o", "Ko", "Mo", "Go", "To"];
+  const units = byteUnits();
   let v = bytes;
   let u = 0;
   while (v >= 1024 && u < units.length - 1) {
     v /= 1024;
     u++;
   }
-  return `${v.toLocaleString("fr-FR", { maximumFractionDigits: v < 10 && u > 0 ? 1 : 0 })} ${units[u]}`;
+  return `${v.toLocaleString(uiLocale(), { maximumFractionDigits: v < 10 && u > 0 ? 1 : 0 })} ${units[u]}`;
 }
 
 export function Notice({ icon, tone, children }: { icon: IconName; tone: "warn" | "accent"; children: ReactNode }) {
@@ -663,7 +696,7 @@ export function Dock({ children }: { children: ReactNode }) {
       animate={{ opacity: 1, y: 0 }}
       transition={{ ...SPRING.smooth, delay: 0.25 }}
       data-nav-group="inspect-dock"
-      className="absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-white p-1.5 shadow-[var(--shadow-slab)] ring-1 ring-[var(--ibox-line)]"
+      className="ibox-glass ibox-glass-dense absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full p-1.5"
     >
       {children}
     </motion.div>
@@ -701,7 +734,7 @@ export function DockButton({
         onClick();
       }}
       // la touche principale (Ouvrir) est un bonbon fraise ; les faces, des touches à l'encre
-      className={`ibox-focusable ibox-btn flex h-11 items-center gap-2 text-[0.9rem] [--radius-key:999px] ${compact ? "w-11 justify-center" : "px-4"} ${
+      className={`ibox-focusable ibox-btn flex h-11 shrink-0 items-center gap-2 text-[0.9rem] whitespace-nowrap [--radius-key:999px] ${compact ? "w-11 justify-center" : "px-4"} ${
         primary
           ? "ibox-btn-primary"
           : active

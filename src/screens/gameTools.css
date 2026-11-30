@@ -1,11 +1,64 @@
 /*
- * Outils de la fiche de jeu (`GameScreen.tsx`) : une teinte douce par outil, pour les repérer d'un
- * coup d'œil. Fond à peine teinté, liseré et texte de la même famille, jamais saturés ; en sombre,
- * le fond est un peu plus teinté et le texte passe à la version claire de la teinte (--tone-*-ink).
+ * Verre des fiches de jeu (`GameScreen.tsx`, `PcGameSheet.tsx`) : l'illustration du jeu remplit
+ * l'écran, panneaux et touches sont du verre teinté par-dessus (surface translucide, reflet en
+ * haut, liseré clair), sans aucun flou : rien n'est recalculé quand l'image dérive. L'opacité
+ * suit « Visibilité des fonds » (--glass-alpha, theme/backdropMix.ts). Les touches gardent leur
+ * trait prune et leur tranche ; les bonbons (Jouer, favori) restent pleins, avec un reflet.
+ */
+.ibox-glass {
+  --glass-a: calc(var(--glass-alpha) * 100%);
+  /* repli sans color-mix (WebView anciennes) : surface pleine */
+  background-color: var(--ibox-white);
+  background:
+    linear-gradient(160deg, var(--glass-gloss) 0%, transparent 32%),
+    color-mix(in srgb, var(--ibox-white) var(--glass-a), transparent);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-rim),
+    inset 0 1.5px 0 var(--glass-rim-top),
+    0 0 0 1px var(--ibox-line),
+    0 26px 50px -32px var(--glass-drop);
+}
+/* barre des faces et pastilles posées sur le boîtier : verre plus dense, l'image du boîtier ne gêne pas */
+.ibox-glass-dense {
+  --glass-a: calc(min(1, var(--glass-alpha) + 0.24) * 100%);
+}
+/* option de la fiche : zone des touches en verre clair, l'illustration passe au travers */
+.ibox-glass[data-clear] {
+  --glass-a: calc(var(--glass-clear-alpha) * 100%);
+  text-shadow: 0 0 1px var(--glass-halo), 0 0 4px var(--glass-halo), 0 0 12px var(--glass-halo);
+}
+.ibox-glass[data-clear] :is(.ibox-btn, .ibox-key, .ibox-chip, img, svg) {
+  text-shadow: none;
+}
+
+/* touches secondaires : verre un peu plus dense que le panneau, reflet bombé en haut */
+.ibox-glass :is(.ibox-btn-soft, .ibox-key, .ibox-chip):not([aria-pressed="true"]) {
+  background:
+    linear-gradient(180deg, var(--glass-gloss-key) 0%, transparent 56%),
+    color-mix(in srgb, var(--key-surface, var(--ibox-white)) calc(min(1, var(--glass-alpha) + 0.14) * 100%), transparent);
+}
+/* bonbons : pleins, avec un reflet de sucre glace sur le haut */
+.ibox-glass .ibox-btn-primary {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0.06) 48%, transparent 52%),
+    var(--tone);
+}
+
+/*
+ * Outils de la fiche : une teinte douce par outil, pour les repérer d'un coup d'œil. Verre teinté
+ * de la couleur de l'outil, liseré et texte de la même famille, jamais saturés ; en sombre, le
+ * verre est un peu plus teinté et le texte passe à la version claire de la teinte (--tone-*-ink).
  */
 .ibox-game-tools > .ibox-btn-soft {
   --line: color-mix(in oklch, var(--hue) 50%, var(--key-line-soft));
-  background: light-dark(color-mix(in oklch, var(--hue) 11%, var(--ibox-white)), color-mix(in oklch, var(--hue) 22%, var(--ibox-white)));
+  background:
+    linear-gradient(180deg, var(--glass-gloss-key) 0%, transparent 56%),
+    color-mix(
+      in srgb,
+      light-dark(color-mix(in oklch, var(--hue) 14%, var(--ibox-white)), color-mix(in oklch, var(--hue) 26%, var(--ibox-white)))
+        calc(min(1, var(--glass-alpha) + 0.14) * 100%),
+      transparent
+    );
   color: var(--hue-ink);
 }
 .ibox-game-tools > .ibox-btn-soft > svg {
@@ -13,7 +66,14 @@
 }
 @media (hover: hover) {
   .ibox-game-tools > .ibox-btn-soft:hover:not(:disabled, :active) {
-    background: light-dark(color-mix(in oklch, var(--hue) 18%, var(--ibox-white)), color-mix(in oklch, var(--hue) 30%, var(--ibox-white)));
+    background:
+      linear-gradient(180deg, var(--glass-gloss-key) 0%, transparent 56%),
+      color-mix(
+        in srgb,
+        light-dark(color-mix(in oklch, var(--hue) 22%, var(--ibox-white)), color-mix(in oklch, var(--hue) 34%, var(--ibox-white)))
+          calc(min(1, var(--glass-alpha) + 0.22) * 100%),
+        transparent
+      );
   }
 }
 .ibox-game-tools > [data-hue="blue"] { --hue: var(--tone-blue); --hue-ink: var(--tone-blue-ink); }

@@ -16,7 +16,7 @@ import { useCollections, useCollectionStyles } from "@/services/extras";
 import { useLibrary } from "@/services/library";
 import { useNav } from "@/app/navigation";
 import { useReducedMotion } from "@/app/shellState";
-import { input } from "@/input/InputController";
+import { useBack } from "@/input/useInput";
 import { sound } from "@/services/sound";
 import { saved as savedPulse } from "@/services/saved";
 import { Button } from "@/components/ui/Button";
@@ -25,11 +25,13 @@ import { Modal, MODAL_ACTIONS } from "@/components/ui/Modal";
 import { GameCard } from "@/components/game/GameCard";
 import { CoverImage } from "@/components/game/CoverImage";
 import { useMediaUrl } from "@/art/useMediaUrl";
+import { useCutout } from "@/art/alpha";
 import { requirePlatform } from "@/domain/platforms";
 import type { Game } from "@/domain/types";
 import { CollectionTile, ImagePicker, editCollection, editDecor, type DecorPick } from "@/components/extras/CollectionsRow";
+import { HomeBackgroundPicker } from "./HomeBackgroundPicker";
 import {
-  MAX_IMAGE, SINGLE, cellOf, defaultLayout, defaultSize, gridRows, insertTile, moveTileTo, newTileId, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, sizesOf, spanOf, updateTile,
+  GAME_PAGE, IMAGE_SCALES, MAX_IMAGE, SINGLE, firstPage, nextPage, scaleOf, scaleTile, type ImageScale, cellOf, defaultLayout, defaultSize, gridRows, insertTile, moveTileTo, newTileId, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, sizesOf, spanOf, updateTile,
   type CollectionRef, type GameVisual, type HomeLayout, type Tile, type TileSize, type TileType,
 } from "@/services/homeTiles";
 
@@ -55,6 +57,9 @@ const ICONE: Record<TileType, IconName> = {
   game: "front", consoles: "gamepad", title: "edit", spacer: "minus",
 };
 const TAILLE: Record<TileSize, string> = { S: "Petit", M: "Moyen", L: "Grand", XL: "Toute la largeur" };
+const SCALE_SIZE: Record<ImageScale, TileSize> = { s: "S", m: "M", l: "L" };
+/** Taille de l'image d'une case Média (celle de la décoration pour une disposition d'avant). */
+const imageScale = (tile: Tile): ImageScale => scaleOf(tile, tile.config?.collectionId !== undefined ? useCollectionStyles.getState().styles[tile.config.collectionId]?.decorSize : undefined);
 
 /** La disposition de l'accueil, toujours valide, et sa sauvegarde. */
 export function useHomeLayout(): { layout: HomeLayout; ready: boolean; save: (l: HomeLayout) => void } {
@@ -78,7 +83,25 @@ export function useHomeLayout(): { layout: HomeLayout; ready: boolean; save: (l:
 // ——— cases simples ———
 
 /** Rangée de jaquettes (Ajoutés récemment, Favoris) : le titre en icône, les jeux sans texte. */
-export function RowTile({ icon, label, games, empty }: { icon: IconName; label: string; games: Game[]; empty?: ReactNode }) {
+export function RowTile({ icon, label, games, empty, fill }: { icon: IconName; label: string; games: Game[]; empty?: ReactNode; fill?: number }) {
+  // `fill` : au moins ce nombre de jaquettes, et autant que la rangée en montre sans défiler (écran
+  // large) ; sans lui, toute la liste défile
+  const row = useRef<HTMLDivElement>(null);
+  const [fits, setFits] = useState(0);
+  useEffect(() => {
+    const el = row.current;
+    if (!fill || !el) return;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      // jaquette de 8,4rem, écart de 1rem, marges de 0,75rem de chaque côté
+      setFits(Math.floor((el.clientWidth - 1.5 * rem + rem) / (9.4 * rem)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fill, games.length > 0]);
+  const shown = fill ? games.slice(0, Math.max(fill, fits)) : games;
   return (
     <section aria-label={label} className="flex h-full flex-col rounded-tile bg-white px-5 pt-3.5 pb-4 shadow-[var(--shadow-slab)]">
       <h2 className="mb-2.5 flex items-center gap-2 font-display text-[1.2rem] font-semibold text-ink">
@@ -88,8 +111,8 @@ export function RowTile({ icon, label, games, empty }: { icon: IconName; label: 
       {games.length ? (
         // la rangée défile en largeur, donc rogne : marges assez larges pour l'anneau de focus et
         // l'ombre des jaquettes (coupés net à gauche et en bas), compensées pour ne rien déplacer
-        <div data-nav-group={`row-${label}`} className="-mx-2 -mb-2 flex min-h-0 flex-1 items-end gap-4 overflow-x-auto overflow-y-hidden px-3 pt-2 pb-3 [scrollbar-width:none]">
-          {games.map((g) => <GameCard key={g.id} game={g} width="8.4rem" showMeta={false} />)}
+        <div ref={row} data-nav-group={`row-${label}`} className="-mx-2 -mb-2 flex min-h-0 flex-1 items-end gap-4 overflow-x-auto overflow-y-hidden px-3 pt-2 pb-3 [scrollbar-width:none]">
+          {shown.map((g) => <GameCard key={g.id} game={g} width="8.4rem" showMeta={false} />)}
         </div>
       ) : (
         <div className="grid flex-1 place-items-center text-[0.95rem] font-semibold text-ink-soft">{empty}</div>
@@ -131,8 +154,7 @@ function GameVisualView({ game, visual, image }: { game: Game; visual: GameVisua
   const hero = useMediaUrl(game, "hero");
   // bonbon : la couleur de la console, cerclée de prune comme les touches
   const candy = "aspect-square w-[min(100cqw,100cqh)] rounded-[22%] shadow-[inset_0_0_0_var(--key-stroke-plus)_var(--key-line),0_4px_0_var(--key-line)] overflow-hidden grid place-items-center";
-  if (visual === "image" && image)
-    return <span className={candy} style={{ background: theme.soft }}><img src={image} alt="" draggable={false} className="size-[78%] object-contain" /></span>;
+  if (visual === "image" && image) return <TileImage image={image} candy={candy} soft={theme.soft} />;
   if (visual === "logo")
     return (
       <span className={candy} style={{ background: theme.primary }}>
@@ -143,6 +165,25 @@ function GameVisualView({ game, visual, image }: { game: Game; visual: GameVisua
     return <span className={candy}><img src={hero} alt="" draggable={false} className="size-full object-cover" /></span>;
   // jaquette : seule, centrée, animée (figures au hasard)
   return <AnimatedJacket game={game} />;
+}
+
+/**
+ * Image choisie pour une case Jeu. Détourée (sprite, sticker, PNG ou WebP transparent) : seule,
+ * sans plaque dessous, comme une décoration, un petit sprite agrandi net. Opaque (photo) : sur
+ * le bonbon arrondi aux couleurs de la console, comme avant.
+ */
+function TileImage({ image, candy, soft }: { image: string; candy: string; soft: string }) {
+  const info = useCutout(image);
+  // rien tant que l'analyse n'a pas répondu (quelques ms) : pas de plaque qui apparaît puis disparaît
+  if (!info) return <span className="aspect-square w-[min(100cqw,100cqh)]" />;
+  if (info.cutout)
+    return (
+      <span className="grid aspect-square w-[min(100cqw,100cqh)] place-items-center">
+        <img src={image} alt="" draggable={false} style={{ imageRendering: info.pixel ? "pixelated" : undefined }}
+          className="size-[92%] object-contain drop-shadow-[0_6px_10px_rgba(10,20,40,0.28)]" />
+      </span>
+    );
+  return <span className={candy} style={{ background: soft }}><img src={image} alt="" draggable={false} className="size-[78%] object-contain" /></span>;
 }
 
 export function TitleTile({ text }: { text?: string }) {
@@ -211,26 +252,32 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
   // entrée et sortie du mode personnalisation
   useEffect(() => {
     if (editing && !draft) { setDraft(layout); setHistory([]); setSelected(first ? first(layout) : layout.tiles[0]?.id ?? null); }
-    if (!editing && draft) { setDraft(null); setGrabbed(null); setDragId(null); }
+    if (!editing && draft) { setDraft(null); setGrabbed(null); setDragId(null); closeDialogs(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing]);
+  const closeDialogs = () => { setAdding(false); setGameEditor(null); setTitleEditor(null); setConfirmReset(false); };
   const finish = (keep: boolean, why = keep ? "done" : "cancel") => {
     // diagnostic (« Ajouter un jeu » fermait toute la personnalisation sur un iBox installé) :
     // une sortie pendant qu'une fenêtre est ouverte est notée avec sa cause et sa pile
     if (adding || gameEditor || titleEditor) logUiError("home-edit:exit-with-dialog", new Error(why));
     if (keep && draft) { save(draft); savedPulse(); }
     sound.play(keep ? "save" : "back");
+    // aucune fenêtre ne survit à la personnalisation (elle restait ouverte, puis se refermait
+    // toute seule ou bloquait « Ajouter » à la personnalisation suivante)
+    closeDialogs();
     onEditingChange(false);
   };
-  // Retour (Échap, B) : pose d'abord la case saisie, sinon termine et garde, comme « Terminé »
-  useEffect(() => {
-    if (!editing) return;
-    return input.onBack(() => {
-      if (grabbed) { setGrabbed(null); sound.play("select"); return "quiet"; }
-      finish(true, "back");
-      return true;
-    });
-  });
+  // Retour (Échap, B) : pose d'abord la case saisie, sinon termine et garde, comme « Terminé ».
+  // Enregistré une fois par personnalisation : il était réenregistré à chaque rendu de l'accueil
+  // (effet sans dépendances), donc passait au-dessus de la fenêtre ouverte (« Ajouter », « Ajouter
+  // un jeu ») dès que l'accueil se redessinait (bibliothèque mise à jour…). Le Retour de la
+  // fenêtre fermait alors toute la personnalisation et laissait la fenêtre ouverte dans le vide
+  // (logs/crash.log : home-edit:exit-with-dialog, « back »).
+  useBack(() => {
+    if (grabbed) { setGrabbed(null); sound.play("select"); return "quiet"; }
+    finish(true, "back");
+    return true;
+  }, editing);
 
   const change = (next: HomeLayout) => { if (!draft) return; setHistory((h) => [...h.slice(-49), draft]); setDraft(next); };
   const undo = () => { const prev = history[history.length - 1]; if (!prev) return; setHistory((h) => h.slice(0, -1)); setDraft(prev); sound.play("back"); };
@@ -272,7 +319,12 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
     if (grabbed === tile.id && dir) { e.preventDefault(); e.stopPropagation(); moveGrabbed(tile.id, dir); return; }
     const choices = sizesOf(tile.type);
     const k = choices.indexOf(tile.size);
+    // case Média : [ et ] règlent la taille de l'image, pas celle de la case
+    const sc = tile.type === "image" ? IMAGE_SCALES.indexOf(imageScale(tile)) : -1;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); change(removeTile(current, tile.id)); setGrabbed(null); sound.play("off"); }
+    else if (sc >= 0 && e.key === "[" && sc > 0) change(scaleTile(current, tile.id, IMAGE_SCALES[sc - 1]));
+    else if (sc >= 0 && e.key === "]" && sc < IMAGE_SCALES.length - 1) change(scaleTile(current, tile.id, IMAGE_SCALES[sc + 1]));
+    else if (sc >= 0) return;
     else if (sizes && e.key === "[" && k > 0) change(resizeTile(current, tile.id, choices[k - 1]));
     else if (sizes && e.key === "]" && k < choices.length - 1) change(resizeTile(current, tile.id, choices[k + 1]));
   };
@@ -432,7 +484,10 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
     editing && selected === tile.id && !dragId ? (
       <TileTools
         tile={tile}
-        onSize={sizes ? (z) => { change(resizeTile(current, tile.id, z)); sound.play("select"); } : undefined}
+        onSize={sizes && tile.type !== "image" ? (z) => { change(resizeTile(current, tile.id, z)); sound.play("select"); } : undefined}
+        // case Média : Petit, Moyen, Grand règlent l'image, la case reste à sa place (aussi en chaînes)
+        scale={tile.type === "image" ? imageScale(tile) : undefined}
+        onScale={tile.type === "image" ? (s) => { change(scaleTile(current, tile.id, s)); sound.play("select"); } : undefined}
         onModify={modifiable(tile) ? () => modify(tile) : undefined}
         onRemove={() => { change(removeTile(current, tile.id)); setGrabbed(null); sound.play("off"); }}
       />
@@ -455,6 +510,7 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
             <h2 className="mr-2 font-display text-[1.15rem] font-semibold text-ink">Personnaliser l'accueil</h2>
             <Button variant="primary" icon="plus" autoFocusScreen onClick={openAdd}>Ajouter</Button>
             <Button variant="ghost" icon="reset" disabled={!history.length} onClick={undo}>Défaire</Button>
+            <HomeBackgroundKey />
             <span className="flex-1" />
             <Button variant="ghost" onClick={() => setConfirmReset(true)}>Disposition d'origine</Button>
             <Button onClick={() => finish(false)} cue={null}>Annuler</Button>
@@ -561,13 +617,29 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
     },
     onFocus: () => { if (selected !== tile.id) { setSelected(tile.id); setGrabbed(null); } },
     onKeyDown: (e: React.KeyboardEvent) => onTileKey(e, tile),
-    label: `${NOM[tile.type]}${sizes ? `, ${TAILLE[tile.size].toLowerCase()}` : ""}${grabbed === tile.id ? ", saisie : flèches pour déplacer" : ""}`,
+    label: `${NOM[tile.type]}${tile.type === "image" ? `, ${TAILLE[SCALE_SIZE[imageScale(tile)]].toLowerCase()}` : sizes ? `, ${TAILLE[tile.size].toLowerCase()}` : ""}${grabbed === tile.id ? ", saisie : flèches pour déplacer" : ""}`,
   });
 
   return { current, draft, draftRef, dragId, grabbed, gridRef, bar, overlays, tools, tileState, openAdd, finish, reduced };
 }
 
 export type HomeEditor = ReturnType<typeof useHomeEditor>;
+
+/**
+ * « Fond » de la barre de personnalisation : ouvre la galerie des fonds de l'accueil (la même que
+ * le centre de contrôle et Paramètres › Apparence). Son état vit ici, pas dans `useHomeEditor` :
+ * ouvrir la fenêtre ne refait pas le rendu de l'éditeur, dont le Retour resterait sinon prioritaire
+ * sur celui de la fenêtre. Le fond se voit en direct derrière la personnalisation.
+ */
+function HomeBackgroundKey() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="ghost" icon="image" onClick={() => { sound.play("open"); setOpen(true); }}>Fond</Button>
+      {open && <HomeBackgroundPicker onClose={() => setOpen(false)} />}
+    </>
+  );
+}
 
 /** Pose par défaut : la boîte `[data-tile-box]` de la case dans la grille (positions de mise en page, sans les transformations en cours). */
 function boxLanding(id: string, grid: HTMLElement) {
@@ -752,7 +824,7 @@ function builtIn(tile: Tile, editing: boolean): ReactNode {
   switch (tile.type) {
     case "collection":
     case "image":
-      return tile.config?.collectionId !== undefined ? <CollectionTile collectionId={tile.config.collectionId} editing={editing} /> : null;
+      return tile.config?.collectionId !== undefined ? <CollectionTile collectionId={tile.config.collectionId} editing={editing} scale={tile.config.scale} /> : null;
     case "game":
       return <GameTile tile={tile} editing={editing} />;
     case "title":
@@ -763,12 +835,17 @@ function builtIn(tile: Tile, editing: boolean): ReactNode {
 }
 
 /** Outils de la case choisie : taille, modifier, retirer (on la déplace en la faisant glisser, ou saisie). */
-function TileTools({ tile, onSize, onModify, onRemove }: {
-  tile: Tile; onSize?: (z: TileSize) => void; onModify?: () => void; onRemove: () => void;
+function TileTools({ tile, onSize, scale, onScale, onModify, onRemove }: {
+  tile: Tile; onSize?: (z: TileSize) => void; scale?: ImageScale; onScale?: (s: ImageScale) => void; onModify?: () => void; onRemove: () => void;
 }) {
   const sizes = onSize ? sizesOf(tile.type) : [];
   return (
     <div data-nav-group={`tools-${tile.id}`} className="absolute top-2.5 right-2.5 z-10 flex max-w-[calc(100%-1.25rem)] flex-wrap justify-end gap-1.5">
+      {onScale && IMAGE_SCALES.map((s) => (
+        <button key={s} data-focusable aria-pressed={scale === s} aria-label={`Taille de l'image : ${TAILLE[SCALE_SIZE[s]].toLowerCase()}`} onClick={() => onScale(s)} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">
+          {TAILLE[SCALE_SIZE[s]]}
+        </button>
+      ))}
       {sizes.length > 1 && sizes.map((z) => (
         <button key={z} data-focusable aria-pressed={tile.size === z} onClick={() => onSize?.(z)} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">
           {TAILLE[z]}
@@ -847,10 +924,16 @@ function GameTileEditor({ tile, onClose, onSave }: { tile: Tile | null; onClose:
   const [error, setError] = useState<string | null>(null);
   const c = draft.config ?? {};
   const set = (patch: Partial<NonNullable<Tile["config"]>>) => setDraft((d) => ({ ...d, config: { ...d.config, ...patch } }));
-  const shown = useMemo(() => {
+  // recherche sur toute la bibliothèque ; la grille se monte par pages au défilement (ou quand la
+  // manette atteint la dernière rangée), jamais toute d'un coup : des centaines de jaquettes
+  const matching = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (q ? games.filter((g) => g.title.toLowerCase().includes(q)) : games).slice(0, 60);
+    return q ? games.filter((g) => g.title.toLowerCase().includes(q)) : games;
   }, [games, query]);
+  const [limit, setLimit] = useState(() => firstPage(games.findIndex((g) => g.id === tile?.config?.gameId)));
+  useEffect(() => setLimit((l) => (query ? GAME_PAGE : l)), [query]);
+  const shown = matching.slice(0, limit);
+  const more = () => setLimit((l) => nextPage(l, matching.length));
   const [cols, rows] = spanOf(draft);
 
   const pickImage = async (pick: DecorPick) => {
@@ -871,7 +954,8 @@ function GameTileEditor({ tile, onClose, onSave }: { tile: Tile | null; onClose:
 
   if (picking) {
     return (
-      <Modal title="Choisir une image" onClose={() => setPicking(false)} width="46rem">
+      // fenêtre à part (clé) : elle s'ouvre et se ferme par-dessus l'éditeur, sans réutiliser la sienne
+      <Modal key="picker" title="Choisir une image" onClose={() => setPicking(false)} width="46rem">
         <ImagePicker onPicked={(p) => void pickImage(p)} />
         {error && <p role="alert" className="mt-3 text-[0.9rem] font-bold text-[var(--tone-red-ink)]">{error}</p>}
         <div className={MODAL_ACTIONS}><Button variant="ghost" onClick={() => setPicking(false)}>Retour</Button><span /></div>
@@ -879,7 +963,7 @@ function GameTileEditor({ tile, onClose, onSave }: { tile: Tile | null; onClose:
     );
   }
   return (
-    <Modal title={tile ? "Modifier la case" : "Ajouter un jeu"} onClose={onClose} width="62rem">
+    <Modal key="editor" title={tile ? "Modifier la case" : "Ajouter un jeu"} onClose={onClose} width="62rem">
       <div className="grid grid-cols-[18rem_minmax(0,1fr)] gap-6">
         {/* aperçu : ce qu'on voit est ce qu'on aura, aux proportions de la case */}
         <div className="sticky top-0 grid h-[22rem] place-items-center self-start rounded-tile bg-cream-deep p-5">
@@ -895,9 +979,12 @@ function GameTileEditor({ tile, onClose, onSave }: { tile: Tile | null; onClose:
               <input id="tile-game-search" data-focusable value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher dans vos jeux" autoComplete="off"
                 className="ibox-focusable h-12 w-full rounded-2xl bg-cream-deep pr-4 pl-11 font-bold text-ink outline-none [--ring-radius:1rem]" />
             </div>
-            <div data-nav-group="tile-games" className="mt-3 grid max-h-[15rem] grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-3 overflow-x-hidden overflow-y-auto p-2">
-              {shown.map((g) => (
+            <div data-nav-group="tile-games" className="mt-3 grid max-h-[15rem] grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-3 overflow-x-hidden overflow-y-auto p-2"
+              onScroll={(e) => { const el = e.currentTarget; if (el.scrollTop + el.clientHeight > el.scrollHeight - 240) more(); }}>
+              {shown.map((g, i) => (
                 <button key={g.id} data-focusable aria-pressed={c.gameId === g.id} title={g.title} aria-label={g.title} onClick={() => set({ gameId: g.id })}
+                  // manette ou clavier sur les dernières jaquettes montées : la page suivante arrive
+                  onFocus={i >= shown.length - 12 ? more : undefined}
                   className={`ibox-focusable rounded-[0.8rem] [--ring-radius:0.8rem] ${c.gameId === g.id ? "shadow-[0_0_0_3px_var(--ibox-white),0_0_0_6px_var(--brand)]" : ""}`}>
                   <CoverImage game={g} className="aspect-[3/4.2] w-full" rounded="rounded-[0.7rem]" thumb={240} />
                 </button>

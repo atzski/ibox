@@ -655,13 +655,17 @@ fn add_family(entries: &mut Vec<SourceEntry>, root: &Path, key: &str, account: &
         }
     }
     merge_family(entries, shared);
-    (unread > 0).then(|| {
-        format!(
-            "Famille Steam : {unread} membre{s} sur {} n'a pas pu être lu (bibliothèque privée) ; ses jeux ne sont pas listés.",
-            members.len(),
-            s = if unread > 1 { "s" } else { "" }
-        )
-    })
+    family_warning(unread, members.len())
+}
+
+/// Avertissement des membres illisibles. Le texte ne dépend que des deux nombres : l'interface
+/// ne le notifie de nouveau que s'il change (`notifyPcWarnings`).
+fn family_warning(unread: usize, total: usize) -> Option<String> {
+    match unread {
+        0 => None,
+        1 => Some(format!("Famille Steam : 1 membre sur {total} n'a pas pu être lu (bibliothèque privée) ; ses jeux ne sont pas listés.")),
+        n => Some(format!("Famille Steam : {n} membres sur {total} n'ont pas pu être lus (bibliothèque privée) ; leurs jeux ne sont pas listés.")),
+    }
 }
 
 /// Ajoute les jeux partagés par la famille que l'utilisateur ne possède pas.
@@ -1017,6 +1021,20 @@ pub mod commands {
 mod tests {
     use super::*;
     use crate::db;
+
+    #[test]
+    fn family_warning_depends_only_on_counts() {
+        assert_eq!(family_warning(0, 4), None);
+        assert_eq!(
+            family_warning(1, 4).as_deref(),
+            Some("Famille Steam : 1 membre sur 4 n'a pas pu être lu (bibliothèque privée) ; ses jeux ne sont pas listés.")
+        );
+        assert_eq!(
+            family_warning(2, 4).as_deref(),
+            Some("Famille Steam : 2 membres sur 4 n'ont pas pu être lus (bibliothèque privée) ; leurs jeux ne sont pas listés.")
+        );
+        assert_eq!(family_warning(1, 4), family_warning(1, 4));
+    }
 
     fn exe(dir: &Path, rel: &str) -> String {
         let p = dir.join(rel);

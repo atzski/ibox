@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { interfaceAsleep } from "./performance";
 import { usePower } from "./power";
 import type { Game, PlatformId } from "@/domain/types";
+import type { PcBand } from "@/domain/pcBand";
 import { DEMO_GAMES } from "@/domain/demoLibrary";
 import { PC_DEMO_GAMES } from "@/domain/pcDemo";
 import { isFamilyOnly, isHidden, pcApi, type PcSyncSummary } from "./pc";
@@ -17,7 +18,7 @@ import {
   type ScanSummary,
 } from "./nativeLibrary";
 import { useSettings, type LibrarySort } from "./settings";
-import { notify } from "./notifications";
+import { notify, notifyState } from "./notifications";
 import { capabilities } from "./capabilities";
 import { usePlatform } from "./platform";
 import { metadataApi, type JobProgress, type JobSummary } from "./metadata";
@@ -156,6 +157,19 @@ export function groupVariants(all: Game[]): Game[] {
     });
 }
 
+/**
+ * Pose sur chaque jeu PC le réglage de son bandeau (`pcBand`). Un jeu dont le réglage n'a pas
+ * changé garde le même objet (pas de repeinture inutile).
+ */
+export function withBands(games: Game[], bands: Record<string, PcBand> | undefined): Game[] {
+  return games.map((g) => {
+    const band = bands?.[g.id];
+    if (g.platformId !== "pc" || g.pcBand === band) return g;
+    if (!band && !g.pcBand) return g;
+    return { ...g, pcBand: band };
+  });
+}
+
 function visible(all: Game[], showDemo: boolean): { games: Game[]; demoVisible: boolean } {
   // outils et logiciels masqués par l'utilisateur (Steam…) : hors de la collection ;
   // jeux de la Famille Steam non installés : seulement si l'option est active
@@ -184,8 +198,10 @@ function setMetaCancelled(on: boolean): void {
 }
 
 export const useLibrary = create<LibraryState>((set, get) => {
-  const setReal = (realGames: Game[]) =>
-    set({ realGames, ...visible(realGames, useSettings.getState().showDemoGames) });
+  const setReal = (realGames: Game[]) => {
+    const withBand = withBands(realGames, useSettings.getState().pcBands);
+    set({ realGames: withBand, ...visible(withBand, useSettings.getState().showDemoGames) });
+  };
 
   const refresh = async () => {
     const [rows, folders] = await Promise.all([nativeLibrary.listGames(), nativeLibrary.listFolders()]);
@@ -240,7 +256,7 @@ export const useLibrary = create<LibraryState>((set, get) => {
         const added = summaries.reduce((n, s) => n + s.added, 0);
         if (added > 0) void import("./launcher").then(({ useLauncher }) => useLauncher.getState().adoptRunning());
         if (added > 0) notify({ icon: "plus", tone: "ok", title: `${added} nouveau${added > 1 ? "x" : ""} jeu${added > 1 ? "x" : ""} PC`, body: summaries.filter((s) => s.added).map((s) => `${s.source} : ${s.added}`).join(" · "), link: { kind: "library", platformId: "pc" } });
-        for (const s of summaries) if (s.warning) notify({ icon: "lock", tone: "warn", title: "Boutique PC", body: s.warning, link: { kind: "settings", category: "pc" } });
+        notifyPcWarnings(summaries);
         // jaquettes, fonds et logos des nouveaux jeux
         const fresh = summaries.flatMap((s) => s.newGameIds);
         if (fresh.length && useSettings.getState().autoFetchMetadata) void get().fetchMetadata(fresh, { auto: true });
@@ -375,6 +391,20 @@ export const useLibrary = create<LibraryState>((set, get) => {
 /** Boutiques dont iBox sait lire les jeux. */
 export const PC_SYNC_SOURCES = ["steam", "epic", "gog", "heroic", "lutris", "riot", "rsi", "ea", "battlenet", "rockstar", "ubisoft", "xbox"];
 
+/**
+ * Avertissements des boutiques (famille Steam en partie privée, base GOG illisible…) : la
+ * synchronisation est relancée à chaque retour dans iBox et à chaque installation Steam, et
+ * l'avertissement revient tel quel à chaque fois. Il n'est donc notifié qu'à son apparition ou
+ * quand il change ; une boutique sans avertissement (ou désactivée) l'oublie.
+ */
+export function notifyPcWarnings(summaries: Pick<PcSyncSummary, "source" | "warning">[]) {
+  const sources = new Set([...PC_SYNC_SOURCES, ...summaries.map((s) => s.source)]);
+  for (const source of sources) {
+    const warning = summaries.find((s) => s.source === source && s.warning)?.warning ?? null;
+    notifyState(`pc-store:${source}`, warning, { icon: "lock", tone: "warn", title: "Boutique PC", body: warning ?? undefined, link: { kind: "settings", category: "pc" } });
+  }
+}
+
 // Retour dans iBox (après une installation dans une boutique…) : les boutiques sont relues
 if (typeof window !== "undefined") {
   // désinstalleur externe terminé : la fiche est relue (et les boutiques resynchronisées)
@@ -419,6 +449,11 @@ useSettings.subscribe((s, prev) => {
   }
   if (s.showDemoGames !== prev.showDemoGames) {
     useLibrary.setState(visible(useLibrary.getState().realGames, s.showDemoGames));
+  }
+  // bandeau d'un boîtier PC réglé dans « Images du jeu » : les jaquettes de ce jeu se repeignent
+  if (s.pcBands !== prev.pcBands) {
+    const realGames = withBands(useLibrary.getState().realGames, s.pcBands);
+    useLibrary.setState({ realGames, ...visible(realGames, s.showDemoGames) });
   }
 });
 

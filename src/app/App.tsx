@@ -3,6 +3,7 @@ import { PerfOverlay } from "@/components/extras/PerfOverlay";
 import { attachPower } from "@/services/power";
 import { perfTier, usePerfTier, usePerformanceMode } from "@/services/performance";
 import { attachAttention, setWindowHidden } from "@/services/attention";
+import { attachMemoryTrim } from "@/services/memoryTrim";
 import { attachSocial } from "@/services/social";
 import { attachRemotePlayOnline } from "@/services/remotePlayOnline";
 import { RemotePlayLayer } from "@/components/remoteplay/RemotePlayOnline";
@@ -23,8 +24,8 @@ import { attachInetbox } from "@/services/inetbox";
 import { InetboxModal } from "@/components/social/InetboxPanel";
 import { AnimatePresence, MotionConfig, motion, useIsPresent } from "motion/react";
 import { EASE, SPRING, TWEEN } from "@/motion/tokens";
-import { rememberedFocus, routeKey, useNav, useRoute, type Route } from "./navigation";
-import { clearAmbientGame, ScreenActive, useIsDark, useReducedMotion } from "./shellState";
+import { rememberedFocus, rememberedPlace, routeKey, useNav, useRoute, type Route } from "./navigation";
+import { releaseFocusedAmbient, ScreenActive, useIsDark, useReducedMotion } from "./shellState";
 import { useSettings } from "@/services/settings";
 import { setPluginLook } from "@/services/plugins";
 import { tr } from "@/i18n";
@@ -45,6 +46,7 @@ import { scheduleManualFetch } from "@/services/manuals";
 import { useLauncher } from "@/services/launcher";
 import { usePlatformArtStore } from "@/services/platformArt";
 import { applyAppTheme } from "@/theme/appThemes";
+import { backdropLevel, clearGlassAlpha, glassAlpha } from "@/theme/backdropMix";
 import { loadThemePack } from "@/services/themePack";
 import { useMenuMusicRuntime } from "@/services/menuMusic";
 import { PackSwitch } from "@/components/shell/PackSwitch";
@@ -120,11 +122,16 @@ function Screen({ route }: { route: Route }) {
   }
 }
 
-/** Place le focus une fois l'écran réellement affiché (après son chargement éventuel). */
+/**
+ * Place le focus une fois l'écran réellement affiché (après son chargement éventuel). Retour
+ * (B, Échap) : l'élément quitté revient, au même endroit de l'écran, et l'appui suivant part de
+ * lui. Sinon (écran ouvert, bouton Accueil) : focus initial, l'accueil en haut.
+ */
 function FocusOnShow({ route }: { route: Route }) {
   useEffect(() => {
-    // l'accueil repart toujours en haut (retour depuis Succès, une fiche…)
-    const id = requestAnimationFrame(() => input.focusInitial(rememberedFocus(route), { top: route.name === "home" }));
+    const { popped, direction } = useNav.getState();
+    const place = popped && direction < 0 ? rememberedPlace(route) : undefined;
+    const id = requestAnimationFrame(() => (place ? input.restore(place) : input.focusInitial(rememberedFocus(route), { top: route.name === "home" })));
     return () => cancelAnimationFrame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -136,7 +143,8 @@ function FocusOnShow({ route }: { route: Route }) {
  * Une erreur d'affichage reste confinée à l'écran : barre du haut et navigation restent utilisables.
  */
 function ScreenHost({ route, active = true }: { route: Route; active?: boolean }) {
-  useEffect(() => () => clearAmbientGame(), []);
+  // le jeu survolé dans l'écran précédent ne reste pas en fond (une fiche retire elle-même le sien)
+  useEffect(() => releaseFocusedAmbient(), []);
   return (
     <ErrorBoundary
       where={`écran ${route.name}`}
@@ -291,6 +299,8 @@ export function App() {
   // qui regarde iBox (focus, fenêtre masquée, partie, Mode Jeu) : veille de l'interface et
   // lecture des manettes réglées en un seul endroit (services/attention.ts)
   useEffect(() => attachAttention(), []);
+  // personne ne regarde : images des jeux oubliées, moteur web en cible mémoire basse
+  useEffect(() => attachMemoryTrim(), []);
   // succès RetroAchievements débloqués pendant une partie : annoncés en direct
   useEffect(() => startRaWatch(
     () => useLauncher.getState().phase === "running",
@@ -445,6 +455,15 @@ export function App() {
     document.documentElement.dataset.bg = animatedBg ? "live" : "still";
   }, [animatedBg]);
 
+  // Visibilité des fonds : opacité du verre des fiches (`theme/backdropMix.ts`, `.ibox-glass` de global.css)
+  const backdropVisibility = useSettings((s) => s.backdropVisibility);
+  useEffect(() => {
+    const level = backdropLevel(backdropVisibility);
+    const root = document.documentElement.style;
+    root.setProperty("--glass-alpha", String(glassAlpha(level)));
+    root.setProperty("--glass-clear-alpha", String(clearGlassAlpha(level)));
+  }, [backdropVisibility]);
+
   // Palette et taille de l'interface (Paramètres › Apparence, Thèmes)
   const appTheme = useSettings((s) => s.appTheme ?? "ibox");
   const uiScale = useSettings((s) => s.uiScale ?? 1);
@@ -498,7 +517,7 @@ export function App() {
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ ...SPRING.gentle, delay: 0.12, opacity: { ...TWEEN.slow, delay: 0.12 } }}
-        className="relative flex h-full flex-col"
+        className="ibox-stage relative flex h-full flex-col"
       >
         <TopBar />
         {libraryError && route.name !== "settings" && (

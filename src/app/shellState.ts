@@ -106,16 +106,31 @@ export function useReducedMotion(): boolean {
 
 let focusTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Fin d'écran : l'arrière-plan revient aux couleurs de la console. */
-export function clearAmbientGame(): void {
-  clearTimeout(focusTimer);
-  useShell.setState({ ambientGame: null, ambientStage: false });
+let stageSeq = 0;
+
+/**
+ * Arrivée d'un écran : le jeu simplement survolé dans l'écran précédent ne reste pas en fond.
+ * Le fond posé par une fiche (`stageAmbientGame`) est gardé : la fiche se monte avant son hôte,
+ * et c'est elle qui le retire en partant.
+ */
+export function releaseFocusedAmbient(): void {
+  if (!useShell.getState().ambientStage) useShell.setState({ ambientGame: null });
 }
 
-/** Fiche d'un jeu : son fond s'affiche net, sans attendre. */
-export function stageAmbientGame(game: Game): void {
+/**
+ * Fiche d'un jeu : son fond s'affiche net, sans attendre. Renvoie le nettoyage, à appeler quand la
+ * fiche part : il ne retire le fond que si aucune autre fiche ne l'a remplacé entre-temps (les
+ * écrans se croisent en fondu, l'ancien part après l'arrivée du nouveau).
+ */
+export function stageAmbientGame(game: Game): () => void {
   clearTimeout(focusTimer);
+  const mine = ++stageSeq;
   useShell.setState({ ambientGame: game, ambientStage: true });
+  // différé : la même fiche qui se met à jour (favori…) repose aussitôt son fond, sans clignoter
+  return () =>
+    queueMicrotask(() => {
+      if (stageSeq === mine && useShell.getState().ambientStage) useShell.setState({ ambientGame: null, ambientStage: false });
+    });
 }
 
 /**

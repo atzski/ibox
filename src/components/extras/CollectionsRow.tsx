@@ -1,3 +1,4 @@
+import { IMAGE_FILL, type ImageScale } from "@/services/homeTiles";
 import { compat } from "@/theme/cssCompat";
 import { saved } from "@/services/saved";
 import { TWEEN } from "@/motion/tokens";
@@ -20,6 +21,7 @@ import { useReducedMotion, useIsDark, useScreenActive } from "@/app/shellState";
 import { openedFromCollection, takeCollectionReturn } from "./collectionReturn";
 import { useNav } from "@/app/navigation";
 import { input } from "@/input/InputController";
+import { useBack, useNavRoot } from "@/input/useInput";
 import { PLATFORMS } from "@/domain/platforms";
 import { sound } from "@/services/sound";
 import { POKEMON, SHOWDOWN, pokemonImages } from "@/content/decorations";
@@ -55,13 +57,13 @@ export function useCollectionGames(): (c: Collection) => Game[] {
 }
 
 /** Une case collection ou décoration de l'accueil ; `editing` : mode personnalisation (pas d'ouverture). */
-export function CollectionTile({ collectionId, editing }: { collectionId: number; editing?: boolean }) {
+export function CollectionTile({ collectionId, editing, scale }: { collectionId: number; editing?: boolean; scale?: ImageScale }) {
   const collection = useCollections((s) => s.list.find((c) => c.id === collectionId));
   const decor = useCollectionStyles((s) => !!s.styles[collectionId]?.decor);
   const gamesOf = useCollectionGames();
   if (!collection) return null;
   return decor ? (
-    <DecorCard fill collection={collection} onEdit={editing ? undefined : () => editDecor(collection.id)} />
+    <DecorCard fill size={scale} collection={collection} onEdit={editing ? undefined : () => editDecor(collection.id)} />
   ) : (
     <CollectionCard
       fill
@@ -572,22 +574,24 @@ function CollectionShelf({ collection, games, returnGameId, onClose }: { collect
   const go = useNav((s) => s.go);
   const [editing, setEditing] = useState(false);
   const [ordering, setOrdering] = useState(false);
+  // Retour : enregistré une fois (il suivait `onClose`, recréé à chaque rendu de l'accueil :
+  // il repassait au-dessus de « Modifier les jeux » et le focus repartait au début de l'étagère)
+  useBack(() => {
+    onClose();
+    return true;
+  }, !editing && !ordering);
   useEffect(() => {
-    if (editing || ordering) return;
-    const off = input.onBack(() => {
-      onClose();
-      return true;
-    });
     const id = requestAnimationFrame(() => input.focusInitial());
-    return () => {
-      off();
-      cancelAnimationFrame(id);
-    };
-  }, [onClose, editing, ordering]);
+    return () => cancelAnimationFrame(id);
+  }, []);
+  // en sortie (fondu), l'étagère n'est plus une racine de navigation : la manette revient à
+  // l'accueil, sur la collection qui l'avait ouverte
+  const navRoot = useNavRoot();
   return createPortal(
     <motion.div
-      data-nav-root
-      className="fixed inset-0 z-40 flex flex-col bg-cream p-6"
+      {...navRoot}
+      // écran plus large que le 21:9 : l'étagère garde la largeur de la scène de l'interface
+      className="fixed inset-0 z-40 flex flex-col bg-cream p-6 px-[calc(var(--stage-inset)+1.5rem)]"
       initial={{ opacity: 0, scale: 0.98 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.98 }}
@@ -946,9 +950,8 @@ type DecorSize = keyof typeof DECOR_SCALE;
 function DecorCard({ collection: c, onEdit, preview, fill, size }: { collection: Collection; onEdit?: () => void; preview?: string | null; fill?: boolean; size?: DecorSize }) {
   const stamp = useCollectionStyles((st) => st.styles[c.id]?.iconStamp);
   const savedSize = useCollectionStyles((st) => st.styles[c.id]?.decorSize);
-  // dans une case de l'accueil : l'image garde l'échelle de sa taille (grande 80 %, moyenne 63 %,
-  // petite 47 % de la case), sans remplir toute la case comme une loupe
-  const scale = fill ? `${Math.round((DECOR_SCALE[size ?? savedSize ?? "m"] / DECOR_SCALE.l) * 80)}%` : `${DECOR_SCALE[size ?? savedSize ?? "m"] * 100}%`;
+  // dans une case de l'accueil : Petit, Moyen, Grand règlent la part de la case occupée par l'image
+  const scale = fill ? `${Math.round(IMAGE_FILL[size ?? savedSize ?? "m"] * 100)}%` : `${DECOR_SCALE[size ?? savedSize ?? "m"] * 100}%`;
   const saved = useCollectionArt(c.id, "icon", preview === undefined ? stamp : undefined);
   const url = preview === undefined ? saved : preview;
   const [pixel, setPixel] = useState(false);

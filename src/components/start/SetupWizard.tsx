@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { input } from "@/input/InputController";
+import { useNavRoot } from "@/input/useInput";
 import { Avatar } from "@/components/profile/Avatar";
 import { ProfileModal } from "@/components/profile/ProfileModal";
 import { FoldersPanel } from "@/components/library/FoldersPanel";
@@ -39,6 +40,7 @@ const ALL_STEPS: { id: StepId; label: string }[] = [
  * ensuite dans les Paramètres ; chaque étape peut être passée.
  */
 export function SetupWizard() {
+  const navRoot = useNavRoot();
   // Linux (Steam Deck) : pas d'étape « iBox et Windows » (ni zone de notification, ni démarrage automatique)
   const linux = usePlatform((p) => p.os === "linux");
   // Android : ni émulateurs pour PC, ni jeux PC, ni étape Windows
@@ -78,7 +80,7 @@ export function SetupWizard() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      data-nav-root
+      {...navRoot}
     >
       <div className="flex h-[min(46rem,92vh)] w-[min(60rem,94vw)] flex-col overflow-hidden rounded-[2rem] bg-white shadow-[var(--shadow-slab)]">
         {/* progression */}

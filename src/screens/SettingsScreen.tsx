@@ -2,6 +2,7 @@ import { SPRING } from "@/motion/tokens";
 import { InetboxPanel } from "@/components/social/InetboxPanel";
 import { useEffect, useRef, useState } from "react";
 import { input } from "@/input/InputController";
+import { useBack } from "@/input/useInput";
 import { motion } from "motion/react";
 import { ConsolesPanel } from "@/components/extras/ConsolesPanel";
 import { usePlatform } from "@/services/platform";
@@ -114,23 +115,20 @@ export function SettingsScreen({ category }: { category?: string } = {}) {
     [cat],
   );
   // Retour depuis une page : on revient d'abord à la liste des catégories
-  useEffect(
-    () =>
-      input.onBack(() => {
-        if (!pageRef.current?.contains(document.activeElement)) return false;
-        const target = document.querySelector<HTMLElement>(`[data-category="${cat}"]`);
-        if (!target) return false;
-        input.focus(target);
-        return true;
-      }),
-    [cat],
-  );
+  useBack(() => {
+    if (!pageRef.current?.contains(document.activeElement)) return false;
+    const target = document.querySelector<HTMLElement>(`[data-category="${cat}"]`);
+    if (!target) return false;
+    input.focus(target);
+    return true;
+  });
 
   const groups = [...new Set(CATEGORIES.map((c) => c.group))];
 
   return (
     // ibox-settings : rail et en-tête resserrés sur les petits écrans Android (styles/android.css)
-    <div className="ibox-settings grid h-full grid-cols-[17.5rem_minmax(0,1fr)] gap-7 px-[3rem] pb-6">
+    // contenu borné et centré avec son rail sur un écran large : des lignes de réglage lisibles
+    <div className="ibox-settings grid h-full grid-cols-[17.5rem_minmax(0,92rem)] justify-center gap-7 px-[3rem] pb-6">
       <nav
         className="flex min-h-0 flex-col overflow-y-auto rounded-[1.8rem] bg-white p-3 shadow-[0_6px_0_light-dark(color-mix(in_srgb,var(--key-line)_8%,transparent),rgba(0,0,0,0.3))]"
         data-nav-group="settings-nav"

@@ -2296,7 +2296,7 @@ dependencies = [
 
 [[package]]
 name = "ibox"
-version = "1.0.40"
+version = "1.0.41"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
@@ -2336,6 +2336,7 @@ dependencies = [
  "tokio",
  "vigem-client",
  "walkdir",
+ "webview2-com",
  "windows 0.62.2",
  "windows-collections 0.3.2",
  "windows-core 0.62.2",

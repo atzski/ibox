@@ -61,7 +61,7 @@
   padding: 0 0.8rem;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: clamp(0.95rem, 1.15vw + 0.2rem, 1.45rem);
+  font-size: clamp(0.95rem, 1.15 * var(--vu) + 0.2rem, 1.45rem);
   line-height: 1.1;
   color: var(--accent-text);
   text-shadow: 0 1px 0 var(--ibox-white), 0 0 10px var(--ibox-white);
@@ -96,7 +96,7 @@
 .ibox-channel-name {
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: clamp(0.9rem, 0.9vw + 0.3rem, 1.25rem);
+  font-size: clamp(0.9rem, 0.9 * var(--vu) + 0.3rem, 1.25rem);
   line-height: 1.15;
   color: var(--accent-text);
   display: -webkit-box;
@@ -375,8 +375,9 @@ html[data-perf="lite"] .ibox-channel-disc {
 
 /* ——— collections : décoration réduite au centre, icône iiDB en bannière ——— */
 .ibox-channel-decor-img {
-  max-width: 62%;
-  max-height: 72%;
+  /* hauteur posée par la taille choisie (Petit, Moyen, Grand) ; jamais plus large que la chaîne */
+  width: auto;
+  max-width: 90%;
   object-fit: contain;
   filter: drop-shadow(0 6px 10px rgba(10, 20, 40, 0.22));
   animation: ibox-jacket-float 5.6s ease-in-out infinite;

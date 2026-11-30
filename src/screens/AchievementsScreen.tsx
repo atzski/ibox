@@ -1,3 +1,4 @@
+import { uiLocale } from "@/i18n";
 import { SPRING, TWEEN } from "@/motion/tokens";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -274,7 +275,7 @@ function TrophyRoomHero({ user, profile, entries, awards, error, onRefresh }: {
         <Kpi icon="trophy" label="Succès obtenus" value={earned} accent="var(--tone-yellow-ink)" />
         <Kpi icon="star" label="Jeux à 100 %" value={mastered} accent="var(--tone-yellow-ink)" />
         {user ? <Kpi icon="sparkle" label="Points RetroAchievements" value={profile?.points} /> : <Kpi icon="gamepad" label="Jeux Steam suivis" value={entries.filter((e) => e.source === "steam").length} />}
-        {user ? <Kpi icon="globe" label="Rang mondial" value={profile?.rank} prefix="#" note={profile?.ranked ? `sur ${profile.ranked.toLocaleString("fr-FR")}` : undefined} /> : <Kpi icon="clock" label="Jeux commencés" value={entries.filter((e) => e.earned > 0).length} />}
+        {user ? <Kpi icon="globe" label="Rang mondial" value={profile?.rank} prefix="#" note={profile?.ranked ? `sur ${profile.ranked.toLocaleString(uiLocale())}` : undefined} /> : <Kpi icon="clock" label="Jeux commencés" value={entries.filter((e) => e.earned > 0).length} />}
       </div>
     </div>
   );
@@ -287,7 +288,7 @@ function Kpi({ icon, label, value, accent, prefix = "", note }: { icon: IconName
       <span className="min-w-0">
         <span className="block truncate text-[0.66rem] font-extrabold text-ink-soft">{label}</span>
         <span className="block font-display text-[1.55rem] leading-tight font-semibold" style={{ color: accent ?? "var(--color-ink)" }}>
-          {value === undefined ? "…" : `${prefix}${value.toLocaleString("fr-FR")}`}
+          {value === undefined ? "…" : `${prefix}${value.toLocaleString(uiLocale())}`}
         </span>
         {note && <span className="block text-[0.72rem] font-bold text-ink-faint">{note}</span>}
       </span>
@@ -518,7 +519,7 @@ function Following({ me }: { me?: RaProfile }) {
                 <span data-no-i18n className="block truncate text-[0.92rem] font-bold text-ink">{f.user}{f.me && <span className="ml-1.5 text-[0.72rem] font-extrabold text-accent-text">vous</span>}{f.followsMe && !f.me && <span className="ml-1.5 text-[0.7rem] font-bold text-ink-faint">vous suit</span>}</span>
                 <span className="mt-1 block"><StripeBar value={f.points / top} color={f.me ? "var(--brand)" : GOLD} height={7} label={`Points de ${f.user}`} /></span>
               </span>
-              <span className="text-right font-display text-[1.02rem] font-semibold text-ink">{f.points.toLocaleString("fr-FR")}<span className="ml-1 text-[0.7rem] font-bold text-ink-faint">pts</span></span>
+              <span className="text-right font-display text-[1.02rem] font-semibold text-ink">{f.points.toLocaleString(uiLocale())}<span className="ml-1 text-[0.7rem] font-bold text-ink-faint">pts</span></span>
             </div>
           ))}
         </div>
@@ -633,7 +634,7 @@ function GameHeader({ d, libGame, source }: { d: RaGameDetail; libGame?: Game; s
           <div className="mt-3 flex flex-wrap gap-2 text-[0.82rem] font-bold text-ink-soft">
             {source === "ra" && <span className="rounded-full bg-cream-deep px-3 py-1">{d.pointsEarned} / {d.points} points</span>}
             {source === "ra" && <span className="rounded-full bg-cream-deep px-3 py-1">Hardcore : {d.earnedHardcore} / {total}</span>}
-            {source === "ra" && <span className="rounded-full bg-cream-deep px-3 py-1">{`${d.players.toLocaleString("fr-FR")} joueurs`}</span>}
+            {source === "ra" && <span className="rounded-full bg-cream-deep px-3 py-1">{`${d.players.toLocaleString(uiLocale())} joueurs`}</span>}
             {source === "steam" && <span className="rounded-full bg-cream-deep px-3 py-1">Rareté mondiale Steam</span>}
           </div>
           {user && d.earned > 0 && (

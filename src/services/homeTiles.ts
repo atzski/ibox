@@ -35,6 +35,26 @@ export interface TileConfig {
   image?: string;
   showName?: boolean;
   text?: string;
+  /**
+   * case Média : taille de l'image dans la case (Petit, Moyen, Grand), la case restant à sa place.
+   * Absente (dispositions d'avant) : la taille choisie à la création de la décoration (`decorSize`).
+   */
+  scale?: ImageScale;
+}
+
+export type ImageScale = "s" | "m" | "l";
+export const IMAGE_SCALES: ImageScale[] = ["s", "m", "l"];
+/** Part de la case occupée par l'image d'une case Média, selon sa taille. */
+export const IMAGE_FILL: Record<ImageScale, number> = { s: 0.42, m: 0.68, l: 0.94 };
+
+/** Taille de l'image d'une case Média : la sienne, sinon celle de la décoration, sinon moyenne. */
+export function scaleOf(tile: Pick<Tile, "config"> | undefined, decorSize?: ImageScale): ImageScale {
+  return tile?.config?.scale ?? decorSize ?? "m";
+}
+
+/** Règle la taille de l'image d'une case Média, sans toucher à la case ni à sa place. */
+export function scaleTile(layout: HomeLayout, id: string, scale: ImageScale): HomeLayout {
+  return { ...layout, tiles: layout.tiles.map((t) => (t.id === id && t.type === "image" ? { ...t, config: { ...t.config, scale } } : t)) };
 }
 
 export interface Tile {
@@ -178,6 +198,7 @@ function cleanConfig(type: TileType, raw: unknown): TileConfig | undefined {
   if (!isObject(raw)) return undefined;
   const c: TileConfig = {};
   if ((type === "collection" || type === "image") && typeof raw.collectionId === "number") c.collectionId = raw.collectionId;
+  if (type === "image" && (raw.scale === "s" || raw.scale === "m" || raw.scale === "l")) c.scale = raw.scale;
   if (type === "game") {
     if (typeof raw.gameId === "string") c.gameId = raw.gameId;
     if (raw.visual === "cover" || raw.visual === "jacket" || raw.visual === "logo" || raw.visual === "hero" || raw.visual === "image") c.visual = raw.visual;
@@ -527,3 +548,10 @@ export function nudgeChannel(layout: HomeLayout, id: string, dir: "left" | "righ
   if (to < 0 || (to >= ids.length && dir !== "down") || (dir === "down" && i + 1 >= ids.length)) return layout;
   return moveChannel(layout, id, Math.min(to, ids.length - 1));
 }
+
+/** Jaquettes montées d'un coup dans la liste des jeux de « Ajouter un jeu ». */
+export const GAME_PAGE = 60;
+/** Première page : assez pour montrer le jeu déjà choisi (rang `index`, -1 s'il n'y en a pas). */
+export const firstPage = (index: number): number => Math.max(GAME_PAGE, Math.ceil((index + 1) / GAME_PAGE) * GAME_PAGE);
+/** Page suivante, sans dépasser la liste. */
+export const nextPage = (limit: number, total: number): number => (limit >= total ? limit : Math.min(total, limit + GAME_PAGE));

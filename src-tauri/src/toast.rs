@@ -120,6 +120,7 @@ pub fn push(app: &AppHandle, payload: Value) {
         let _ = main.run_on_main_thread(move || {
             let Some(w) = window(&app) else { return };
             place(&w);
+            crate::webview_memory::set_low(&w, false);
             let _ = w.show();
             raise(&w);
             let _ = app.emit_to(LABEL, "toast-push", ());
@@ -162,7 +163,11 @@ pub fn toast_pull() -> Vec<Value> {
 #[tauri::command]
 pub fn toast_done(app: AppHandle) {
     let empty = QUEUE.lock().map(|q| q.is_empty()).unwrap_or(true);
-    if let (true, Some(w)) = (empty, app.get_webview_window(LABEL)) { let _ = w.hide(); }
+    if let (true, Some(w)) = (empty, app.get_webview_window(LABEL)) {
+        let _ = w.hide();
+        // cachée jusqu'à la prochaine notification : le moteur rend ses caches
+        crate::webview_memory::set_low(&w, true);
+    }
 }
 
 /// Clic sur une notification : iBox revient au premier plan et ouvre ce qu'il faut.

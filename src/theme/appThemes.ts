@@ -1,8 +1,10 @@
 /**
  * Palettes et thèmes d'iBox (règles : docs/DESIGN.md, « Thèmes »).
  *
- * - Une **palette** remplace les teintes de base (fond crème, ciel, lavande, menthe, pêche) en
- *   mode clair ; le mode sombre garde ses teintes.
+ * - Une **palette** colore les touches et tout ce qui se manipule (accent, trait et tranche des
+ *   touches, surfaces des touches, focus, tons d'action) et les teintes douces (ciel, lavande,
+ *   menthe, pêche). Elle ne teinte **pas** le fond : fond neutre (`NEUTRAL`), sans décor de
+ *   couleurs, pour que le fond choisi par l'utilisateur (image, motif, illustration) reste le sien.
  * - Un **thème complet** (`full`) remplace aussi la couleur d'action, l'encre, les formes (coins,
  *   trait et tranche des touches, ombres), les polices et la vitrine, jour et nuit. Ses règles CSS
  *   propres vivent dans `styles/themes/<id>.css`, sous `html[data-palette="<id>"]`.
@@ -115,18 +117,37 @@ const WII: Record<string, string> = {
   "--vitrine-ledge": ld("rgba(58, 67, 76, 0.18)", "rgba(220, 235, 245, 0.2)"),
 };
 
-const v = (cream: string, creamDeep: string, sky: string, lavender: string, mint: string, peach: string, dark: string, darkDeep: string, accent: string, vivid = false) => ({
+/**
+ * Fond des palettes : un blanc cassé et un anthracite sans teinte. La couleur d'une palette va aux
+ * touches ; le fond reste neutre, ou devient celui que l'utilisateur a choisi.
+ */
+export const NEUTRAL = {
+  cream: "#F6F5F3",
+  creamDeep: "#EAE8E5",
+  dark: "#1D1C20",
+  darkDeep: "#27262B",
+  /** base des cartes la nuit */
+  night: "#323137",
+} as const;
+
+/**
+ * Variables d'une palette. `dark` et `darkDeep` (nuit de la palette) ne servent qu'aux touches et
+ * aux teintes douces de nuit : jamais au fond.
+ */
+const v = (sky: string, lavender: string, mint: string, peach: string, dark: string, darkDeep: string, accent: string, vivid = false) => ({
   // boutons et icônes prennent la couleur du thème : doucement, sauf thème volontairement vif
   "--theme-blend": vivid ? "34%" : "40%",
   "--theme-blend-soft": vivid ? "16%" : "20%",
   "--theme-veil": vivid ? "6%" : "26%",
   "--theme-deep": vivid ? `color-mix(in srgb, ${accent} 84%, #000000)` : `color-mix(in srgb, ${accent} 72%, #334155)`,
-  "--ibox-cream": `light-dark(${cream}, ${dark})`,
-  "--ibox-cream-deep": `light-dark(${creamDeep}, ${darkDeep})`,
+  // fond neutre, jour et nuit : la palette ne le teinte pas
+  "--ibox-cream": `light-dark(${NEUTRAL.cream}, ${NEUTRAL.dark})`,
+  "--ibox-cream-deep": `light-dark(${NEUTRAL.creamDeep}, ${NEUTRAL.darkDeep})`,
+  "--ibox-night": NEUTRAL.night,
   "--ibox-sky": sky,
-  // surfaces de nuit dans la couleur du thème (et plus seulement le fond)
-  "--ibox-night": `color-mix(in srgb, ${darkDeep} 90%, #ffffff)`,
+  // cartes : à peine un souffle de la couleur du thème, pour s'accorder aux touches
   "--ibox-tint": accent,
+  "--ibox-white": `light-dark(color-mix(in srgb, ${accent} 3%, #ffffff), color-mix(in srgb, ${accent} 5%, ${NEUTRAL.night}))`,
   "--ibox-lavender": lavender,
   "--ibox-mint": mint,
   "--ibox-peach": peach,
@@ -150,28 +171,24 @@ const v = (cream: string, creamDeep: string, sky: string, lavender: string, mint
   "--key-ink": `light-dark(color-mix(in oklch, ${dark} 82%, ${accent}), color-mix(in srgb, ${accent} 18%, #f6f2f2))`,
   "--icon-facet": `light-dark(color-mix(in srgb, ${accent} 42%, white), ${accent})`,
   "--focus-ring": accent,
-  "--ibox-backdrop": [
-    `radial-gradient(60% 55% at 0% 0%, color-mix(in srgb, ${sky} 55%, transparent), transparent 70%)`,
-    `radial-gradient(55% 60% at 100% 10%, color-mix(in srgb, ${lavender} 50%, transparent), transparent 70%)`,
-    `radial-gradient(60% 55% at 85% 100%, color-mix(in srgb, ${peach} 50%, transparent), transparent 70%)`,
-    `radial-gradient(50% 50% at 10% 95%, color-mix(in srgb, ${mint} 50%, transparent), transparent 70%)`,
-  ].join(", "),
+  // pas de décor de couleurs derrière l'interface : le fond est celui de l'utilisateur
+  "--ibox-backdrop": "none",
 });
 
 export const APP_THEMES: AppTheme[] = [
   { id: "ibox", name: "iBox", note: "Rose lait et fraise, la palette d'origine", colors: ["#FFF4F1", "#FF6A5C", "#FFC94A", "#6FD3AE", "#79C2F7"], vars: {} },
-  { id: "lagon", name: "Lagon", note: "Turquoise éclatant et menthe", colors: ["#DDF4F2", "#1FC7CF", "#4FA8F0", "#3FD99A", "#FF9F7A"], vars: v("#DDF4F2", "#C6EAE6", "#1FC7CF", "#4FA8F0", "#3FD99A", "#FF9F7A", "#0E2226", "#15313A", "#13AEB6") },
-  { id: "peche", name: "Pêche", note: "Corail vif et miel", colors: ["#FFE9DE", "#FF8A66", "#FF7FA8", "#FFC94D", "#FF6F61"], vars: v("#FFE9DE", "#FFD8C6", "#FF8A66", "#FF7FA8", "#FFC94D", "#FF6F61", "#2A1714", "#3A211C", "#F2683F") },
-  { id: "lavande", name: "Lavande", note: "Violets profonds, ambiance rêveuse", colors: ["#ECE6FF", "#8A6CF0", "#B07CFF", "#6FA8FF", "#FF8FC8"], vars: v("#ECE6FF", "#DCD2FB", "#6FA8FF", "#8A6CF0", "#B07CFF", "#FF8FC8", "#1A1530", "#251E43", "#7A5AE8") },
-  { id: "foret", name: "Forêt", note: "Vert sapin, mousse et sable", colors: ["#E4EFDF", "#3FAF6A", "#8CC152", "#2FBF8F", "#E8B25A"], vars: v("#E4EFDF", "#D2E3CA", "#3FAF6A", "#8CC152", "#2FBF8F", "#E8B25A", "#122019", "#1A2E23", "#2E9A58") },
-  { id: "sakura", name: "Sakura", note: "Rose cerisier éclatant", colors: ["#FFE6EF", "#FF6FA0", "#D98CF2", "#7FD69A", "#FFA78A"], vars: v("#FFE6EF", "#FFD2E2", "#FF6FA0", "#D98CF2", "#7FD69A", "#FFA78A", "#2A1420", "#3A1C2D", "#F0508A") },
-  { id: "ocean", name: "Océan", note: "Bleu profond et écume", colors: ["#DDEBFA", "#2F86E8", "#5B6CF0", "#2EC4C4", "#FF9F6E"], vars: v("#DDEBFA", "#C8DDF5", "#2F86E8", "#5B6CF0", "#2EC4C4", "#FF9F6E", "#0D1A2C", "#14263F", "#1F72D6") },
-  { id: "agrume", name: "Agrume", note: "Citron, mandarine et menthe", colors: ["#FFF4D2", "#FFC21A", "#FF8A2A", "#7ED957", "#FF5E5B"], vars: v("#FFF4D2", "#FFE8A8", "#FFC21A", "#FF8A2A", "#7ED957", "#FF5E5B", "#261E0C", "#362B12", "#F08A0C", true) },
-  { id: "brume", name: "Brume", note: "Gris bleutés, sobre mais présent", colors: ["#E6EAF0", "#7F98B8", "#9A92C8", "#88B8AA", "#D6A48C"], vars: v("#E6EAF0", "#D6DCE6", "#7F98B8", "#9A92C8", "#88B8AA", "#D6A48C", "#161B23", "#202733", "#5E7BA0") },
-  { id: "bonbon", name: "Bonbon", note: "Couleurs acidulées, très joueuses", colors: ["#FFE8F7", "#29C2FF", "#C35CFF", "#33E39A", "#FF5FA2"], vars: v("#FFE8F7", "#FCD3EE", "#29C2FF", "#C35CFF", "#33E39A", "#FF5FA2", "#25132A", "#341B3B", "#E040A0", true) },
-  { id: "sable", name: "Sable", note: "Désert doré et terre cuite", colors: ["#F6E9D2", "#E0A852", "#C98A6B", "#A8B866", "#D9694A"], vars: v("#F6E9D2", "#EDDAB8", "#E0A852", "#C98A6B", "#A8B866", "#D9694A", "#241B10", "#33271A", "#C8862E") },
+  { id: "lagon", name: "Lagon", note: "Turquoise éclatant et menthe", colors: [NEUTRAL.cream, "#1FC7CF", "#4FA8F0", "#3FD99A", "#FF9F7A"], vars: v("#1FC7CF", "#4FA8F0", "#3FD99A", "#FF9F7A", "#0E2226", "#15313A", "#13AEB6") },
+  { id: "peche", name: "Pêche", note: "Corail vif et miel", colors: [NEUTRAL.cream, "#FF8A66", "#FF7FA8", "#FFC94D", "#FF6F61"], vars: v("#FF8A66", "#FF7FA8", "#FFC94D", "#FF6F61", "#2A1714", "#3A211C", "#F2683F") },
+  { id: "lavande", name: "Lavande", note: "Violets profonds, ambiance rêveuse", colors: [NEUTRAL.cream, "#8A6CF0", "#B07CFF", "#6FA8FF", "#FF8FC8"], vars: v("#6FA8FF", "#8A6CF0", "#B07CFF", "#FF8FC8", "#1A1530", "#251E43", "#7A5AE8") },
+  { id: "foret", name: "Forêt", note: "Vert sapin, mousse et sable", colors: [NEUTRAL.cream, "#3FAF6A", "#8CC152", "#2FBF8F", "#E8B25A"], vars: v("#3FAF6A", "#8CC152", "#2FBF8F", "#E8B25A", "#122019", "#1A2E23", "#2E9A58") },
+  { id: "sakura", name: "Sakura", note: "Rose cerisier éclatant", colors: [NEUTRAL.cream, "#FF6FA0", "#D98CF2", "#7FD69A", "#FFA78A"], vars: v("#FF6FA0", "#D98CF2", "#7FD69A", "#FFA78A", "#2A1420", "#3A1C2D", "#F0508A") },
+  { id: "ocean", name: "Océan", note: "Bleu profond et écume", colors: [NEUTRAL.cream, "#2F86E8", "#5B6CF0", "#2EC4C4", "#FF9F6E"], vars: v("#2F86E8", "#5B6CF0", "#2EC4C4", "#FF9F6E", "#0D1A2C", "#14263F", "#1F72D6") },
+  { id: "agrume", name: "Agrume", note: "Citron, mandarine et menthe", colors: [NEUTRAL.cream, "#FFC21A", "#FF8A2A", "#7ED957", "#FF5E5B"], vars: v("#FFC21A", "#FF8A2A", "#7ED957", "#FF5E5B", "#261E0C", "#362B12", "#F08A0C", true) },
+  { id: "brume", name: "Brume", note: "Gris bleutés, sobre mais présent", colors: [NEUTRAL.cream, "#7F98B8", "#9A92C8", "#88B8AA", "#D6A48C"], vars: v("#7F98B8", "#9A92C8", "#88B8AA", "#D6A48C", "#161B23", "#202733", "#5E7BA0") },
+  { id: "bonbon", name: "Bonbon", note: "Couleurs acidulées, très joueuses", colors: [NEUTRAL.cream, "#29C2FF", "#C35CFF", "#33E39A", "#FF5FA2"], vars: v("#29C2FF", "#C35CFF", "#33E39A", "#FF5FA2", "#25132A", "#341B3B", "#E040A0", true) },
+  { id: "sable", name: "Sable", note: "Désert doré et terre cuite", colors: [NEUTRAL.cream, "#E0A852", "#C98A6B", "#A8B866", "#D9694A"], vars: v("#E0A852", "#C98A6B", "#A8B866", "#D9694A", "#241B10", "#33271A", "#C8862E") },
   { id: "wii", name: "Wii", note: "Thème complet : blanc, gris clair et cyan, touches en pilule", colors: ["#F2F4F6", "#34BEED", "#FFFFFF", "#C6CDD4", "#3A434C"], vars: WII, full: true, home: "channels", scheme: "light" },
-  { id: "aurore", name: "Aurore", note: "Rose, orange et ciel du matin", colors: ["#FFE7E4", "#FF7E9D", "#6FB6FF", "#FFB55C", "#FF8066"], vars: v("#FFE7E4", "#FFD5CF", "#6FB6FF", "#FF7E9D", "#FFB55C", "#FF8066", "#2A1618", "#3A2023", "#F2607F") },
+  { id: "aurore", name: "Aurore", note: "Rose, orange et ciel du matin", colors: [NEUTRAL.cream, "#FF7E9D", "#6FB6FF", "#FFB55C", "#FF8066"], vars: v("#6FB6FF", "#FF7E9D", "#FFB55C", "#FF8066", "#2A1618", "#3A2023", "#F2607F") },
 ];
 
 /** Trait des touches d'iBox (`styles/tokens.css`), quand le thème n'en déclare pas. */

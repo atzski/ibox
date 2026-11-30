@@ -109,25 +109,41 @@ export function HomeScreen() {
     });
   }, [editing, setTab]);
 
+  // X : sur un jeu d'une rangée, il le lance (GameCard) ; partout ailleurs (onglet Consoles,
+  // chaînes, cases), il ouvre la recherche, comme / et Select. L'aide suit l'élément choisi.
+  const [onGame, setOnGame] = useState(false);
+  useEffect(() => {
+    const sync = () => {
+      const el = document.activeElement;
+      setOnGame(!!el && el instanceof HTMLElement && !!el.closest("[data-nav-main]") && (el.dataset.focusId ?? "").startsWith("game:"));
+    };
+    sync();
+    window.addEventListener("focusin", sync);
+    return () => window.removeEventListener("focusin", sync);
+  }, []);
+
   useScreenChrome({
     hints: editing
       ? [
           { keys: ["↑", "↓", "←", "→"], label: "Choisir une case" },
           { keys: ["Entrée"], label: "Saisir, poser" },
-          { keys: ["[", "]"], label: "Taille" },
+          // les chaînes (thème Wii) ont toutes la même taille
+          ...(channels ? [] : [{ keys: ["[", "]"], label: "Taille" }]),
           { keys: ["Suppr"], label: "Retirer" },
           { keys: ["Échap"], label: "Terminé" },
         ]
       : [
           { keys: ["Q", "E"], label: "Accueil, Consoles" },
           { keys: ["Entrée"], label: "Ouvrir" },
-          { keys: ["X"], label: "Jouer" },
-          { keys: ["/"], label: "Recherche" },
+          ...(onGame
+            ? [{ keys: ["X"], label: "Jouer" }, { keys: ["/"], label: "Recherche" }]
+            : [{ keys: ["X", "/"], label: "Recherche" }]),
         ],
   });
 
   const last = lastPlayed(games);
-  const recent = recentlyAdded(games);
+  // assez de jaquettes pour remplir la rangée sur un écran large (21:9) ; elle défile au-delà
+  const recent = recentlyAdded(games, 16);
   // Sans historique de jeu, on met en avant le dernier ajout
   const hero = last ?? recent[0];
 
@@ -160,7 +176,7 @@ export function HomeScreen() {
       case "lastPlayed":
         return hero ? <LastAdventureTile game={hero} label={last || welcome || hero.isDemo ? "Lancé récemment" : "Dernier ajout"} /> : null;
       case "recent":
-        return <RowTile icon="clock" label="Ajoutés récemment" games={recent} empty="Les jeux ajoutés arriveront ici." />;
+        return <RowTile icon="clock" label="Ajoutés récemment" games={recent} fill={8} empty="Les jeux ajoutés arriveront ici." />;
       case "favorites":
         return <RowTile icon="star" label="Favoris" games={favs} empty={<span className="flex items-center gap-2"><Icon name="star" /> Étoilez un jeu depuis sa fiche.</span>} />;
       case "consoles":

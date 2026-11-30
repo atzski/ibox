@@ -1,6 +1,6 @@
 [package]
 name = "ibox"
-version = "1.0.40"
+version = "1.0.41"
 description = "iBox — bibliothèque de jeux et frontend d'émulation"
 edition = "2021"
 
@@ -76,6 +76,8 @@ str0m = { version = "0.25", default-features = false, features = ["wincrypto"] }
 windows-core = "0.62"
 # liste de phrases de « Clip ça ! » (`voice.rs`) : collections WinRT, même version que `windows`
 windows-collections = "0.3"
+# cible mémoire des WebView2 cachées ou en veille (`webview_memory.rs`), même version que celle de wry
+webview2-com = "0.39"
 
 [target.'cfg(not(windows))'.dependencies]
 # invité Remote Play du Steam Deck : même transport, cryptographie en Rust pur (rien à livrer

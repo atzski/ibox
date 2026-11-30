@@ -1,5 +1,6 @@
 import type { Game } from "@/domain/types";
 import { artKey, prepareThumb } from "./covers";
+import { scenes } from "./painters";
 
 /**
  * Vignettes des jaquettes pour la vue reculée de la bibliothèque.
@@ -78,9 +79,15 @@ function pause(): Promise<void> {
 }
 
 function toUrl(canvas: HTMLCanvasElement): Promise<string> {
-  return new Promise((resolve, reject) =>
+  return new Promise<string>((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(URL.createObjectURL(blob)) : reject(new Error("Encodage impossible"))), "image/webp", 0.86),
-  );
+  ).finally(() => {
+    // encodée : la mémoire du canevas est rendue sans attendre le ramasse-miettes
+    if (!scenes.holds(canvas)) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  });
 }
 
 /**

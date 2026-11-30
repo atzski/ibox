@@ -1,3 +1,4 @@
+import { encodeImage } from "@/art/encode";
 import { saved } from "@/services/saved";
 import { BannerFromGame } from "./BannerFromGame";
 import { LastPlayedChip, useLastPlayed } from "./LastPlayed";
@@ -309,7 +310,7 @@ function ImportChoice({ onChoose }: { onChoose: (c: AvatarChoice) => void }) {
       }
       ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 256, 256);
       URL.revokeObjectURL(url);
-      onChoose({ type: "image", dataUrl: c.toDataURL("image/jpeg", 0.9) });
+      onChoose({ type: "image", dataUrl: encodeImage(c, 0.9, 48000) });
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);

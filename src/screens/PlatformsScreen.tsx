@@ -8,7 +8,6 @@ import { rememberedFocus, useNav } from "@/app/navigation";
 import { useReducedMotion, useScreenChrome } from "@/app/shellState";
 import { useLauncher } from "@/services/launcher";
 import { useEmulators } from "@/services/emulators";
-import { useSettings } from "@/services/settings";
 import { sound } from "@/services/sound";
 import { Icon } from "@/components/ui/Icon";
 import { AmbienceHalo } from "@/components/platforms/ConsoleStage";
@@ -34,7 +33,6 @@ export function PlatformsScreen() {
   const go = useNav((s) => s.go);
   const counts = useMemo(() => countByPlatform(games), [games]);
   const reduced = useReducedMotion();
-  const lang = useSettings((s) => s.language ?? "en");
   const { platformMap, emulators } = useLauncher();
   const overview = useEmulators((s) => s.overview);
   const progress = useEmulators((s) => s.progress);
@@ -235,9 +233,9 @@ export function PlatformsScreen() {
                 >
                   <div className="text-[0.8rem] font-bold text-ink-soft">
                     {active.manufacturer} · <span data-no-i18n>{active.year}</span>
-                    {GENERATION(active.generation) && <> · {lang !== "fr" ? `Gen ${active.generation}` : GENERATION(active.generation)}</>}
+                    {GENERATION(active.generation) && <> · {GENERATION(active.generation)}</>}
                   </div>
-                  <h1 data-no-i18n className="mt-1 font-display text-[clamp(2rem,3.4vw,3rem)] leading-none font-semibold text-ink">
+                  <h1 data-no-i18n className="mt-1 font-display text-[length:clamp(2rem,calc(3.4*var(--vu)),3rem)] leading-none font-semibold text-ink">
                     {active.name}
                   </h1>
                   <div className="mt-3 flex items-center gap-2.5">

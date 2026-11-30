@@ -233,12 +233,16 @@ pub fn avatar_host(url: &str) -> bool {
         && u.username().is_empty() && u.password().is_none() && u.port().is_none())
 }
 
+/// Hôtes des images proposées par les sources (hors Steam, `steam_art::allowed_host`).
+/// Leurs vignettes s'affichent dans la fenêtre « Images du jeu » : chacun doit aussi figurer
+/// dans `img-src` de la CSP (`tauri.conf.json`), sinon les propositions sont comptées mais
+/// invisibles (test `csp_affiche_les_hotes_des_sources`).
+pub const IMAGE_HOSTS: [&str; 6] = ["thumbnails.libretro.com", "cdn2.steamgriddb.com", "cdn.steamgriddb.com", "art.gametdb.com", super::launchbox::IMAGE_HOST, "assets.iisu.network"];
+
 /// Les images ne sont téléchargées que depuis les hôtes connus des sources.
 pub fn allowed_image_host(url: &str) -> bool {
     let Ok(u) = reqwest::Url::parse(url) else { return false };
-    u.scheme() == "https"
-        && (matches!(u.host_str(), Some("thumbnails.libretro.com") | Some("cdn2.steamgriddb.com") | Some("cdn.steamgriddb.com") | Some("art.gametdb.com") | Some("images.launchbox-app.com") | Some("assets.iisu.network"))
-            || u.host_str().is_some_and(crate::metadata::steam_art::allowed_host))
+    u.scheme() == "https" && u.host_str().is_some_and(|h| IMAGE_HOSTS.contains(&h) || crate::metadata::steam_art::allowed_host(h))
 }
 
 #[cfg(test)]
@@ -262,6 +266,26 @@ mod tests {
         assert!(!allowed_image_host("http://thumbnails.libretro.com/x.png"));
         assert!(!allowed_image_host("https://example.com/x.png"));
         assert!(!allowed_image_host("file:///C:/Windows/win.ini"));
+    }
+
+    /// Une source dont l'hôte manque à la CSP : vignettes refusées par la fenêtre, propositions
+    /// comptées mais toutes masquées (LaunchBox et GameTDB, 1.0.40).
+    #[test]
+    fn csp_affiche_les_hotes_des_sources() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let csp = conf["app"]["security"]["csp"].as_str().unwrap();
+        let img: Vec<&str> = csp.split(';').map(str::trim).find(|d| d.starts_with("img-src")).unwrap().split_whitespace().skip(1).collect();
+        let shown = |host: &str| {
+            img.iter().any(|src| match src.strip_prefix("https://") {
+                Some(p) => p == host || p.strip_prefix('*').is_some_and(|tail| tail.starts_with('.') && host.ends_with(tail)),
+                None => false,
+            })
+        };
+        let steam = ["shared.steamstatic.com", "shared.akamai.steamstatic.com", "shared.fastly.steamstatic.com", "cdn.akamai.steamstatic.com", "cdn.cloudflare.steamstatic.com"];
+        for host in IMAGE_HOSTS.iter().chain(steam.iter()) {
+            assert!(shown(host), "{host} absent de img-src dans tauri.conf.json");
+        }
+        assert!(steam.iter().all(|h| crate::metadata::steam_art::allowed_host(h)));
     }
 
     #[test]

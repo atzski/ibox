@@ -10,6 +10,18 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.41",
+    date: "2026-11-30",
+    highlights: [
+      { icon: "globe", title: "iBox en portugais et en japonais", text: "Deux nouvelles langues, proposées par un contributeur de la communauté et relues avec soin : le portugais du Brésil et le japonais. Les fiches des consoles, les dos des jaquettes et les dates suivent aussi la langue choisie." },
+      { icon: "gamepad", title: "Une navigation qui se souvient", text: "En revenant d’une collection, d’une console ou d’un écran, vous retrouvez l’élément où vous étiez, au même endroit. La manette ne se bloque plus après la personnalisation de l’accueil, et la fenêtre Ajouter ne se referme plus toute seule." },
+      { icon: "sparkle", title: "Vos fonds en grand", text: "Les fiches de jeu retrouvent leur illustration en grand derrière des panneaux en verre. Nouveau réglage « Visibilité des fonds », option de panneau transparent sur la fiche d’un jeu console, et les palettes colorent les touches sans teinter votre fond. La touche Fond revient dans la personnalisation de l’accueil." },
+      { icon: "front", title: "Images du jeu au bon format", text: "Les propositions s’affichent de nouveau, au format de la boîte choisie pour la jaquette, le dos, la tranche, le scan et le disque, avec celle trouvée par iBox. Sur un jeu PC, le bandeau du boîtier se retire ou se règle (support, boutique). Les images transparentes, comme les sprites Pokémon, n’ont plus de fond blanc." },
+      { icon: "grid", title: "Écrans larges et accueil", text: "iBox s’adapte aux écrans 21:9 et 32:9 : l’étagère 3D va jusqu’aux bords et l’interface reste centrée. La vitrine Ma collection est centrée dans sa case, une case Média règle la taille de son image, et Ajouter un jeu montre toute votre bibliothèque." },
+      { icon: "shelf", title: "Plus léger en mémoire", text: "iBox consomme nettement moins de mémoire : textures 3D à la bonne taille, images des jeux et caches plafonnés, et moteur web économe pendant une partie. L’avertissement de la Famille Steam ne revient plus en boucle." },
+    ],
+  },
+  {
     version: "1.0.40",
     date: "2026-11-29",
     highlights: [

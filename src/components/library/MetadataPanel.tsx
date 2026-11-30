@@ -1,3 +1,4 @@
+import { uiLocale } from "@/i18n";
 import { saved } from "@/services/saved";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { isLinux, usePlatform } from "@/services/platform";
@@ -217,7 +218,7 @@ export function MetadataPanel() {
             <ul className="mt-1">
               {refs.map((r) => (
                 <li key={r.id}>
-                  {sourceLabel(r.id)} : {r.items.toLocaleString("fr-FR")} entrées, mise à jour {relativeDay(r.fetchedAt)}
+                  {sourceLabel(r.id)} : {r.items.toLocaleString(uiLocale())} entrées, mise à jour {relativeDay(r.fetchedAt)}
                 </li>
               ))}
               {thumbIndexes.length > 0 && <li>{thumbIndexes.length} index d'images libretro en cache</li>}

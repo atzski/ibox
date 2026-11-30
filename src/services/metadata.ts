@@ -1,3 +1,4 @@
+import { byteUnits, uiLocale } from "@/i18n";
 import { isTauri } from "./native";
 import { useSettings, type Region } from "./settings";
 
@@ -40,8 +41,10 @@ export interface CandidatesPage {
   items: Candidate[];
   /** Console des propositions (celle du jeu par défaut). */
   format: string;
-  /** Image trouvée par iBox au départ, quand elle a été remplacée. */
+  /** Image trouvée par iBox (« Trouvée par iBox »), actuelle ou remplacée depuis. */
   autoUrl: string | null;
+  /** Adresse d'origine de l'image actuelle, si elle vient d'une source. */
+  currentUrl: string | null;
   /** Sources qui n'ont pas répondu. */
   notes: string[];
 }
@@ -141,12 +144,12 @@ export const metadataApi = {
 };
 
 export function formatBytes(bytes: number): string {
-  const units = ["o", "Ko", "Mo", "Go"];
+  const units = byteUnits();
   let v = bytes;
   let u = 0;
   while (v >= 1024 && u < units.length - 1) {
     v /= 1024;
     u++;
   }
-  return `${v.toLocaleString("fr-FR", { maximumFractionDigits: v < 10 && u > 0 ? 1 : 0 })} ${units[u]}`;
+  return `${v.toLocaleString(uiLocale(), { maximumFractionDigits: v < 10 && u > 0 ? 1 : 0 })} ${units[u]}`;
 }

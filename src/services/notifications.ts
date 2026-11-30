@@ -22,6 +22,8 @@ export interface Notice {
   link?: AppLink;
   /** Image (badge d'un succès RetroAchievements). */
   image?: string;
+  /** Sujet durable (avertissement d'une boutique…) : une seule notification par sujet, remplacée quand il change. */
+  key?: string;
 }
 
 /** Destination d'une notification (anciennes notifications « update » comprises). */
@@ -31,7 +33,11 @@ export function linkOf(n: Pick<Notice, "action" | "link">): AppLink | undefined 
 
 interface NotifState {
   items: Notice[];
+  /** Dernier état notifié de chaque sujet durable (voir `notifyState`). Survit à « Tout effacer ». */
+  states: Record<string, string>;
   push: (n: Omit<Notice, "id" | "at" | "read">) => void;
+  /** Retient l'état d'un sujet ; `true` s'il diffère du dernier retenu (il faut le dire). */
+  remember: (key: string, state: string | null) => boolean;
   markAllRead: () => void;
   markRead: (id: string) => void;
   remove: (id: string) => void;
@@ -40,26 +46,48 @@ interface NotifState {
 
 const MAX = 40;
 
+/** Même sujet (`key`), ou même message répété : l'ancienne notification est remplacée. */
+export const sameNotice = (a: Pick<Notice, "title" | "body" | "key">, b: Pick<Notice, "title" | "body" | "key">) =>
+  a.key || b.key ? a.key === b.key : a.title === b.title && a.body === b.body;
+
+/** Nouvel état des sujets retenus, et s'il faut notifier (`null` : le sujet disparaît, il sera redit s'il revient). */
+export function nextStates(states: Record<string, string>, key: string, state: string | null): { states: Record<string, string>; changed: boolean } {
+  if (state === null) {
+    if (!(key in states)) return { states, changed: false };
+    const { [key]: _gone, ...rest } = states;
+    return { states: rest, changed: false };
+  }
+  if (states[key] === state) return { states, changed: false };
+  return { states: { ...states, [key]: state }, changed: true };
+}
+
 export const useNotifications = create<NotifState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       items: [],
+      states: {},
       push: (n) =>
         set((s) => {
-          // même message répété de suite : on rafraîchit l'ancien plutôt que d'empiler
-          const rest = s.items.filter((i) => !(i.title === n.title && i.body === n.body));
+          // même message répété, ou même sujet : on rafraîchit l'ancien plutôt que d'empiler
+          const rest = s.items.filter((i) => !sameNotice(i, n));
           const item: Notice = { ...n, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, at: new Date().toISOString(), read: false };
           return { items: [item, ...rest].slice(0, MAX) };
         }),
       markAllRead: () => set((s) => ({ items: s.items.map((i) => ({ ...i, read: true })) })),
       markRead: (id) => set((s) => ({ items: s.items.map((i) => (i.id === id ? { ...i, read: true } : i)) })),
       remove: (id) => set((s) => ({ items: s.items.filter((i) => i.id !== id) })),
+      remember: (key, state) => {
+        const next = nextStates(get().states, key, state);
+        if (next.states !== get().states) set({ states: next.states });
+        return next.changed;
+      },
       clear: () => set({ items: [] }),
     }),
     {
       name: "ibox.notifications",
       version: 1,
       migrate: (state) => ({
+        states: (state as Partial<NotifState>).states ?? {},
         items: (state as Partial<NotifState>).items?.filter((item) =>
           !(item.title === "Boutique PC" && item.body === "Aucune installation ni aucun raccourci compatible trouvé."),
         ) ?? [],
@@ -92,6 +120,16 @@ export const notify = (n: Omit<Notice, "id" | "at" | "read">) => {
   if (!hiddenOnAndroid()) void import("./sound").then(({ sound }) => sound.play(linkOf(n)?.kind === "achievements" ? "success" : "notify")).catch(() => undefined);
   forwardToScreen(n);
 };
+
+/**
+ * Sujet durable, relu à chaque synchronisation (avertissement d'une boutique PC…) : notifié une
+ * seule fois pour un état donné, puis de nouveau seulement quand cet état change. `state` null :
+ * le sujet a disparu (oublié, il sera redit s'il revient). La notification du sujet remplace
+ * la précédente au lieu de s'empiler.
+ */
+export function notifyState(key: string, state: string | null, n: Omit<Notice, "id" | "at" | "read" | "key">) {
+  if (useNotifications.getState().remember(key, state)) notify({ ...n, key });
+}
 
 /** Android, iBox en arrière-plan (partie en cours) : `data-platform` posé par `services/platform`. */
 const hiddenOnAndroid = () =>

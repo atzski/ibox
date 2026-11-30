@@ -23,7 +23,7 @@ import { InspectViewer, use3D } from "@/three/lazy";
 import { useGameManual } from "@/components/manual/useGameManual";
 import { flightPending } from "@/three/handoff";
 import { useGamepad } from "@/input/gamepad";
-import { input } from "@/input/InputController";
+import { useBack } from "@/input/useInput";
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { InstallButton, PlayControls } from "@/components/library/PlayControls";
 import { MediaModal } from "@/components/library/MediaModal";
@@ -345,23 +345,20 @@ export function PcCase({ game, spec, controller, open, setOpen, discOut, setDisc
   };
 
   // « Retour » range d'abord le disque, puis referme le boîtier, puis quitte la fiche
-  useEffect(
-    () =>
-      input.onBack(() => {
-        if (discOut) {
-          setDiscOut(false);
-          sound.play("mediaIn");
-          return "quiet";
-        }
-        if (open) {
-          setOpen(false);
-          sound.play("caseClose");
-          return "quiet";
-        }
-        return false;
-      }),
-    [open, discOut, setOpen, setDiscOut],
-  );
+  // (enregistré une fois : une fenêtre ouverte depuis la fiche garde son Retour)
+  useBack(() => {
+    if (discOut) {
+      setDiscOut(false);
+      sound.play("mediaIn");
+      return "quiet";
+    }
+    if (open) {
+      setOpen(false);
+      sound.play("caseClose");
+      return "quiet";
+    }
+    return false;
+  });
 
   // boutons de face à jour après une rotation libre
   useEffect(() => {

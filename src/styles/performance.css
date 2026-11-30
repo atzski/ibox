@@ -128,8 +128,13 @@ html[data-tier] [class*="drop-shadow"] {
       ce dernier repeignait tout le motif à chaque image). Le décor reste en place, immobile, comme
       avec « Fond animé » coupé. Ce qui informe continue : chargement, progression, titres qui
       défilent. Mesuré sur l'accueil d'un Steam Deck simulé : 20 animations continues, 2 après. */
-html[data-perf="lite"] :is(.ibox-shape, .ibox-drift-a, .ibox-drift-b, .ibox-drift-c, .ibox-kenburns, .ibox-pattern-drift, .ibox-float, .ibox-float-shadow, .ibox-platforms-glow, .ibox-platforms-glow-ink),
+html[data-perf="lite"] :is(.ibox-shape, .ibox-drift-a, .ibox-drift-b, .ibox-drift-c, .ibox-float, .ibox-float-shadow, .ibox-platforms-glow, .ibox-platforms-glow-ink),
 html[data-perf="lite"] :is(.ibox-sweep, .ibox-shine-loop)::after {
   animation: none !important;
   opacity: 0;
+}
+/* le fond lui-même (illustration du jeu, motif de l'accueil) reste visible, simplement immobile :
+   rangé avec le décor ci-dessus, il prenait aussi `opacity: 0` et les fiches perdaient leur image */
+html[data-perf="lite"] :is(.ibox-kenburns, .ibox-pattern-drift) {
+  animation: none !important;
 }

@@ -25,11 +25,11 @@ attachSaved();
 // Outils de vérification en développement, et dans le build de mesure (`VITE_IBOX_BENCH=1`,
 // docs/HANDHELD.md) ; absents du build publié
 if (import.meta.env.DEV || import.meta.env.VITE_IBOX_BENCH === "1") {
-  void Promise.all([import("./services/library"), import("./app/navigation"), import("./domain/demoLibrary"), import("./services/sound"), import("./art/covers"), import("./app/homeTab"), import("./services/settings"), import("./services/render3d")]).then(
-    ([lib, nav, demo, snd, art, home, settings, r3d]) => {
+  void Promise.all([import("./services/library"), import("./app/navigation"), import("./domain/demoLibrary"), import("./services/sound"), import("./art/covers"), import("./app/homeTab"), import("./services/settings"), import("./services/render3d"), import("./services/attention")]).then(
+    ([lib, nav, demo, snd, art, home, settings, r3d, attention]) => {
       // art : comparer les faces peintes par le worker et sur le fil principal (docs/HANDHELD.md §4) ;
       // onglets de l'accueil et réglages : scénarios du nouveau design (scripts/bench-design.mjs)
-      (window as unknown as Record<string, unknown>).__ibox = { useLibrary: lib.useLibrary, useNav: nav.useNav, DEMO_GAMES: demo.DEMO_GAMES, sound: snd.sound, art, useHomeTab: home.useHomeTab, useSettings: settings.useSettings, useRender3D: r3d.useRender3D };
+      (window as unknown as Record<string, unknown>).__ibox = { useLibrary: lib.useLibrary, useNav: nav.useNav, DEMO_GAMES: demo.DEMO_GAMES, sound: snd.sound, art, useHomeTab: home.useHomeTab, useSettings: settings.useSettings, useRender3D: r3d.useRender3D, useAttention: attention.useAttention, setWindowHidden: attention.setWindowHidden };
     },
   );
 }

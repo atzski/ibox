@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellOf, channelTiles, defaultLayout, dropChannel, moveChannel, nudgeChannel, insertTile, migrateBlocks, moveTileTo, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, spanOf, type HomeLayout, type Tile } from "./homeTiles";
+import { cellOf, firstPage, nextPage, channelTiles, defaultLayout, dropChannel, moveChannel, nudgeChannel, insertTile, migrateBlocks, moveTileTo, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, scaleOf, scaleTile, spanOf, type HomeLayout, type Tile } from "./homeTiles";
 import { DEFAULT_BLOCKS } from "./homeLayout";
 
 const cols = [
@@ -325,5 +325,43 @@ describe("case Jeu « Jaquette seule »", () => {
     const l = normalizeLayout(saved, []);
     expect(l.tiles.find((t) => t.id === "j")?.config?.visual).toBe("jacket");
     expect(l.tiles.find((t) => t.id === "k")?.config?.visual).toBeUndefined();
+  });
+});
+
+describe("case Média : taille de l'image", () => {
+  const media: Tile = { id: "m", type: "image", size: "S", config: { collectionId: 4 } };
+  const layout: HomeLayout = { version: 1, tiles: [media, { id: "g", type: "game", size: "M", config: { gameId: "x" } }], hiddenCollections: [] };
+
+  it("Petit, Moyen, Grand règlent l'image, la case garde sa taille et sa place", () => {
+    const next = scaleTile(layout, "m", "l");
+    expect(next.tiles[0]).toEqual({ ...media, config: { collectionId: 4, scale: "l" } });
+    expect(scaleTile(layout, "g", "l").tiles[1]).toBe(layout.tiles[1]);
+  });
+
+  it("disposition d'avant : la taille de la décoration, sinon moyenne", () => {
+    expect(scaleOf(media, "s")).toBe("s");
+    expect(scaleOf(media)).toBe("m");
+    expect(scaleOf({ config: { scale: "l" } }, "s")).toBe("l");
+  });
+
+  it("la taille de l'image survit à l'enregistrement", () => {
+    const saved = normalizeLayout({ version: 1, tiles: [{ ...media, config: { collectionId: 4, scale: "l" } }], hiddenCollections: [] }, [{ id: 4, decor: true }]);
+    expect(saved.tiles.find((t) => t.type === "image")?.config?.scale).toBe("l");
+    const junk = normalizeLayout({ version: 1, tiles: [{ ...media, config: { collectionId: 4, scale: "xxl" } }], hiddenCollections: [] }, [{ id: 4, decor: true }]);
+    expect(junk.tiles.find((t) => t.type === "image")?.config?.scale).toBeUndefined();
+  });
+});
+
+describe("« Ajouter un jeu » : liste par pages", () => {
+  it("première page, et assez pour montrer le jeu déjà choisi", () => {
+    expect(firstPage(-1)).toBe(60);
+    expect(firstPage(59)).toBe(60);
+    expect(firstPage(60)).toBe(120);
+    expect(firstPage(401)).toBe(420);
+  });
+  it("page suivante jusqu'au bout de la bibliothèque, sans dépasser", () => {
+    expect(nextPage(60, 450)).toBe(120);
+    expect(nextPage(420, 450)).toBe(450);
+    expect(nextPage(450, 450)).toBe(450);
   });
 });

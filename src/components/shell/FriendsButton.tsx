@@ -14,6 +14,7 @@ import { Avatar } from "@/components/profile/Avatar";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { input } from "@/input/InputController";
+import { useBack, useNavRoot } from "@/input/useInput";
 import { useReducedMotion } from "@/app/shellState";
 import { useInetbox, type GameInvite, type InetFriend } from "@/services/inetbox";
 import { useLastPlayed } from "@/components/profile/LastPlayed";
@@ -123,6 +124,7 @@ function FriendsDrawer({ onClose, onAccount, target }: { onClose: () => void; on
     return () => stopPackJingle();
   }, []);
   const [view, setView] = useState<View>(target?.view ?? "list");
+  const navRoot = useNavRoot();
   const [friendId, setFriendId] = useState<string | null>(target && "friendId" in target ? target.friendId : null);
   const [profileFrom, setProfileFrom] = useState<"list" | "add" | "requests">("list");
   const friend = useInetbox((s) => s.friends.find((f) => f.id === friendId));
@@ -149,17 +151,15 @@ function FriendsDrawer({ onClose, onAccount, target }: { onClose: () => void; on
     return () => window.clearInterval(t);
   }, [social.user?.id]);
 
-  // Retour : d'abord revenir à la liste, puis fermer
-  useEffect(() => {
-    const off = input.onBack(() => {
-      if (view === "chat" && friend) setView("profile");
-      else if (view === "group" || view === "newGroup") setView("list");
-      else if (view !== "list") setView(view === "profile" ? profileFrom : "list");
-      else onClose();
-      return true;
-    });
-    return off;
-  }, [onClose, view, friend, profileFrom]);
+  // Retour : d'abord revenir à la liste, puis fermer. Enregistré une fois : il suivait `friend`
+  // (recréé à chaque nouvelle des amis) et repassait au-dessus des fenêtres ouvertes du panneau
+  useBack(() => {
+    if (view === "chat" && friend) setView("profile");
+    else if (view === "group" || view === "newGroup") setView("list");
+    else if (view !== "list") setView(view === "profile" ? profileFrom : "list");
+    else onClose();
+    return true;
+  });
 
   // Le focus entre dans le panneau à chaque changement de vue
   useEffect(() => {
@@ -193,7 +193,7 @@ function FriendsDrawer({ onClose, onAccount, target }: { onClose: () => void; on
         role="dialog"
         aria-modal="true"
         aria-label="Amis"
-        data-nav-root
+        {...navRoot}
         data-nav-group="friends"
         initial={{ x: reduced ? 0 : "105%", opacity: reduced ? 0 : 1 }}
         animate={{ x: 0, opacity: 1 }}

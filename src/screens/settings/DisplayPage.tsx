@@ -19,6 +19,7 @@ import type { Game, Platform } from "@/domain/types";
 import { usePlatformArt, usePlatformArtStore } from "@/services/platformArt";
 import { hasMedia, useMediaUrl } from "@/art/useMediaUrl";
 import { APP_THEMES } from "@/theme/appThemes";
+import { BACKDROP_STEPS, nearestStep } from "@/theme/backdropMix";
 import { wallpaperApi } from "@/services/wallpaper";
 import { installPack, removePack, switchPack, usePackLibrary, useThemePack, refreshPacks, type InstalledPack } from "@/services/themePack";
 import { Modal, MODAL_ACTIONS } from "@/components/ui/Modal";
@@ -418,6 +419,22 @@ function WallpaperGroup() {
         <Button icon="home" onClick={() => setHomePicker(true)}>Choisir…</Button>
       </Row>
       {homePicker && <HomeBackgroundPicker onClose={() => setHomePicker(false)} />}
+      <Row label="Visibilité des fonds" note="Accueil, bibliothèques et fiches : à quel point l'image se voit sous les voiles et le verre posés dessus">
+        <Segmented<string>
+          label="Visibilité des fonds"
+          value={String(nearestStep(s.backdropVisibility))}
+          onChange={(v) => s.set("backdropVisibility", Number(v))}
+          options={[
+            { value: String(BACKDROP_STEPS[0]), label: "Discrète" },
+            { value: String(BACKDROP_STEPS[1]), label: "Douce" },
+            { value: String(BACKDROP_STEPS[2]), label: "Marquée" },
+            { value: String(BACKDROP_STEPS[3]), label: "En grand" },
+          ]}
+        />
+      </Row>
+      <Row label="Panneau transparent sur les fiches" note="Fiche d'un jeu : la zone des touches devient du verre clair, l'illustration passe au travers">
+        <Toggle checked={s.clearSheet === true} onChange={(v) => s.set("clearSheet", v)} label="Panneau transparent sur les fiches" />
+      </Row>
       {!homeOnly && <div data-nav-group="settings-bg-style" className="grid grid-cols-3 gap-3 border-none py-1">
         {(
           [
