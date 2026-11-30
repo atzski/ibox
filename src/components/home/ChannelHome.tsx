@@ -388,7 +388,7 @@ function CollectionFace({ id, scale }: { id: number; scale?: ImageScale }) {
       <ChannelButton label={collection.name} onOpen={() => openCollection(id)}>
         <img src={icon} alt="" draggable={false} aria-hidden className="absolute inset-0 size-full scale-150 object-cover opacity-55 blur-2xl" />
         <div className="ibox-channel-gloss absolute inset-0" />
-        <img src={icon} alt="" draggable={false} onLoad={onLoad} style={{ imageRendering: pixel ? "pixelated" : undefined }} className="ibox-channel-icon" />
+        <img src={icon} alt="" draggable={false} onLoad={onLoad} style={{ imageRendering: pixel ? "pixelated" : undefined, ...(scale ? { width: `${IMAGE_FILL[scale] * 100}%`, height: `${IMAGE_FILL[scale] * 100}%`, objectFit: "contain", maxWidth: "none", maxHeight: "none" } : {}) }} className="ibox-channel-icon" />
       </ChannelButton>
     );
   }

@@ -219,6 +219,23 @@ export interface AimContext {
  * (`nudge` à la manette, `aim` en glissant, `landing` pour la pose) et dessine ses cases avec
  * `EditableTile`, la barre (`bar`) et les fenêtres (`overlays`).
  */
+/**
+ * Une case Collection dont la collection est une décoration (image, GIF) est une case Média : la
+ * décoration est créée comme une collection, son style « décoration » n'arrive qu'après l'envoi de
+ * l'image, et sa case naissait en case Collection (taille de la case au lieu de l'image, « Modifier »
+ * ouvrant l'éditeur de collection). Renvoie la même disposition si rien ne change.
+ */
+export function promoteDecorTiles(layout: HomeLayout): HomeLayout {
+  const styles = useCollectionStyles.getState().styles;
+  let changed = false;
+  const tiles = layout.tiles.map((t) => {
+    if (t.type !== "collection" || t.config?.collectionId === undefined || !styles[t.config.collectionId]?.decor) return t;
+    changed = true;
+    return { ...t, type: "image" as const };
+  });
+  return changed ? { ...layout, tiles } : layout;
+}
+
 export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, landing, sizes = true, first }: {
   editing: boolean;
   onEditingChange: (v: boolean) => void;
@@ -251,7 +268,7 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
 
   // entrée et sortie du mode personnalisation
   useEffect(() => {
-    if (editing && !draft) { setDraft(layout); setHistory([]); setSelected(first ? first(layout) : layout.tiles[0]?.id ?? null); }
+    if (editing && !draft) { const start = promoteDecorTiles(layout); setDraft(start); setHistory([]); setSelected(first ? first(start) : start.tiles[0]?.id ?? null); }
     if (!editing && draft) { setDraft(null); setGrabbed(null); setDragId(null); closeDialogs(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing]);
@@ -283,6 +300,15 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
   const undo = () => { const prev = history[history.length - 1]; if (!prev) return; setHistory((h) => h.slice(0, -1)); setDraft(prev); sound.play("back"); };
   const add = (tile: Tile) => { change(insertTile(current, tile, selected)); setSelected(tile.id); sound.play("save"); };
   const focusTile = (id: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-tile="${id}"]`)?.focus());
+
+  // une collection devenue décoration (son style arrive après sa création) : sa case devient une case Média
+  const styles = useCollectionStyles((s) => s.styles);
+  useEffect(() => {
+    if (!draft) return;
+    const next = promoteDecorTiles(draft);
+    if (next !== draft) setDraft(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [styles, draft]);
 
   // une collection créée pendant la personnalisation apparaît dans le brouillon
   const list = useCollections((s) => s.list);

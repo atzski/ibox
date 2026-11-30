@@ -67,6 +67,7 @@ export function CollectionTile({ collectionId, editing, scale }: { collectionId:
   ) : (
     <CollectionCard
       fill
+      scale={scale}
       collection={collection}
       items={gamesOf(collection)}
       onOpen={editing ? undefined : () => { sound.play("select"); openCollection(collection.id); }}
@@ -170,7 +171,7 @@ function styleFor(style: CollectionStyle | undefined, items: Game[]) {
 const cardDetails = "translate-y-1 opacity-0 transition-[opacity,translate] duration-300 ease-out group-hover/collection:translate-y-0 group-hover/collection:opacity-100 group-has-[:focus-visible]/collection:translate-y-0 group-has-[:focus-visible]/collection:opacity-100 motion-reduce:translate-y-0 motion-reduce:transition-none";
 const editReveal = `${cardDetails} pointer-events-none group-hover/collection:pointer-events-auto group-has-[:focus-visible]/collection:pointer-events-auto`;
 
-function CollectionCard({ collection: c, items, onOpen, onEdit, draft, images, fill }: { collection: Collection; items: Game[]; onOpen?: () => void; onEdit?: () => void; draft?: CollectionStyle; images?: Partial<Record<"logo" | "hero" | "icon", Pic | null>>; fill?: boolean }) {
+function CollectionCard({ collection: c, items, onOpen, onEdit, draft, images, fill, scale }: { collection: Collection; items: Game[]; onOpen?: () => void; onEdit?: () => void; draft?: CollectionStyle; images?: Partial<Record<"logo" | "hero" | "icon", Pic | null>>; fill?: boolean; /** case Média de l'accueil : taille de l'icône (Petit, Moyen, Grand) */ scale?: ImageScale }) {
   const savedStyle = useCollectionStyles((st) => st.styles[c.id]);
   const style = draft ?? savedStyle;
   const { logo, hero, look } = styleFor(style, items);
@@ -191,9 +192,9 @@ function CollectionCard({ collection: c, items, onOpen, onEdit, draft, images, f
           onContextMenu={(e) => { e.preventDefault(); onEdit?.(); }}
           aria-label={`${c.name}, ${items.length} jeu${items.length > 1 ? "x" : ""}`}
           title={c.name}
-          className={`group ibox-focusable ibox-lift relative block ${fill ? "size-full" : "size-[12.5rem]"} [--ring-radius:1.6rem]`}
+          className={`group ibox-focusable ibox-lift relative ${scale ? "grid place-items-center" : "block"} ${fill ? "size-full" : "size-[12.5rem]"} [--ring-radius:1.6rem]`}
         >
-          {iconUrl && <img src={iconUrl} alt="" draggable={false} className="h-full w-full object-contain drop-shadow-[0_8px_14px_rgba(10,20,40,0.35)] transition-transform duration-500 group-hover:scale-105" />}
+          {iconUrl && <img src={iconUrl} alt="" draggable={false} style={scale ? { width: `${IMAGE_FILL[scale] * 100}%`, height: `${IMAGE_FILL[scale] * 100}%` } : undefined} className={`${scale ? "" : "h-full w-full "}object-contain drop-shadow-[0_8px_14px_rgba(10,20,40,0.35)] transition-transform duration-500 group-hover:scale-105`} />}
           <span className={`${cardDetails} absolute right-2.5 bottom-2.5 rounded-full px-2 py-0.5 text-[0.72rem] font-bold shadow-sm ring-2 ring-white/70`} style={{ background: c.color, color: inkOn(c.color) }}>{items.length}</span>
         </button>
         <button

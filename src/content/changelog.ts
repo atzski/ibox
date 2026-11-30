@@ -10,6 +10,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.42",
+    date: "2026-11-30",
+    highlights: [
+      { icon: "grid", title: "Cases Média plus fiables", text: "Une image, un GIF ou une icône ajoutés à l’accueil deviennent toujours une vraie case Média : Petit, Moyen et Grand règlent la taille de l’image (et non plus celle de la case), aussi dans les chaînes Wii, et Modifier ouvre bien la fenêtre du média. Les cases déjà créées sont réparées à la prochaine personnalisation." },
+      { icon: "globe", title: "Traduction corrigée", text: "La description du fond « Un de vos jeux, au hasard » s’affiche entière dans votre langue." },
+    ],
+  },
+  {
     version: "1.0.41",
     date: "2026-11-30",
     highlights: [
