@@ -89,16 +89,18 @@ pub fn power_report(on_battery: bool, percent: Option<u8>) {
     let _ = (on_battery, percent);
 }
 
-/// Intervalle du pouls iNetbox : 10 s sur secteur, 30 s sur batterie, 45 s pendant une partie
-/// sur batterie (consoles portables, docs/HANDHELD.md). Le serveur efface une présence restée
+/// Intervalle du pouls iNetbox : 10 s sur secteur au premier plan ; 30 s sur batterie, ou en
+/// arrière-plan (fenêtre cachée ou réduite, partie en cours) ; 45 s les deux (consoles portables,
+/// docs/HANDHELD.md). L'arrière-plan espacé ménage le trafic du serveur (iBox reste allumé
+/// avec Windows). Le serveur efface une présence restée
 /// 90 s sans pouls : 45 s en laisse passer deux par fenêtre, un pouls perdu ne fait pas
 /// paraître le joueur hors ligne. Lancement et fin de partie envoient leur pouls tout de suite
 /// (interface, `inetbox.ts`) : les amis voient le jeu sans attendre.
-pub fn pulse_interval(on_battery: bool, playing: bool) -> Duration {
-    Duration::from_secs(match (on_battery, playing) {
-        (false, _) => 10,
-        (true, false) => 30,
+pub fn pulse_interval(on_battery: bool, background: bool) -> Duration {
+    Duration::from_secs(match (on_battery, background) {
+        (false, false) => 10,
         (true, true) => 45,
+        _ => 30,
     })
 }
 
@@ -156,7 +158,8 @@ mod tests {
         supply(d.path(), "AC", &[("type", "Mains"), ("online", "1")]);
         assert_eq!(read_sysfs(d.path()), PowerStatus::default());
         assert_eq!(read_sysfs(Path::new("/nonexistent")), PowerStatus::default());
-        assert_eq!(pulse_interval(false, true), Duration::from_secs(10));
+        assert_eq!(pulse_interval(false, false), Duration::from_secs(10));
+        assert_eq!(pulse_interval(false, true), Duration::from_secs(30));
         assert_eq!(pulse_interval(true, false), Duration::from_secs(30));
         // en partie sur batterie : espacé, mais toujours deux pouls avant l'effacement (90 s)
         assert_eq!(pulse_interval(true, true), Duration::from_secs(45));

@@ -45,6 +45,7 @@ pub fn forget_stored_session(profile: &str) {
 /// Changement de profil : oublie l'état en mémoire (la session du profil reste dans le coffre).
 pub fn forget_session() {
     if let Ok(mut g) = SNAPSHOT.lock() { *g = None; }
+    if let Ok(mut g) = PARTS.lock() { *g = None; }
     if let Ok(mut g) = HEARTBEAT.lock() { *g = None; }
     if let Ok(mut g) = USER.lock() { *g = None; }
     if let Ok(mut g) = SEEN.lock() { *g = None; }
@@ -59,7 +60,95 @@ pub(crate) fn rp_context() -> Result<(String, String, String)> {
     Ok((SERVICE.to_string(), token, me))
 }
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() }
+/// Images reçues par référence (serveur 0.19, `refs.ts`) : empreinte → texte `data:`.
+/// Une photo de profil ou une bannière ne voyage qu'une fois par lancement d'iBox, au lieu
+/// de repartir à chaque actualisation (toutes les 10 s) ; l'interface reçoit les mêmes données.
+static REFS: Mutex<Option<(HashMap<String, String>, usize)>> = Mutex::new(None);
+const REFS_LIMIT: usize = 24 * 1024 * 1024;
+/// Actualisation groupée : empreinte (`ETag`) et contenu de la dernière réponse de `/v1/snapshot`.
+static PARTS: Mutex<Option<(String, Value)>> = Mutex::new(None);
+/// Serveur sans `/v1/snapshot` (antérieur à 0.19) : routes séparées.
+static NO_SNAPSHOT: AtomicBool = AtomicBool::new(false);
+
+/// Requête à iNetbox. Lectures connectées : images par référence, résolues ici (et, si une
+/// référence n'est plus connue du serveur, réponse complète redemandée).
 fn http(client: &Client, method: Method, path: &str, token: Option<&str>, body: Option<&Value>) -> Result<Value> {
+    if let (true, Some(t)) = (method == Method::GET, token) {
+        let (_, _, mut value) = send(client, Method::GET, path, token, None, true, None)?;
+        if resolve_refs(client, t, &mut value) { return Ok(value); }
+    }
+    send(client, method, path, token, body, false, None).map(|(_, _, value)| value)
+}
+
+fn ref_of(value: &Value) -> Option<&str> {
+    let map = value.as_object().filter(|m| m.len() == 1)?;
+    map.get("$ref")?.as_str().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+fn collect_refs(value: &Value, out: &mut HashSet<String>) {
+    if let Some(h) = ref_of(value) { out.insert(h.to_string()); return; }
+    match value {
+        Value::Object(m) => m.values().for_each(|v| collect_refs(v, out)),
+        Value::Array(a) => a.iter().for_each(|v| collect_refs(v, out)),
+        _ => {}
+    }
+}
+fn fill_refs(value: &mut Value, known: &HashMap<String, String>) {
+    if let Some(text) = ref_of(value).and_then(|h| known.get(h)) { *value = Value::String(text.clone()); return; }
+    match value {
+        Value::Object(m) => m.values_mut().for_each(|v| fill_refs(v, known)),
+        Value::Array(a) => a.iter_mut().for_each(|v| fill_refs(v, known)),
+        _ => {}
+    }
+}
+/// Remplace les références par leur contenu (cache mémoire, sinon `/v1/refs/:hash`).
+/// Faux si une référence est introuvable (serveur redémarré) : l'appelant redemande sans références.
+fn resolve_refs(client: &Client, token: &str, value: &mut Value) -> bool {
+    let mut wanted = HashSet::new();
+    collect_refs(value, &mut wanted);
+    if wanted.is_empty() { return true; }
+    let Ok(mut guard) = REFS.lock() else { return false };
+    let (known, bytes) = guard.get_or_insert_with(Default::default);
+    for hash in wanted.iter().filter(|h| !known.contains_key(*h)).cloned().collect::<Vec<_>>() {
+        let Some(text) = fetch_ref(client, token, &hash) else { return false };
+        if *bytes + text.len() > REFS_LIMIT { known.clear(); *bytes = 0; }
+        *bytes += text.len();
+        known.insert(hash, text);
+    }
+    fill_refs(value, known);
+    true
+}
+fn fetch_ref(client: &Client, token: &str, hash: &str) -> Option<String> {
+    let url = base_url(SERVICE).ok()?.join(&format!("/v1/refs/{hash}")).ok()?;
+    let response = client.get(url).bearer_auth(token).send().ok()?;
+    if response.status().as_u16() != 200 { return None; }
+    let mut text = String::new();
+    response.take(4 * 1024 * 1024 + 1).read_to_string(&mut text).ok()?;
+    (text.len() <= 4 * 1024 * 1024 && text.starts_with("data:")).then_some(text)
+}
+
+/// Actualisation groupée (`/v1/snapshot`) : une requête au lieu de sept, et rien à recevoir
+/// quand rien n'a changé (304). `None` : serveur ancien, l'appelant prend les routes séparées.
+fn snapshot_parts(client: &Client, token: &str) -> Result<Option<Value>> {
+    if NO_SNAPSHOT.load(Ordering::Relaxed) { return Ok(None); }
+    let etag = PARTS.lock().map_err(|_| vault_error())?.as_ref().map(|(tag, _)| tag.clone());
+    let (status, mut tag, mut value) = match send(client, Method::GET, "/v1/snapshot", Some(token), None, true, etag.as_deref()) {
+        Err(e) if e.code == "NOT_FOUND" => { NO_SNAPSHOT.store(true, Ordering::Relaxed); return Ok(None); }
+        other => other?,
+    };
+    if status == 304 {
+        if let Some((_, parts)) = PARTS.lock().map_err(|_| vault_error())?.as_ref() { return Ok(Some(parts.clone())); }
+        (_, tag, value) = send(client, Method::GET, "/v1/snapshot", Some(token), None, true, None)?;
+    }
+    if !resolve_refs(client, token, &mut value) {
+        (_, tag, value) = send(client, Method::GET, "/v1/snapshot", Some(token), None, false, None)?;
+    }
+    if !value["me"].is_object() || !value["friends"]["items"].is_array() { return Err(err("INVALID_RESPONSE", "Réponse iNetbox invalide.")); }
+    *PARTS.lock().map_err(|_| vault_error())? = tag.map(|t| (t, value.clone()));
+    Ok(Some(value))
+}
+
+/// Envoi brut : statut, empreinte (`ETag`) et contenu JSON (`Null` pour 204 et 304).
+fn send(client: &Client, method: Method, path: &str, token: Option<&str>, body: Option<&Value>, refs: bool, etag: Option<&str>) -> Result<(u16, Option<String>, Value)> {
     let wait = RETRY_AT.load(Ordering::Relaxed).saturating_sub(now());
     if wait > 0 {
         return Err(Error { retry_after_seconds: Some(wait), ..err("RATE_LIMITED", "iNetbox reprendra après une courte pause.") });
@@ -68,6 +157,8 @@ fn http(client: &Client, method: Method, path: &str, token: Option<&str>, body: 
     let mut request = client.request(method, url);
     if let Some(token) = token { request = request.bearer_auth(token); }
     if let Some(body) = body { request = request.json(body); }
+    if refs { request = request.header("X-Inetbox-Refs", "1"); }
+    if let Some(etag) = etag { request = request.header("If-None-Match", etag); }
     let response = request.send().map_err(|_| {
         RETRY_AT.store(now().saturating_add(25), Ordering::Relaxed);
         err("NETWORK_ERROR", "iNetbox est injoignable. Votre bibliothèque reste disponible hors ligne.")
@@ -76,6 +167,8 @@ fn http(client: &Client, method: Method, path: &str, token: Option<&str>, body: 
     let retry: Option<u64> = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
     if status.as_u16() == 429 { RETRY_AT.store(now().saturating_add(retry.unwrap_or(60)), Ordering::Relaxed); }
     if status.is_server_error() { RETRY_AT.store(now().saturating_add(retry.unwrap_or(25)), Ordering::Relaxed); }
+    let tag = response.headers().get("etag").and_then(|v| v.to_str().ok()).filter(|v| v.len() <= 128).map(str::to_string);
+    if status.as_u16() == 304 { return Ok((304, tag, Value::Null)); }
     let mut bytes = Vec::new();
     response.take(512 * 1024 + 1).read_to_end(&mut bytes).map_err(|_| err("NETWORK_ERROR", "Réponse iNetbox interrompue."))?;
     if bytes.len() > 512 * 1024 { return Err(err("INVALID_RESPONSE", "Réponse iNetbox trop volumineuse.")); }
@@ -103,10 +196,11 @@ fn http(client: &Client, method: Method, path: &str, token: Option<&str>, body: 
         return Err(Error { code: code.into(), message: message.into(), retry_after_seconds: retry });
     }
     if status.as_u16() != 204 && value.is_null() { return Err(err("INVALID_RESPONSE", "Réponse iNetbox invalide.")); }
-    Ok(value)
+    Ok((status.as_u16(), tag, value))
 }
 fn clear_session() -> Result<()> {
     *SNAPSHOT.lock().map_err(|_| vault_error())? = None;
+    *PARTS.lock().map_err(|_| vault_error())? = None;
     *HEARTBEAT.lock().map_err(|_| vault_error())? = None;
     ACTIVE.store(false, Ordering::Relaxed);
     *USER.lock().map_err(|_| vault_error())? = None;
@@ -293,6 +387,13 @@ fn perform(app: &AppHandle, action: &str, body: Value, id: Option<String>) -> Re
                 if let Some((_, value)) = SNAPSHOT.lock().map_err(|_| vault_error())?.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(8)) {
                     return Ok(value.clone());
                 }
+                if let Some(p) = snapshot_parts(client, &token)? {
+                    let user = set_user(p["me"].clone())?;
+                    let snapshot = json!({ "user": user, "friends": p["friends"]["items"], "invitations": p["invitations"]["items"], "blocks": p["blocks"]["items"],
+                        "gameInvites": p["gameInvites"]["items"], "gameInvitesSupported": true, "unread": p["unread"]["items"], "socialSupported": true, "mentions": p["mentions"]["items"] });
+                    *SNAPSHOT.lock().map_err(|_| vault_error())? = Some((Instant::now(), snapshot.clone()));
+                    return Ok(snapshot);
+                }
                 let user = set_user(http(client, Method::GET, "/v1/me", Some(&token), None)?)?;
                 let friends = http(client, Method::GET, "/v1/friends", Some(&token), None)?;
                 let invitations = http(client, Method::GET, "/v1/friend-requests", Some(&token), None)?;
@@ -376,11 +477,13 @@ pub fn start(app: AppHandle) {
     std::thread::spawn(move || {
         let mut watch = crate::power::SleepWatch::default();
         loop {
-            // toutes les 10 s (30 s sur batterie, 45 s en partie sur batterie) : messages et
+            // toutes les 10 s au premier plan, 30 s en arrière-plan ou sur batterie, 45 s les deux : messages et
             // activité des amis arrivent vite (présence envoyée au plus toutes les 20 s)
             let on_battery = crate::power::status().on_battery;
             let playing = app.try_state::<crate::launcher::commands::LauncherState>().is_some_and(|s| s.running.lock().is_ok_and(|r| r.is_some()));
-            std::thread::sleep(crate::power::pulse_interval(on_battery, playing));
+            // fenêtre cachée, réduite ou partie en cours : personne ne regarde la liste d'amis
+            let shown = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false));
+            std::thread::sleep(crate::power::pulse_interval(on_battery, playing || !shown));
             // sortie de veille (Steam Deck) : l'interface reprend ses veilles, le pouls part aussitôt
             if watch.check(Duration::from_secs(20)) {
                 let _ = app.emit("system-resumed", ());
@@ -497,6 +600,44 @@ mod tests {
         assert!(safe.get("token").is_none());
         assert!(!safe.to_string().contains("secret"));
         assert!(public_user(&json!({ "id": "broken" })).is_err());
+    }
+    #[test]
+    fn image_refs_are_restored() {
+        let hash = "ab".repeat(32);
+        let mut value = json!({ "me": { "banner": { "$ref": hash }, "avatar": { "type": "image", "dataUrl": { "$ref": hash } } },
+            "friends": { "items": [{ "avatar": { "type": "preset", "id": "cat" } }] },
+            "fake": { "$ref": "../../v1/me" }, "extra": { "$ref": hash, "other": 1 } });
+        let mut wanted = HashSet::new();
+        collect_refs(&value, &mut wanted);
+        assert_eq!(wanted.into_iter().collect::<Vec<_>>(), vec![hash.clone()], "empreinte hexadécimale de 64 caractères seulement");
+        fill_refs(&mut value, &HashMap::from([(hash.clone(), "data:image/jpeg;base64,AAAA".to_string())]));
+        assert_eq!(value["me"]["banner"], "data:image/jpeg;base64,AAAA");
+        assert_eq!(value["me"]["avatar"]["dataUrl"], "data:image/jpeg;base64,AAAA");
+        assert_eq!(value["friends"]["items"][0]["avatar"]["id"], "cat");
+        assert_eq!(value["fake"]["$ref"], "../../v1/me");
+        assert_eq!(value["extra"]["other"], 1);
+    }
+    /// iNetbox local (`IBOX_INETBOX_URL=http://127.0.0.1:4318` à la compilation) : actualisation
+    /// groupée, images par référence puis 304, comme dans iBox.
+    #[test]
+    #[ignore = "requires local iNetbox server"]
+    fn local_snapshot_with_refs() {
+        let suffix = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos().to_string();
+        let username = format!("qs_{}", &suffix[suffix.len()-15..]);
+        let password = format!("temporary-qa-{suffix}-password");
+        let client = Client::builder().timeout(Duration::from_secs(8)).redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let registered = http(&client, Method::POST, "/v1/auth/register", None, Some(&json!({ "username": username, "password": password, "displayName": "Snapshot test" }))).unwrap();
+        let token = registered["token"].as_str().unwrap().to_string();
+        let banner = format!("data:image/jpeg;base64,{}", "A".repeat(20000));
+        http(&client, Method::PATCH, "/v1/me", Some(&token), Some(&json!({ "banner": banner }))).unwrap();
+        let first = snapshot_parts(&client, &token).unwrap().expect("serveur 0.19");
+        assert_eq!(first["me"]["banner"], banner.as_str(), "référence résolue");
+        let tag = PARTS.lock().unwrap().as_ref().map(|(t, _)| t.clone()).expect("empreinte gardée");
+        let (status, _, _) = send(&client, Method::GET, "/v1/snapshot", Some(&token), None, true, Some(&tag)).unwrap();
+        assert_eq!(status, 304);
+        assert_eq!(snapshot_parts(&client, &token).unwrap().unwrap(), first, "304 : même contenu");
+        assert_eq!(http(&client, Method::GET, "/v1/me", Some(&token), None).unwrap()["banner"], banner.as_str());
+        http(&client, Method::DELETE, "/v1/me", Some(&token), Some(&json!({ "password": password }))).unwrap();
     }
     /// Opt-in integration test using only its own temporary account and vault entry.
     #[test]

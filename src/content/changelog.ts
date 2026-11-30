@@ -10,6 +10,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.44",
+    date: "2026-11-30",
+    highlights: [
+      { icon: "user", title: "Amis en ligne plus légers", text: "iBox échange beaucoup moins de données avec iNetbox : les photos de profil et les bannières ne sont plus renvoyées à chaque actualisation, l’état de vos amis arrive en une seule requête, et l’actualisation ralentit quand iBox est réduit ou en arrière-plan. Le service des amis reste ainsi disponible pour tout le monde." },
+    ],
+  },
+  {
     version: "1.0.43",
     date: "2026-11-30",
     highlights: [
