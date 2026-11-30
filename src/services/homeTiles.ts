@@ -45,7 +45,8 @@ export interface TileConfig {
 export type ImageScale = "s" | "m" | "l";
 export const IMAGE_SCALES: ImageScale[] = ["s", "m", "l"];
 /** Part de la case occupée par l'image d'une case Média, selon sa taille. */
-export const IMAGE_FILL: Record<ImageScale, number> = { s: 0.42, m: 0.68, l: 0.94 };
+/** Part de la case occupée par l'image d'une case Média : une incrustation, jamais envahissante. */
+export const IMAGE_FILL: Record<ImageScale, number> = { s: 0.4, m: 0.56, l: 0.72 };
 
 /** Taille de l'image d'une case Média : la sienne, sinon celle de la décoration, sinon moyenne. */
 export function scaleOf(tile: Pick<Tile, "config"> | undefined, decorSize?: ImageScale): ImageScale {
@@ -95,7 +96,8 @@ export const TILE_SIZES: Record<TileType, Partial<Record<TileSize, [number, numb
   recent: { XL: [12, 3], M: [6, 3] },
   favorites: { XL: [12, 3], M: [6, 3] },
   collection: { M: [6, 3], S: [2, 3], L: [8, 4], XL: [12, 3] },
-  image: { S: [2, 3], M: [3, 4], L: [4, 6] },
+  // une seule petite case : Petit, Moyen, Grand règlent l'image (scaleTile), pas la case
+  image: { S: [2, 3] },
   game: { M: [3, 4], S: [2, 3], L: [4, 6] },
   consoles: { XL: [12, 3] },
   title: { XL: [12, 1] },

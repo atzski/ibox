@@ -10,6 +10,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.43",
+    date: "2026-11-30",
+    highlights: [
+      { icon: "grid", title: "Des cases Média à la bonne taille", text: "Une case Média redevient une petite case, et son image une incrustation discrète : Petit, Moyen et Grand règlent l’image sans qu’elle envahisse la case, et un petit sprite (Pokémon, Mario…) reste net sans devenir énorme. Les cases Média trop grandes reprennent leur petite taille." },
+    ],
+  },
+  {
     version: "1.0.42",
     date: "2026-11-30",
     highlights: [

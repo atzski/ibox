@@ -55,7 +55,7 @@ describe("accueil en cases", () => {
     expect(l.tiles.map((t) => t.type)).toEqual(["showcase", "recent", "image", "collection", "title"]);
     expect(l.tiles[0].size).toBe("L");
     expect(new Set(l.tiles.map((t) => t.id)).size).toBe(l.tiles.length);
-    expect(l.tiles[2].size).toBe("M");
+    expect(l.tiles[2].size).toBe("S");
     expect(l.tiles[4].config?.text).toHaveLength(60);
     // la collection 1, absente, rejoint les autres collections ; la 3 reste cachée
     expect(l.tiles[3].config?.collectionId).toBe(1);
@@ -145,7 +145,7 @@ describe("migration complète de l'ancien accueil", () => {
       hiddenCollections: [],
     };
     const l = normalizeLayout(saved, [{ id: 1, decor: false }, { id: 3, decor: true, decorSize: "m" }]);
-    expect(l.tiles.map((t) => [t.id, t.type, t.size])).toEqual([["x", "image", "M"], ["y", "collection", "S"]]);
+    expect(l.tiles.map((t) => [t.id, t.type, t.size])).toEqual([["x", "image", "S"], ["y", "collection", "S"]]);
   });
 });
 

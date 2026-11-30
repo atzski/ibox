@@ -955,7 +955,9 @@ function DecorCard({ collection: c, onEdit, preview, fill, size }: { collection:
   const scale = fill ? `${Math.round(IMAGE_FILL[size ?? savedSize ?? "m"] * 100)}%` : `${DECOR_SCALE[size ?? savedSize ?? "m"] * 100}%`;
   const saved = useCollectionArt(c.id, "icon", preview === undefined ? stamp : undefined);
   const url = preview === undefined ? saved : preview;
-  const [pixel, setPixel] = useState(false);
+  // petit sprite (pixel art) : agrandi net, au plus 4 fois sa taille (sinon il envahit la case)
+  const [natural, setNatural] = useState(0);
+  const pixel = natural > 0 && natural <= 160;
   const live = !!onEdit;
   return (
     <>
@@ -976,8 +978,8 @@ function DecorCard({ collection: c, onEdit, preview, fill, size }: { collection:
             alt=""
             draggable={false}
             // petit sprite (pixel art) : agrandi net, sans flou
-            onLoad={(e) => setPixel(Math.max(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight) <= 160)}
-            style={{ width: scale, height: scale, imageRendering: pixel ? "pixelated" : undefined }}
+            onLoad={(e) => setNatural(Math.max(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight))}
+            style={{ width: scale, height: scale, imageRendering: pixel ? "pixelated" : undefined, ...(pixel ? { maxWidth: natural * 4, maxHeight: natural * 4 } : {}) }}
             className="object-contain drop-shadow-[0_8px_12px_rgba(10,20,40,0.28)] transition-[scale] duration-300 group-hover:scale-105"
           />
         ) : (

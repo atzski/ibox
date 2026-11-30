@@ -231,7 +231,7 @@ export function promoteDecorTiles(layout: HomeLayout): HomeLayout {
   const tiles = layout.tiles.map((t) => {
     if (t.type !== "collection" || t.config?.collectionId === undefined || !styles[t.config.collectionId]?.decor) return t;
     changed = true;
-    return { ...t, type: "image" as const };
+    return { ...t, type: "image" as const, size: "S" as const };
   });
   return changed ? { ...layout, tiles } : layout;
 }
