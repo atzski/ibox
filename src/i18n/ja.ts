@@ -4971,4 +4971,7 @@ export const STRINGS: Record<string, string> = {
   "L’éditeur d’images propose maintenant les vrais dos, tranches et disques de LaunchBox pour les jeux PS3, PS4, PS5, Xbox, Xbox 360 et Xbox Series (boîtes Xbox One comprises). La tranche générée par iBox n’affiche plus la jaquette en petite vignette au milieu.": "画像エディターで、PS3、PS4、PS5、Xbox、Xbox 360、Xbox Series（Xbox Oneのケースを含む）のゲームに、LaunchBoxの本物の裏面、背、ディスクを選べるようになりました。iBoxが作る背には、ジャケットが中央に小さく表示されなくなりました。",
   "Finitions": "仕上げ",
   "Les fenêtres n’ont plus de bande grise derrière leurs boutons, et le bouton Remote Play d’une fiche ne passe plus sous l’étoile des favoris.": "ウィンドウのボタンの後ろに灰色の帯が出なくなり、ゲームページのRemote Playボタンがお気に入りの星の下に隠れることもなくなりました。",
+  // — notes de la version 1.0.49 —
+  "Plus de bande grise": "灰色の帯を解消",
+  "Les fenêtres Console du jeu et Console d’une image ISO n’ont plus de bande grise derrière Annuler et Enregistrer : seuls les boutons restent, comme dans les autres fenêtres.": "「ゲームのゲーム機」と「ISOイメージのゲーム機」のウィンドウで、キャンセルと保存の後ろに灰色の帯が出なくなりました。ほかのウィンドウと同じく、ボタンだけが残ります。",
 };

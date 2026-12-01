@@ -665,7 +665,7 @@ export function CorrectionModal({ game, onClose }: { game: Game; onClose: () => 
         </div>
       )}
 
-      <div className="sticky bottom-0 mt-6 flex justify-end gap-3 bg-white pt-3">
+      <div className="pointer-events-none sticky bottom-0 mt-6 flex justify-end gap-3 pt-3 [&>*]:pointer-events-auto">
         <Button onClick={onClose} cue="back">
           Annuler
         </Button>

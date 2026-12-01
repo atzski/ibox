@@ -10,6 +10,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.49",
+    date: "2026-12-01",
+    highlights: [
+      { icon: "sparkle", title: "Plus de bande grise", text: "Les fenêtres Console du jeu et Console d’une image ISO n’ont plus de bande grise derrière Annuler et Enregistrer : seuls les boutons restent, comme dans les autres fenêtres." },
+    ],
+  },
+  {
     version: "1.0.48",
     date: "2026-12-01",
     highlights: [

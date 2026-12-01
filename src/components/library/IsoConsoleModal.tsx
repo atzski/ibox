@@ -241,7 +241,7 @@ function Question({
         </div>
       )}
 
-      <div className="sticky bottom-0 mt-6 flex flex-wrap items-center justify-end gap-3 bg-white pt-3">
+      <div className="pointer-events-none sticky bottom-0 mt-6 flex flex-wrap items-center justify-end gap-3 pt-3 [&>*]:pointer-events-auto">
         <Button variant="ghost" disabled={busy} onClick={() => void answer(null)} className="mr-auto" title="Écarte ce fichier : il ne sera plus proposé">
           Ce n'est pas un jeu
         </Button>

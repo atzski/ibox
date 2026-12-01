@@ -4971,4 +4971,7 @@ export const STRINGS: Record<string, string> = {
   "L’éditeur d’images propose maintenant les vrais dos, tranches et disques de LaunchBox pour les jeux PS3, PS4, PS5, Xbox, Xbox 360 et Xbox Series (boîtes Xbox One comprises). La tranche générée par iBox n’affiche plus la jaquette en petite vignette au milieu.": "O editor de imagens agora oferece versos, lombadas e discos reais do LaunchBox para jogos de PS3, PS4, PS5, Xbox, Xbox 360 e Xbox Series (caixas de Xbox One incluídas). A lombada gerada pelo iBox não mostra mais a capa em miniatura no meio.",
   "Finitions": "Acabamento",
   "Les fenêtres n’ont plus de bande grise derrière leurs boutons, et le bouton Remote Play d’une fiche ne passe plus sous l’étoile des favoris.": "As janelas não têm mais uma faixa cinza atrás dos botões, e o botão Remote Play da página de um jogo não fica mais por baixo da estrela de favoritos.",
+  // — notes de la version 1.0.49 —
+  "Plus de bande grise": "Sem faixa cinza",
+  "Les fenêtres Console du jeu et Console d’une image ISO n’ont plus de bande grise derrière Annuler et Enregistrer : seuls les boutons restent, comme dans les autres fenêtres.": "As janelas Console do jogo e Console de uma imagem ISO não têm mais uma faixa cinza atrás de Cancelar e Salvar: ficam só os botões, como nas outras janelas.",
 };
