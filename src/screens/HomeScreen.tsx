@@ -2,7 +2,7 @@ import { compat } from "@/theme/cssCompat";
 import { logUiError } from "@/services/crashLog";
 import { EASE, SPRING, tf } from "@/motion/tokens";
 import { AnimatePresence, motion } from "motion/react";
-import { CollectionsHost } from "@/components/extras/CollectionsRow";
+import { CollectionsHost, GamesOrderModal } from "@/components/extras/CollectionsRow";
 import { JacketStageLayer, ShelfView } from "@/three/lazy";
 import { JacketStageContext } from "@/three/jacketStage";
 import { rootRem, useBoxSize } from "@/app/useBoxSize";
@@ -18,7 +18,7 @@ import type { Tile } from "@/services/homeTiles";
 import { WhatsNew } from "@/components/extras/WhatsNew";
 import { useMemo, useRef, useState, useEffect, type ReactNode } from "react";
 import { useAttractMode } from "@/app/attract";
-import { useLibrary, countByPlatform, isFavorite, lastPlayed, recentlyAdded } from "@/services/library";
+import { useLibrary, countByPlatform, isFavorite, lastPlayed, orderFavorites, recentlyAdded } from "@/services/library";
 import { useSettings } from "@/services/settings";
 import { useNav } from "@/app/navigation";
 import { useScreenChrome, focusAmbientGame, useReducedMotion, useScreenActive } from "@/app/shellState";
@@ -49,6 +49,8 @@ export function HomeScreen() {
   const folders = useLibrary((s) => s.folders);
   const status = useLibrary((s) => s.status);
   const favorites = useSettings((s) => s.favorites);
+  const favoriteOrder = useSettings((s) => s.favoriteOrder);
+  const [orderingFavs, setOrderingFavs] = useState(false);
   const collectionStyle = useSettings((s) => s.collectionStyle ?? "vitrine");
   const go = useNav((s) => s.go);
   const [editing, setEditing] = useState(false);
@@ -161,7 +163,7 @@ export function HomeScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hero?.id]);
   const welcome = native && status === "ready" && folders.length === 0;
-  const favs = games.filter((g) => isFavorite(g, favorites));
+  const favs = orderFavorites(games.filter((g) => isFavorite(g, favorites)), favoriteOrder);
   // les grandes cases du haut (étagère qui défile, illustrations qui dérivent) s'arrêtent
   // quand l'accueil a défilé plus bas
   const [heroRef, heroOff] = useOffscreenPause<HTMLDivElement>();
@@ -183,7 +185,7 @@ export function HomeScreen() {
       case "recent":
         return <RowTile icon="clock" label="Ajoutés récemment" games={recent} fill={8} empty="Les jeux ajoutés arriveront ici." />;
       case "favorites":
-        return <RowTile icon="star" label="Favoris" games={favs} empty={<span className="flex items-center gap-2"><Icon name="star" /> Étoilez un jeu depuis sa fiche.</span>} />;
+        return <RowTile icon="star" label="Favoris" games={favs} action={favs.length > 1 && !editing ? <Button variant="ghost" icon="edit" className="!h-9 !px-3 !text-[0.85rem]" onClick={() => setOrderingFavs(true)}>Changer l’ordre</Button> : undefined} empty={<span className="flex items-center gap-2"><Icon name="star" /> Étoilez un jeu depuis sa fiche.</span>} />;
       case "consoles":
         return <ConsolesStrip />;
       default:
@@ -210,6 +212,14 @@ export function HomeScreen() {
     <div ref={scroller} className="relative h-full overflow-x-hidden overflow-y-auto pb-8 [mask-image:linear-gradient(to_bottom,transparent_0,black_1.1rem,black_calc(100%-1.5rem),transparent)]">
       <WhatsNew />
       <CollectionsHost />
+      {orderingFavs && (
+        <GamesOrderModal
+          title="Ordre des favoris"
+          games={favs}
+          onClose={() => setOrderingFavs(false)}
+          onSave={(ordered) => useSettings.getState().set("favoriteOrder", ordered.map((g) => g.id))}
+        />
+      )}
       {/* Accueil ↔ Consoles : la page glisse du côté de l'onglet choisi (Consoles est à droite) */}
       <AnimatePresence mode="popLayout" initial={false} custom={tab === "consoles" ? 1 : -1}>
         <motion.div

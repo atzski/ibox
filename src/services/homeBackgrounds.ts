@@ -1,3 +1,4 @@
+import type { HomeBlur } from "./settings";
 /**
  * Fonds d'accueil intégrés à iBox : des motifs doux et colorés, dessinés en CSS et SVG
  * (aucun fichier à télécharger, rien à créditer). Ils s'animent lentement si les
@@ -76,3 +77,16 @@ export const HOME_PRESETS: HomePreset[] = [
 ];
 
 export const presetById = (id: string) => HOME_PRESETS.find((p) => p.id === id);
+
+/**
+ * Netteté de l'image de fond de l'accueil (fenêtre « Fond de l'accueil ») : flou en pixels, du plus
+ * flou au plus net. « Presque net » (2 px) est le réglage d'origine. Les motifs iBox n'en ont pas.
+ */
+export const HOME_BLUR: { value: HomeBlur; label: string; px: number }[] = [
+  { value: "veryBlurred", label: "Très flou", px: 28 },
+  { value: "blurred", label: "Flou", px: 14 },
+  { value: "soft", label: "Adouci", px: 6 },
+  { value: "light", label: "Presque net", px: 2 },
+  { value: "sharp", label: "Net", px: 0 },
+];
+export const homeBlurPx = (b: HomeBlur | undefined): number => (HOME_BLUR.find((x) => x.value === b) ?? HOME_BLUR[3]).px;

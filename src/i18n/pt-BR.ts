@@ -4974,4 +4974,17 @@ export const STRINGS: Record<string, string> = {
   // — notes de la version 1.0.49 —
   "Plus de bande grise": "Sem faixa cinza",
   "Les fenêtres Console du jeu et Console d’une image ISO n’ont plus de bande grise derrière Annuler et Enregistrer : seuls les boutons restent, comme dans les autres fenêtres.": "As janelas Console do jogo e Console de uma imagem ISO não têm mais uma faixa cinza atrás de Cancelar e Salvar: ficam só os botões, como nas outras janelas.",
+  // — netteté du fond de l'accueil et notes de la version 1.0.50 —
+  "Netteté de l’image": "Nitidez da imagem",
+  "Très flou": "Muito desfocado",
+  "Flou": "Desfocado",
+  "Adouci": "Suavizado",
+  "Presque net": "Quase nítido",
+  "Net": "Nítido",
+  "Netteté du fond de l’accueil": "Nitidez do fundo do início",
+  "Fond de l’accueil › une image, un jeu ou une console : choisissez sa netteté, de Très flou à Net, en cinq niveaux.": "Fundo do início › uma imagem, um jogo ou um console: escolha a nitidez, de Muito desfocado a Nítido, em cinco níveis.",
+  "Changer l’ordre": "Mudar a ordem",
+  "Ordre des favoris": "Ordem dos favoritos",
+  "Vos favoris dans votre ordre": "Seus favoritos na sua ordem",
+  "Sur l’accueil, la case Favoris a une touche Changer l’ordre : placez vos favoris comme vous le voulez, les nouveaux s’ajoutent à la fin.": "No início, o bloco Favoritos tem um botão Mudar a ordem: organize seus favoritos como quiser, os novos entram no final.",
 };

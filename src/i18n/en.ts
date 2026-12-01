@@ -5297,6 +5297,19 @@ export const STRINGS: Record<string, string> = {
   // — notes de la version 1.0.49 —
   "Plus de bande grise": "No more gray band",
   "Les fenêtres Console du jeu et Console d’une image ISO n’ont plus de bande grise derrière Annuler et Enregistrer : seuls les boutons restent, comme dans les autres fenêtres.": "The Game console and ISO image console windows no longer have a gray band behind Cancel and Save: only the buttons remain, like in the other windows.",
+  // — netteté du fond de l'accueil et notes de la version 1.0.50 —
+  "Netteté de l’image": "Image sharpness",
+  "Très flou": "Very blurry",
+  "Flou": "Blurry",
+  "Adouci": "Softened",
+  "Presque net": "Almost sharp",
+  "Net": "Sharp",
+  "Netteté du fond de l’accueil": "Home background sharpness",
+  "Fond de l’accueil › une image, un jeu ou une console : choisissez sa netteté, de Très flou à Net, en cinq niveaux.": "Home background › an image, a game or a console: choose how sharp it is, from Very blurry to Sharp, in five levels.",
+  "Changer l’ordre": "Change order",
+  "Ordre des favoris": "Favorites order",
+  "Vos favoris dans votre ordre": "Your favorites in your order",
+  "Sur l’accueil, la case Favoris a une touche Changer l’ordre : placez vos favoris comme vous le voulez, les nouveaux s’ajoutent à la fin.": "On the home screen, the Favorites tile has a Change order button: arrange your favorites however you like, new ones are added at the end.",
 };
 
 /** Former name of the dictionary (scripts and tests). */

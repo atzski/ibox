@@ -91,7 +91,7 @@ export function useHomeLayout(): { layout: HomeLayout; ready: boolean; save: (l:
  * jaquettes prennent la hauteur de la case (taille libre comprise) : plus grandes dans une case
  * plus haute, et sur plusieurs lignes dès qu'il y a la place, la rangée défilant toujours en largeur.
  */
-export function RowTile({ icon, label, games, empty, fill }: { icon: IconName; label: string; games: Game[]; empty?: ReactNode; fill?: number }) {
+export function RowTile({ icon, label, games, empty, fill, action }: { icon: IconName; label: string; games: Game[]; empty?: ReactNode; fill?: number; /** touche discrète à droite du titre (Favoris › Changer l'ordre) */ action?: ReactNode }) {
   // `fill` : au moins ce nombre de jaquettes, et autant que la case en montre sans défiler (écran
   // large) ; sans lui, toute la liste défile
   const [area, box] = useBoxSize<HTMLDivElement>();
@@ -113,6 +113,7 @@ export function RowTile({ icon, label, games, empty, fill }: { icon: IconName; l
       <h2 className="mb-2.5 flex shrink-0 items-center gap-2 font-display text-[1.2rem] font-semibold text-ink [text-shadow:0_1px_3px_color-mix(in_srgb,var(--ibox-white)_55%,transparent)]">
         <Icon name={icon} size="1.1em" />
         <span className="truncate">{label}</span>
+        {action && <span className="ml-auto shrink-0 [text-shadow:none]">{action}</span>}
       </h2>
       <div ref={area} className="min-h-0 flex-1">
         {games.length ? (

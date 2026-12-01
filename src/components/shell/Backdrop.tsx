@@ -11,7 +11,7 @@ import { isTauri } from "@/services/native";
 import { usePlatformArt } from "@/services/platformArt";
 import { useLibrary } from "@/services/library";
 import { useWallpaperUrl } from "@/services/wallpaper";
-import { presetById, type HomePreset } from "@/services/homeBackgrounds";
+import { homeBlurPx, presetById, type HomePreset } from "@/services/homeBackgrounds";
 import { usePerformanceMode } from "@/services/performance";
 import { useSoftenedImage } from "@/art/soften";
 import { backdropLevel, backdropOpacity } from "@/theme/backdropMix";
@@ -82,6 +82,8 @@ export function Backdrop({ home = false }: { home?: boolean }) {
   const bgStyle = onHome ? "image" : globalStyle;
   const custom = onHome ? homeImage : globalImage;
   const preset = onHome && homeImage?.type === "preset" ? presetById(homeImage.id) : undefined;
+  // netteté choisie pour l'image de fond de l'accueil (fenêtre « Fond de l'accueil »)
+  const homeBlur = homeBlurPx(useSettings((s) => s.homeBackgroundBlur));
   const customGame = useShellGame(bgStyle === "image" && custom?.type === "game" ? custom.gameId : null);
   const customPlatformHero = usePlatformArt(bgStyle === "image" && custom?.type === "platform" ? custom.platformId : "", "platform_hero");
   const wallpaper = useWallpaperUrl(
@@ -146,9 +148,9 @@ export function Backdrop({ home = false }: { home?: boolean }) {
       <div ref={parallax} className="absolute -inset-[3%] transition-transform duration-[1200ms] ease-[cubic-bezier(0.22,1,0.36,1)]">
         <AnimatePresence initial={false}>
           {preset ? null : fixedImage ? (
-            <GameBackdrop key={`p|${fixedImage}`} src={fixedImage} hero stage={stage || onHome} dark={dark} reduced={reduced} vivid={onHome} soft={home} level={level} />
+            <GameBackdrop key={`p|${fixedImage}`} src={fixedImage} hero stage={stage || onHome} dark={dark} reduced={reduced} vivid={onHome} soft={home} level={level} blurPx={onHome ? homeBlur : undefined} />
           ) : (
-            shownGame && layer && <GameBackdrop key={layer.key} src={layer.src} hero={layer.hero} stage={stage} dark={dark} reduced={reduced} soft={home} level={level} />
+            shownGame && layer && <GameBackdrop key={layer.key} src={layer.src} hero={layer.hero} stage={stage} dark={dark} reduced={reduced} soft={home} level={level} blurPx={onHome && layer.hero ? homeBlur : undefined} />
           )}
         </AnimatePresence>
       </div>
@@ -265,11 +267,11 @@ function PresetBackdrop({ preset, reduced, dark, level }: { preset: HomePreset; 
   );
 }
 
-function GameBackdrop({ src, hero, stage, dark, reduced, level, vivid = false, soft = false }: { src: string; hero: boolean; stage: boolean; dark: boolean; reduced: boolean; level: number; vivid?: boolean; soft?: boolean }) {
+function GameBackdrop({ src, hero, stage, dark, reduced, level, vivid = false, soft = false, blurPx }: { src: string; hero: boolean; stage: boolean; dark: boolean; reduced: boolean; level: number; vivid?: boolean; soft?: boolean; /** flou imposé (netteté choisie pour l'accueil) */ blurPx?: number }) {
   // Fond large : net sur la fiche, adouci ailleurs. Jaquette : simple halo coloré.
   // Fond choisi pour l'accueil : bien visible, presque sans voile.
   // accueil : le grand fond n'est qu'à peine adouci, pour qu'on en profite derrière les cases
-  const blur = hero ? (soft ? 2 : stage ? 0 : 10) : 60;
+  const blur = blurPx ?? (hero ? (soft ? 2 : stage ? 0 : 10) : 60);
   // fiche d'un jeu : l'illustration est le décor, bien visible sous le verre (réglage « Visibilité des fonds »)
   const opacity = backdropOpacity(vivid ? "fixed" : hero ? (stage ? "sheet" : "ambient") : "cover", level, dark);
   // mode performance : l'image est adoucie une fois (bitmap réduit, saturation comprise) au lieu

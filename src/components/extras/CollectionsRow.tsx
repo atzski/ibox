@@ -856,8 +856,19 @@ function IconSearch({ onPicked }: { onPicked: (image: Pic) => void }) {
 }
 
 function OrderEditor({ collection, games, onClose }: { collection: Collection; games: Game[]; onClose: () => void }) {
-  const [ordered, setOrdered] = useState(games);
   const setStyle = useCollectionStyles((s) => s.setStyle);
+  return (
+    <GamesOrderModal
+      games={games}
+      onClose={onClose}
+      onSave={(ordered) => setStyle(collection.id, { ...useCollectionStyles.getState().styles[collection.id], gameOrder: ordered.map((g) => g.dbId!).filter((id) => id !== undefined) })}
+    />
+  );
+}
+
+/** Fenêtre « Ordre des jeux » : ↑ ↓ pour chaque jeu (collections, favoris de l'accueil). */
+export function GamesOrderModal({ games, onSave, onClose, title = "Ordre des jeux" }: { games: Game[]; onSave: (ordered: Game[]) => void; onClose: () => void; title?: string }) {
+  const [ordered, setOrdered] = useState(games);
   const move = (index: number, delta: number) => setOrdered((old) => {
     const next = [...old];
     const target = index + delta;
@@ -865,7 +876,7 @@ function OrderEditor({ collection, games, onClose }: { collection: Collection; g
     [next[index], next[target]] = [next[target], next[index]];
     return next;
   });
-  return <Modal title="Ordre des jeux" onClose={onClose} width="38rem">
+  return <Modal title={title} onClose={onClose} width="38rem">
     <div className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
       {ordered.map((game, index) => <div key={game.id} className="flex items-center gap-2 rounded-xl bg-cream-deep p-2">
         <span data-no-i18n className="min-w-0 flex-1 truncate font-bold">{game.title}</span>
@@ -873,7 +884,7 @@ function OrderEditor({ collection, games, onClose }: { collection: Collection; g
         <button type="button" data-focusable disabled={index === ordered.length - 1} aria-label={`Descendre ${game.title}`} onClick={() => move(index, 1)} className="ibox-focusable rounded-full bg-white px-3 py-1 disabled:opacity-30">↓</button>
       </div>)}
     </div>
-    <div className={`${MODAL_ACTIONS} !justify-end`}><Button variant="primary" icon="check" onClick={() => { setStyle(collection.id, { ...useCollectionStyles.getState().styles[collection.id], gameOrder: ordered.map((g) => g.dbId!).filter((id) => id !== undefined) }); saved(); onClose(); }}>Enregistrer</Button></div>
+    <div className={`${MODAL_ACTIONS} !justify-end`}><Button variant="primary" icon="check" onClick={() => { onSave(ordered); saved(); onClose(); }}>Enregistrer</Button></div>
   </Modal>;
 }
 

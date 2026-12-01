@@ -10,6 +10,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.50",
+    date: "2026-12-01",
+    highlights: [
+      { icon: "sparkle", title: "Netteté du fond de l’accueil", text: "Fond de l’accueil › une image, un jeu ou une console : choisissez sa netteté, de Très flou à Net, en cinq niveaux." },
+      { icon: "grid", title: "Vos favoris dans votre ordre", text: "Sur l’accueil, la case Favoris a une touche Changer l’ordre : placez vos favoris comme vous le voulez, les nouveaux s’ajoutent à la fin." },
+    ],
+  },
+  {
     version: "1.0.49",
     date: "2026-12-01",
     highlights: [

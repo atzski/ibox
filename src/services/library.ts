@@ -469,6 +469,14 @@ export const useGame = (id: string) =>
     ?? PC_DEMO_GAMES.find((g) => g.id === id));
 
 /** Favori : en base pour les vrais jeux, dans les réglages pour la démo. */
+/** Favoris dans l'ordre choisi (case Favoris › Changer l'ordre) ; les autres suivent, dans leur ordre. */
+export function orderFavorites(games: Game[], order: string[] | undefined): Game[] {
+  if (!order?.length) return games;
+  const pos = new Map(order.map((id, i) => [id, i]));
+  const rank = (g: Game) => pos.get(g.id) ?? order.length;
+  return [...games].sort((a, b) => rank(a) - rank(b));
+}
+
 export function isFavorite(game: Game, demoFavorites: string[]): boolean {
   return game.dbId !== undefined ? !!game.favorite : demoFavorites.includes(game.id);
 }

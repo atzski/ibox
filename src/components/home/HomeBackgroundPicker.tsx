@@ -4,13 +4,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { Modal } from "@/components/ui/Modal";
 import { Button, Segmented } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { useSettings, type HomeBackground } from "@/services/settings";
+import { useSettings, type HomeBackground, type HomeBlur } from "@/services/settings";
 import { useLibrary } from "@/services/library";
 import { usePlatformArt, usePlatformArtStore } from "@/services/platformArt";
 import { hasMedia, useMediaUrl } from "@/art/useMediaUrl";
 import { PLATFORMS } from "@/domain/platforms";
 import { matchesQuery } from "@/domain/text";
-import { HOME_PRESETS, type HomePreset } from "@/services/homeBackgrounds";
+import { HOME_BLUR, HOME_PRESETS, type HomePreset } from "@/services/homeBackgrounds";
 import { homeWallpaperApi } from "@/services/wallpaper";
 import { isTauri } from "@/services/native";
 import { sound } from "@/services/sound";
@@ -32,6 +32,9 @@ export function HomeBackgroundPicker({ onClose }: { onClose: () => void }) {
   const stored = useSettings((s) => s.homeBackground);
   const current = stored === undefined ? RANDOM : stored;
   const set = useSettings((s) => s.set);
+  const blur = useSettings((s) => s.homeBackgroundBlur ?? "light");
+  // netteté : seulement pour une image (la vôtre, un jeu, une console), pas pour les motifs iBox
+  const image = current?.type === "file" || current?.type === "game" || current?.type === "platform";
   const [tab, setTab] = useState<Tab>(current?.type === "game" || current?.type === "platform" || current?.type === "random" ? "games" : current?.type === "file" ? "file" : "presets");
 
   const choose = (bg: HomeBackground | null) => {
@@ -66,6 +69,17 @@ export function HomeBackgroundPicker({ onClose }: { onClose: () => void }) {
         {tab === "online" && <OnlineTab choose={choose} />}
         {tab === "file" && <FileTab current={current} choose={choose} />}
       </div>
+      {image && (
+        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-t-2 border-[var(--ibox-cream)] pt-4">
+          <span className="font-display text-[1.05rem] font-semibold text-ink">Netteté de l’image</span>
+          <Segmented<HomeBlur>
+            label="Netteté de l’image"
+            value={blur}
+            onChange={(v) => { sound.play("select"); set("homeBackgroundBlur", v); }}
+            options={HOME_BLUR.map(({ value, label }) => ({ value, label }))}
+          />
+        </div>
+      )}
     </Modal>
   );
 }

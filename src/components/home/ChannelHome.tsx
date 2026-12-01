@@ -13,7 +13,7 @@ import { useCollections, useCollectionStyles } from "@/services/extras";
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { useInterfaceSleep } from "@/services/performance";
-import { countByPlatform, isFavorite, lastPlayed, recentlyAdded, useLibrary } from "@/services/library";
+import { countByPlatform, isFavorite, lastPlayed, orderFavorites, recentlyAdded, useLibrary } from "@/services/library";
 import { useSettings } from "@/services/settings";
 import { sound } from "@/services/sound";
 import { platformOnDevice } from "@/services/capabilities";
@@ -328,6 +328,7 @@ function ChannelButton({ label, onOpen, children, title, focusId, jingle }: {
 function ChannelFace({ tile, visible }: { tile: Tile; visible: boolean }) {
   const games = useLibrary((s) => s.games);
   const favorites = useSettings((s) => s.favorites);
+  const favoriteOrder = useSettings((s) => s.favoriteOrder);
   const go = useNav((s) => s.go);
   const reduced = useReducedMotion();
   const asleep = useInterfaceSleep((s) => s.asleep);
@@ -348,7 +349,7 @@ function ChannelFace({ tile, visible }: { tile: Tile; visible: boolean }) {
     case "recent":
       return <CoversFace label="Ajoutés récemment" icon="clock" games={recentlyAdded(games, 6)} onOpen={() => go({ name: "library", platformId: "all" })} />;
     case "favorites":
-      return <CoversFace label="Favoris" icon="star" games={games.filter((g) => isFavorite(g, favorites)).slice(0, 6)} onOpen={() => go({ name: "library", platformId: "all" })} />;
+      return <CoversFace label="Favoris" icon="star" games={orderFavorites(games.filter((g) => isFavorite(g, favorites)), favoriteOrder).slice(0, 6)} onOpen={() => go({ name: "library", platformId: "all" })} />;
     case "consoles":
       return <ConsolesFace />;
     case "game":

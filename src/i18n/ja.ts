@@ -4974,4 +4974,17 @@ export const STRINGS: Record<string, string> = {
   // — notes de la version 1.0.49 —
   "Plus de bande grise": "灰色の帯を解消",
   "Les fenêtres Console du jeu et Console d’une image ISO n’ont plus de bande grise derrière Annuler et Enregistrer : seuls les boutons restent, comme dans les autres fenêtres.": "「ゲームのゲーム機」と「ISOイメージのゲーム機」のウィンドウで、キャンセルと保存の後ろに灰色の帯が出なくなりました。ほかのウィンドウと同じく、ボタンだけが残ります。",
+  // — netteté du fond de l'accueil et notes de la version 1.0.50 —
+  "Netteté de l’image": "画像のくっきり具合",
+  "Très flou": "とてもぼかす",
+  "Flou": "ぼかす",
+  "Adouci": "やわらか",
+  "Presque net": "ほぼくっきり",
+  "Net": "くっきり",
+  "Netteté du fond de l’accueil": "ホーム背景のくっきり具合",
+  "Fond de l’accueil › une image, un jeu ou une console : choisissez sa netteté, de Très flou à Net, en cinq niveaux.": "ホームの背景 › 画像、ゲーム、ゲーム機：「とてもぼかす」から「くっきり」まで、5段階でくっきり具合を選べます。",
+  "Changer l’ordre": "並べ替え",
+  "Ordre des favoris": "お気に入りの順番",
+  "Vos favoris dans votre ordre": "お気に入りを好きな順番に",
+  "Sur l’accueil, la case Favoris a une touche Changer l’ordre : placez vos favoris comme vous le voulez, les nouveaux s’ajoutent à la fin.": "ホームの「お気に入り」タイルに「並べ替え」ボタンが付きました。お気に入りを好きな順番に並べられ、新しいお気に入りは最後に追加されます。",
 };

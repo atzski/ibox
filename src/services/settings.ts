@@ -33,6 +33,9 @@ export type Region = "PAL" | "NTSC-U" | "NTSC-J";
 export type ThemePreference = "system" | "light" | "dark";
 
 /** Fond de l'écran d'accueil (remplace le fond général seulement là). */
+/** Netteté de l'image de fond de l'accueil, du plus flou au plus net. */
+export type HomeBlur = "veryBlurred" | "blurred" | "soft" | "light" | "sharp";
+
 export type HomeBackground =
   /** Un de vos jeux tiré au hasard à chaque retour sur l'accueil (comportement par défaut). */
   | { type: "random" }
@@ -157,12 +160,16 @@ export interface SettingsState {
   clearSheet?: boolean;
   /** Fond de l'accueil seulement : motif iBox, illustration d'un jeu ou d'une console, image téléchargée ou du PC. */
   homeBackground?: HomeBackground | null;
+  /** Netteté de l'image de fond de l'accueil (`HOME_BLUR`, services/homeBackgrounds.ts) ; absent : « Presque net ». */
+  homeBackgroundBlur?: HomeBlur;
   /** Case « Ma collection » : vitrine 3D (boîtiers qui tournent) ou étagères de jaquettes qui défilent. Absent = vitrine. */
   collectionStyle?: "vitrine" | "shelves";
   customBackground: { type: "platform"; platformId: string } | { type: "game"; gameId: string } | { type: "file"; stamp: number } | null;
   librarySort: LibrarySort;
   /** Favoris des jeux de démonstration (ceux des vrais jeux sont en base). */
   favorites: string[];
+  /** Ordre choisi pour les favoris (identifiants des jeux) ; les favoris absents suivent, dans l'ordre de la bibliothèque. */
+  favoriteOrder?: string[];
   showDemoGames: boolean;
   /** Sources de métadonnées activées (les clés API sont dans le coffre Windows). */
   metadataProviders: Record<"libretro" | "steamgriddb" | "gametdb" | "libretro-db" | "launchbox", boolean>;
