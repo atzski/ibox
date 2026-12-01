@@ -4967,4 +4967,8 @@ export const STRINGS: Record<string, string> = {
   "Le boîtier 3D d’une case Jeu ne tourbillonne plus sans fin après un retour sur l’accueil : ses petites figures reprennent leur rythme, de temps en temps.": "A caixa 3D de um bloco de jogo não gira mais sem parar depois de voltar ao início: as pequenas acrobacias voltam ao ritmo de vez em quando.",
   "Rangées sans panneau": "Fileiras sem painel",
   "Les rangées Ajoutés récemment et Favoris de l’accueil n’ont plus de panneau : leurs jaquettes flottent sur votre fond, comme les autres cases.": "As fileiras Adicionados recentemente e Favoritos do início não têm mais painel: as capas flutuam sobre o seu fundo, como os outros blocos.",
+  "Vraies boîtes PS3, PS4, PS5 et Xbox": "Caixas reais de PS3, PS4, PS5 e Xbox",
+  "L’éditeur d’images propose maintenant les vrais dos, tranches et disques de LaunchBox pour les jeux PS3, PS4, PS5, Xbox, Xbox 360 et Xbox Series (boîtes Xbox One comprises). La tranche générée par iBox n’affiche plus la jaquette en petite vignette au milieu.": "O editor de imagens agora oferece versos, lombadas e discos reais do LaunchBox para jogos de PS3, PS4, PS5, Xbox, Xbox 360 e Xbox Series (caixas de Xbox One incluídas). A lombada gerada pelo iBox não mostra mais a capa em miniatura no meio.",
+  "Finitions": "Acabamento",
+  "Les fenêtres n’ont plus de bande grise derrière leurs boutons, et le bouton Remote Play d’une fiche ne passe plus sous l’étoile des favoris.": "As janelas não têm mais uma faixa cinza atrás dos botões, e o botão Remote Play da página de um jogo não fica mais por baixo da estrela de favoritos.",
 };

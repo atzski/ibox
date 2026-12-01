@@ -644,16 +644,11 @@ function paintSpine(game: Game, a: ArtAssets, dims: { w: number; h: number } = A
   const placeholder = placeholderLook(game, a);
   const band = Math.round(Math.min(Math.max(120, w * 1.1), h * 0.17));
 
-  // fond : l'illustration du jeu étirée le long de la tranche, teintée
+  // fond : un dégradé aux couleurs du jeu, comme une vraie tranche. (La jaquette y était posée en
+  // entier : dans une bande si étroite, elle finissait en petite vignette au milieu de la tranche.)
   ctx.fillStyle = vGradient(ctx, h, [[0, p[0]], [1, p[1]]]);
   ctx.fillRect(0, 0, w, h);
   if (!placeholder) {
-    ctx.save();
-    ctx.globalAlpha = 0.55;
-    ctx.translate(w, 0);
-    ctx.rotate(Math.PI / 2);
-    ctx.drawImage(scene(game, a, h, w), 0, 0, h, w);
-    ctx.restore();
     ctx.fillStyle = vGradient(ctx, h, [[0, alpha(p[0], 0.55)], [0.5, alpha(p[1], 0.35)], [1, alpha(shade(p[1], -0.35), 0.8)]]);
     ctx.fillRect(0, 0, w, h);
   }

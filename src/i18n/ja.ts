@@ -4967,4 +4967,8 @@ export const STRINGS: Record<string, string> = {
   "Le boîtier 3D d’une case Jeu ne tourbillonne plus sans fin après un retour sur l’accueil : ses petites figures reprennent leur rythme, de temps en temps.": "ホームに戻った後、ゲームタイルの3Dケースが止まらずに回り続けることはなくなりました。ちょっとした動きは、ときどき見せる本来のペースに戻ります。",
   "Rangées sans panneau": "パネルなしの列",
   "Les rangées Ajoutés récemment et Favoris de l’accueil n’ont plus de panneau : leurs jaquettes flottent sur votre fond, comme les autres cases.": "ホームの「最近追加」と「お気に入り」の列からパネルがなくなりました。ほかのタイルと同じように、ジャケットが背景の上に浮かびます。",
+  "Vraies boîtes PS3, PS4, PS5 et Xbox": "PS3、PS4、PS5、Xboxの本物のケース",
+  "L’éditeur d’images propose maintenant les vrais dos, tranches et disques de LaunchBox pour les jeux PS3, PS4, PS5, Xbox, Xbox 360 et Xbox Series (boîtes Xbox One comprises). La tranche générée par iBox n’affiche plus la jaquette en petite vignette au milieu.": "画像エディターで、PS3、PS4、PS5、Xbox、Xbox 360、Xbox Series（Xbox Oneのケースを含む）のゲームに、LaunchBoxの本物の裏面、背、ディスクを選べるようになりました。iBoxが作る背には、ジャケットが中央に小さく表示されなくなりました。",
+  "Finitions": "仕上げ",
+  "Les fenêtres n’ont plus de bande grise derrière leurs boutons, et le bouton Remote Play d’une fiche ne passe plus sous l’étoile des favoris.": "ウィンドウのボタンの後ろに灰色の帯が出なくなり、ゲームページのRemote Playボタンがお気に入りの星の下に隠れることもなくなりました。",
 };

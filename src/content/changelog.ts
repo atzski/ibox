@@ -15,6 +15,8 @@ export const CHANGELOG: Release[] = [
     highlights: [
       { icon: "shelf", title: "Jaquettes 3D apaisées", text: "Le boîtier 3D d’une case Jeu ne tourbillonne plus sans fin après un retour sur l’accueil : ses petites figures reprennent leur rythme, de temps en temps." },
       { icon: "grid", title: "Rangées sans panneau", text: "Les rangées Ajoutés récemment et Favoris de l’accueil n’ont plus de panneau : leurs jaquettes flottent sur votre fond, comme les autres cases." },
+      { icon: "front", title: "Vraies boîtes PS3, PS4, PS5 et Xbox", text: "L’éditeur d’images propose maintenant les vrais dos, tranches et disques de LaunchBox pour les jeux PS3, PS4, PS5, Xbox, Xbox 360 et Xbox Series (boîtes Xbox One comprises). La tranche générée par iBox n’affiche plus la jaquette en petite vignette au milieu." },
+      { icon: "sparkle", title: "Finitions", text: "Les fenêtres n’ont plus de bande grise derrière leurs boutons, et le bouton Remote Play d’une fiche ne passe plus sous l’étoile des favoris." },
     ],
   },
   {

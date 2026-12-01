@@ -193,7 +193,9 @@ export function PlayControls({ game, beforeLaunch, row }: { game: Game; beforeLa
   return (
     <div className="flex flex-col gap-2">
       {/* Jouer en grand, Remote Play à côté : les deux façons de lancer le jeu */}
-      <div className="flex items-start gap-2 [&>*:first-child]:flex-1">
+      {/* passe à la ligne s'il manque de place : « Installer l'émulateur » est plus long que « Jouer »,
+          et Remote Play débordait sous l'étoile du favori */}
+      <div className="flex flex-wrap items-start gap-2 [&>*:first-child]:flex-1">
       {reason ? (
         <Button variant="primary" size="lg" icon="play" disabled title={reason}>
           {reason}

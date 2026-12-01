@@ -614,9 +614,12 @@ mod tests {
         );
         // le jeu et sa mise à jour : un seul jeu, lancé depuis la version la plus récente
         let astro = g.iter().find(|g| g.serial.as_deref() == Some("PPSA99901")).unwrap();
-        assert_eq!(std::path::PathBuf::from(&astro.file_path), update);
+        // chemins comparés sous leur forme réelle : sur la machine de GitHub, le dossier temporaire
+        // s'écrit aussi en nom court (RUNNER~1) et avec des « / » mêlés aux « \ »
+        let canon = |p: &std::path::Path| fs::canonicalize(p).unwrap();
+        assert_eq!(canon(std::path::Path::new(&astro.file_path)), canon(&update));
         let parts: Vec<String> = conn.prepare("SELECT path FROM game_files WHERE game_id = ?1 AND role <> 'main'").unwrap().query_map([astro.id], |r| r.get(0)).unwrap().flatten().collect();
-        assert_eq!(parts.iter().map(std::path::PathBuf::from).collect::<Vec<_>>(), vec![base]);
+        assert_eq!(parts.iter().map(|p| canon(std::path::Path::new(p))).collect::<Vec<_>>(), vec![canon(&base)]);
         // formats non lisibles : repérés, jamais ajoutés
         let unread: i64 = conn.query_row("SELECT count(*) FROM unreadable_files", [], |r| r.get(0)).unwrap();
         assert_eq!(unread, 3);

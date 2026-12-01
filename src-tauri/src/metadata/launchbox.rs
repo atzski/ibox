@@ -17,14 +17,16 @@ use std::collections::HashSet;
 use std::io::{Read, Seek};
 
 const MAX_AGE_DAYS: i64 = 30;
-const SOURCE_ID: &str = "launchbox";
+/// changé quand la liste des consoles s'allonge : la base est relue tout de suite (sinon les
+/// nouvelles consoles attendaient la fin des 30 jours de la copie déjà gardée)
+const SOURCE_ID: &str = "launchbox-2";
 pub const METADATA_URL: &str = "https://gamesdb.launchbox-app.com/Metadata.zip";
 pub const IMAGE_HOST: &str = "images.launchbox-app.com";
 /// Taille maximale acceptée pour l'archive téléchargée.
 const MAX_ZIP: u64 = 400 * 1024 * 1024;
 
 /// Consoles d'iBox → nom de la plateforme dans LaunchBox.
-const PLATFORMS: [(&str, &str); 16] = [
+const PLATFORMS: [(&str, &str); 23] = [
     ("gamecube", "Nintendo GameCube"),
     ("wii", "Nintendo Wii"),
     ("wiiu", "Nintendo Wii U"),
@@ -40,6 +42,15 @@ const PLATFORMS: [(&str, &str); 16] = [
     ("ps1", "Sony Playstation"),
     ("ps2", "Sony Playstation 2"),
     ("psp", "Sony PSP"),
+    // vraies boîtes (dos, tranche, disque) des consoles récentes, que GameTDB n'a pas
+    ("ps3", "Sony Playstation 3"),
+    ("ps4", "Sony Playstation 4"),
+    ("ps5", "Sony Playstation 5"),
+    ("xbox", "Microsoft Xbox"),
+    ("xbox360", "Microsoft Xbox 360"),
+    ("xboxseries", "Microsoft Xbox Series X/S"),
+    // jeux sortis aussi sur Xbox One : leur boîte est souvent la seule photographiée
+    ("xboxseries", "Microsoft Xbox One"),
     // applications Android de la bibliothèque (src/android_apps)
     ("android", "Android"),
 ];
@@ -306,12 +317,14 @@ mod tests {
 
     const XML: &str = r#"<?xml version="1.0"?><LaunchBox>
 <Game><Name>Mario Kart World</Name><DatabaseID>900</DatabaseID><Platform>Nintendo Switch 2</Platform></Game>
-<Game><Name>Halo</Name><DatabaseID>901</DatabaseID><Platform>Microsoft Xbox</Platform></Game>
+<Game><Name>Shenmue</Name><DatabaseID>901</DatabaseID><Platform>Sega Dreamcast</Platform></Game>
+<Game><Name>Forza Horizon 5</Name><DatabaseID>902</DatabaseID><Platform>Microsoft Xbox One</Platform></Game>
 <GameImage><DatabaseID>900</DatabaseID><FileName>abc-01.jpg</FileName><Type>Box - Back</Type><Region>North America</Region></GameImage>
 <GameImage><DatabaseID>900</DatabaseID><FileName>abc-02.jpg</FileName><Type>Box - Back</Type><Region>Europe</Region></GameImage>
 <GameImage><DatabaseID>900</DatabaseID><FileName>abc-03.jpg</FileName><Type>Screenshot - Gameplay</Type></GameImage>
 <GameImage><DatabaseID>900</DatabaseID><FileName>../evil.jpg</FileName><Type>Box - Front</Type></GameImage>
-<GameImage><DatabaseID>901</DatabaseID><FileName>halo.jpg</FileName><Type>Box - Back</Type></GameImage>
+<GameImage><DatabaseID>901</DatabaseID><FileName>shenmue.jpg</FileName><Type>Box - Back</Type></GameImage>
+<GameImage><DatabaseID>902</DatabaseID><FileName>forza.jpg</FileName><Type>Box - Spine</Type></GameImage>
 </LaunchBox>"#;
 
     #[test]
@@ -327,9 +340,11 @@ mod tests {
             }
         }
         let idx = parse(Slow(XML.as_bytes()), || false).unwrap();
-        assert_eq!(idx.games, vec![(900, "switch2", "Mario Kart World".to_string())]);
-        assert_eq!(idx.images.len(), 2);
-        assert!(idx.images.iter().all(|(id, k, _, _)| *id == 900 && *k == "back"));
+        // console hors liste (Dreamcast) écartée ; Xbox One rangée avec les Xbox Series
+        assert_eq!(idx.games, vec![(900, "switch2", "Mario Kart World".to_string()), (902, "xboxseries", "Forza Horizon 5".to_string())]);
+        assert_eq!(idx.images.len(), 3);
+        assert!(idx.images.iter().filter(|(id, _, _, _)| *id == 900).all(|(_, k, _, _)| *k == "back"));
+        assert!(idx.images.iter().any(|(id, k, _, _)| *id == 902 && *k == "spine"));
     }
 
     /// Chaque type d'image retenu doit entrer dans la table (la contrainte de 010 refusait « disc »).

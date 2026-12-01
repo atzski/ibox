@@ -11,7 +11,9 @@ import { sound } from "@/services/sound";
  * fenêtre pendant le défilement, toujours visible sans remonter ni descendre.
  */
 export const MODAL_ACTIONS =
-  "sticky -bottom-7 z-10 -mx-7 -mb-7 mt-2 flex flex-wrap items-center justify-between gap-2 bg-white px-7 pt-3 pb-6 shadow-[0_-14px_18px_-16px_rgba(0,0,0,0.45)]";
+  // sans bande ni ombre : seuls les boutons restent posés au-dessus du contenu qui défile ; la zone
+  // vide entre eux laisse passer les clics vers ce qui est dessous
+  "pointer-events-none sticky -bottom-7 z-10 -mx-7 -mb-7 mt-2 flex flex-wrap items-center justify-between gap-2 px-7 pt-3 pb-6 [&>*]:pointer-events-auto";
 
 /**
  * Fenêtre modale navigable au clavier et à la manette :
