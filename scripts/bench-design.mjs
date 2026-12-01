@@ -142,6 +142,14 @@ scenario("homeEditIdle"); out.homeEditIdle = await measure(3000, async () => { a
 await evalp(`(document.querySelectorAll('button').forEach((b) => { if (/^(Annuler|Cancel)$/.test(b.textContent.trim())) b.click(); }), true)`);
 await sleep(1500);
 
+// accueil avec une case Jeu (boîtier 3D) : ouverture de sa fiche, puis retour sur l'accueil
+await evalp(`(() => { const s = __ibox.useSettings.getState(); const l = s.homeLayout ?? { version: 1, hiddenCollections: [], tiles: [] }; if (!l.tiles.some((t) => t.type === "game")) s.set("homeLayout", { ...l, tiles: [{ id: "bench-game", type: "game", size: "M", config: { gameId: __ibox.DEMO_GAMES[0].id } }, ...l.tiles] }); return true; })()`);
+await sleep(2500);
+await go({ name: "game", gameId: (await evalp(`__ibox.DEMO_GAMES[0].id`)) });
+await sleep(2500);
+scenario("homeFromGame"); out.homeFromGame = await measure(2500, () => evalp(`(__ibox.useNav.getState().back(), true)`));
+await sleep(1000);
+
 // étagère (plate en mode allégé) : arrivée puis ouverture d'une fiche au clavier
 scenario("shelfEnter"); out.shelfEnter = await measure(2500, () => go({ name: "library", platformId: "gamecube" }));
 await sleep(1000);

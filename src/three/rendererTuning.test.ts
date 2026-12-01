@@ -25,6 +25,15 @@ describe("watchContextLoss", () => {
     await vi.waitFor(() => expect(useRender3D.getState().losses).toBe(1));
   });
 
+  it("masque aussitôt le canevas perdu (sinon rectangle noir par-dessus l'accueil, 1.0.45)", async () => {
+    const canvas = Object.assign(fakeCanvas(true), { style: {} as CSSStyleDeclaration, width: 1600, height: 900 });
+    watchContextLoss(canvas, "jackets");
+    lose(canvas);
+    expect(canvas.style.visibility).toBe("hidden");
+    expect(canvas.dataset.lossWatch).toBe("jackets");
+    await vi.waitFor(() => expect(useRender3D.getState().losses).toBe(1));
+  });
+
   it("ignore le contexte libéré au démontage d'une scène (fiche fermée, réglage en jaquettes)", async () => {
     // React Three Fiber appelle `forceContextLoss` sur le canevas déjà retiré de la page :
     // comptée, cette libération passait iBox en jaquettes à la deuxième fiche fermée (1.0.29)

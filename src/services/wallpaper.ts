@@ -42,25 +42,65 @@ export const homeWallpaperApi = {
   },
 };
 
+/**
+ * Images de fond déjà lues et décodées, par commande et par choix (`stamp`) : l'accueil et le fond
+ * général. Le fond change de source à chaque passage entre l'accueil et un autre écran ; relire
+ * l'image à chaque fois laissait l'écran sans image le temps de la lecture (flash sombre au retour
+ * d'une fiche, 1.0.45). Deux entrées suffisent : une ancienne est libérée après son fondu.
+ */
+const decoded = new Map<string, string>();
+const KEEP = 2;
+const keyOf = (command: string, stamp: number) => `${command}|${stamp}`;
+
+/** Adresse déjà prête pour ce fond, s'il a été lu (sans relecture). */
+export function cachedWallpaper(stamp: number | null, command: "wallpaper_read" | "home_wallpaper_read"): string | null {
+  return stamp === null ? null : (decoded.get(keyOf(command, stamp)) ?? null);
+}
+
+/** Garde l'adresse d'un fond lu ; la plus ancienne au-delà de deux est libérée après son fondu. */
+export function rememberWallpaper(command: string, stamp: number, url: string): void {
+  const key = keyOf(command, stamp);
+  decoded.delete(key);
+  decoded.set(key, url);
+  // un nouveau choix pour la même commande remplace l'ancien
+  for (const [k, u] of decoded) {
+    if (k !== key && k.startsWith(`${command}|`)) {
+      decoded.delete(k);
+      setTimeout(() => URL.revokeObjectURL(u), 2000);
+    }
+  }
+  while (decoded.size > KEEP) {
+    const [k, u] = decoded.entries().next().value as [string, string];
+    decoded.delete(k);
+    setTimeout(() => URL.revokeObjectURL(u), 2000);
+  }
+}
+
 /** Adresse locale du fond personnel ; `stamp` change à chaque nouveau choix. */
 export function useWallpaperUrl(stamp: number | null, command: "wallpaper_read" | "home_wallpaper_read" = "wallpaper_read"): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+  const [url, setUrl] = useState<string | null>(() => cachedWallpaper(stamp, command));
   useEffect(() => {
     if (stamp === null || !isTauri()) {
       setUrl(null);
       return;
     }
+    // déjà lu : l'image revient tout de suite, sans écran vide
+    const ready = cachedWallpaper(stamp, command);
+    if (ready) {
+      setUrl(ready);
+      return;
+    }
     let alive = true;
-    let made: string | null = null;
     void (async () => {
       try {
         const { invoke } = await import("@tauri-apps/api/core");
         const bytes = await invoke<ArrayBuffer>(command);
-        if (!alive) return;
-        made = URL.createObjectURL(new Blob([bytes]));
+        const made = URL.createObjectURL(new Blob([bytes]));
         const img = new Image();
         img.src = made;
         await img.decode().catch(() => undefined);
+        // gardée même si l'écran a changé entre-temps : le prochain passage la trouvera prête
+        rememberWallpaper(command, stamp, made);
         if (alive) setUrl(made);
       } catch {
         if (alive) setUrl(null);
@@ -68,11 +108,6 @@ export function useWallpaperUrl(stamp: number | null, command: "wallpaper_read" 
     })();
     return () => {
       alive = false;
-      // laisse le fondu se terminer avant de libérer l'image
-      if (made) {
-        const u = made;
-        setTimeout(() => URL.revokeObjectURL(u), 2000);
-      }
     };
   }, [stamp, command]);
   return url;

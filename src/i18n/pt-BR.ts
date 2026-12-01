@@ -4946,4 +4946,13 @@ export const STRINGS: Record<string, string> = {
   "Les animations sont confiées au navigateur : fiches qui s’ouvrent plus vite, jaquette qui vole sans à-coups, glissement plus doux entre l’accueil et les consoles. La lumière de la vitrine passe d’un jeu à l’autre en fondu, sans s’éteindre.": "As animações agora ficam a cargo do navegador: páginas que abrem mais rápido, capa que voa sem travadas e transição mais suave entre o início e os consoles. A luz da vitrine passa de um jogo a outro em fade, sem apagar.",
   "Premier lancement à jour": "Primeira execução atualizada",
   "L’assistant de configuration présente toutes les clés gratuites, dont la nouvelle clé GIPHY pour les stickers animés, et cite toutes les boutiques PC trouvées toutes seules. Les traductions en japonais et en portugais du Brésil sont maintenant complètes.": "O assistente de configuração apresenta todas as chaves gratuitas, incluindo a nova chave GIPHY para stickers animados, e cita todas as lojas de PC encontradas automaticamente. As traduções em japonês e português do Brasil agora estão completas.",
+  // — notes de la version 1.0.46 —
+  "Un accueil plus fluide": "Um início mais fluido",
+  "En revenant d’une fiche de jeu ou de console, l’accueil réapparaît aussitôt, sans se recharger. Les boîtiers 3D des cases Jeu suivent le défilement sans saccade et ne tourbillonnent plus au retour d’une fiche.": "Ao voltar de uma página de jogo ou de console, o início reaparece na hora, sem recarregar. As caixas 3D dos blocos de jogo acompanham a rolagem sem travadas e não giram mais sem parar ao voltar de uma página.",
+  "Fini les écrans noirs": "Chega de telas pretas",
+  "Plus de grand rectangle noir sur l’accueil après le choix du profil, ni de flash sombre en revenant d’une fiche de console.": "Nada mais de retângulo preto no início depois de escolher o perfil, nem de piscada escura ao voltar de uma página de console.",
+  "Des fonds dégagés": "Fundos limpos",
+  "Les bulles, anneaux et petits points ne s’affichent plus par-dessus votre image de fond : ils restent seulement sur le fond de couleurs.": "Bolhas, anéis e pontinhos não aparecem mais sobre a sua imagem de fundo: ficam só no fundo de cores.",
+  "Logos des nouvelles consoles": "Logos dos novos consoles",
+  "La PS4, la PS5 et la Xbox Series reçoivent leur logo iiDB tout seuls, sans relancer la synchronisation des illustrations.": "PS4, PS5 e Xbox Series recebem o logo do iiDB automaticamente, sem precisar sincronizar as ilustrações de novo.",
 };

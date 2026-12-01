@@ -217,7 +217,21 @@ function libraryLayer(stack: Route[], shelf: boolean): { route: Extract<Route, {
   return null;
 }
 
-/** Couche de l'écran Bibliothèque : effacée et inerte (sans être démontée) tant qu'une fiche la recouvre. */
+/**
+ * Accueil à afficher : celui du dessus, ou l'accueil gardé en vie sous la fiche d'un jeu ou d'une
+ * console ouverte depuis lui. Le reconstruire au retour (vitrine 3D, scène des jaquettes, shaders,
+ * textures, cases) figeait l'interface une à deux secondes (1.0.45). Caché, il est inerte et ses
+ * touches globales se taisent (`HomeScreen`, `useScreenActive`).
+ */
+function homeLayer(stack: Route[]): { route: Extract<Route, { name: "home" }>; active: boolean } | null {
+  const top = stack[stack.length - 1];
+  if (top?.name === "home") return { route: top, active: true };
+  const below = stack[stack.length - 2];
+  if ((top?.name === "game" || top?.name === "platform") && below?.name === "home") return { route: below, active: false };
+  return null;
+}
+
+/** Couche gardée en vie (Bibliothèque, Accueil) : effacée et inerte (sans être démontée) tant qu'une fiche la recouvre. */
 function LibraryLayer({ route, active, direction }: { route: Route; active: boolean; direction: number }) {
   const [gone, setGone] = useState(false);
   if (active && gone) setGone(false);
@@ -361,6 +375,7 @@ export function App() {
   const stack = useNav((s) => s.stack);
   const shelfView = useSettings((s) => s.libraryView) === "shelf";
   const library = libraryLayer(stack, shelfView);
+  const home = homeLayer(stack);
   const reduced = useReducedMotion();
   const load = useLibrary((s) => s.load);
 
@@ -536,10 +551,13 @@ export function App() {
           <AnimatePresence mode="wait" custom={direction} initial={false}>
             {library && <LibraryLayer key={routeKey(library.route)} route={library.route} active={library.active} direction={direction} />}
           </AnimatePresence>
+          <AnimatePresence custom={direction} initial={false}>
+            {home && <LibraryLayer key={routeKey(home.route)} route={home.route} active={home.active} direction={direction} />}
+          </AnimatePresence>
           {/* les écrans se croisent en fondu ; la bibliothèque (scène 3D) garde « wait » au-dessus :
               deux étagères montées ensemble coûteraient trop cher */}
           <AnimatePresence custom={direction} initial={false}>
-            {route.name !== "library" && (
+            {route.name !== "library" && route.name !== "home" && (
               <ScreenFrame key={routeKey(route)} direction={direction}>
                 <ScreenHost route={route} />
               </ScreenFrame>

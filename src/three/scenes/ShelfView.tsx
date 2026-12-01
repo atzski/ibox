@@ -1222,7 +1222,7 @@ export function ShelfView({
           camera={{ fov: 32, position: [0, 0, PERSPECTIVE * ref.width], near: 0.1, far: 60 }}
           gl={{ antialias: graphics.antialias, alpha: true, powerPreference: "high-performance" }}
           style={{ borderRadius: "inherit" }}
-          onCreated={({ gl }) => tuneRenderer(gl)}
+          onCreated={({ gl }) => tuneRenderer(gl, "shelf")}
         >
           {(graphics.fps || graphics.idle) && !scenePaused && !paused && active && <FrameCap fps={graphics.fps} idle={graphics.idle} />}
           <fog attach="fog" args={[ambient ? vitrineFog : "#090a12", PERSPECTIVE * ref.width + 1.5, PERSPECTIVE * ref.width + 9]} />

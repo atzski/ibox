@@ -10,6 +10,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.46",
+    date: "2026-12-01",
+    highlights: [
+      { icon: "shelf", title: "Un accueil plus fluide", text: "En revenant d’une fiche de jeu ou de console, l’accueil réapparaît aussitôt, sans se recharger. Les boîtiers 3D des cases Jeu suivent le défilement sans saccade et ne tourbillonnent plus au retour d’une fiche." },
+      { icon: "sparkle", title: "Fini les écrans noirs", text: "Plus de grand rectangle noir sur l’accueil après le choix du profil, ni de flash sombre en revenant d’une fiche de console." },
+      { icon: "front", title: "Des fonds dégagés", text: "Les bulles, anneaux et petits points ne s’affichent plus par-dessus votre image de fond : ils restent seulement sur le fond de couleurs." },
+      { icon: "grid", title: "Logos des nouvelles consoles", text: "La PS4, la PS5 et la Xbox Series reçoivent leur logo iiDB tout seuls, sans relancer la synchronisation des illustrations." },
+    ],
+  },
+  {
     version: "1.0.45",
     date: "2026-12-01",
     highlights: [

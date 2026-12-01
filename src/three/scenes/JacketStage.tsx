@@ -43,9 +43,10 @@ export function JacketStage() {
   const asleep = useInterfaceSleep((s) => s.asleep);
   const paused = useScenePause((s) => s.paused);
   const onScreen = useJacketStage((s) => s.onScreen > 0);
-  // rien à dessiner : accueil caché, iBox endormi, Remote Play (comme l'étagère), ou aucune
-  // jaquette à l'écran (accueil défilé plus bas)
-  const run = active && !asleep && !paused && onScreen && jackets.length > 0;
+  const scrolling = useJacketStage((s) => s.scrolling);
+  // rien à dessiner : accueil caché, iBox endormi, Remote Play (comme l'étagère), aucune jaquette à
+  // l'écran (accueil défilé plus bas), ou accueil en train de défiler (jaquettes à plat, `jacketStage.ts`)
+  const run = active && !asleep && !paused && onScreen && !scrolling && jackets.length > 0;
   return (
     <Canvas
       key={graphics.antialias ? "msaa" : "no-msaa"}
@@ -57,12 +58,12 @@ export function JacketStage() {
       dpr={graphics.dpr}
       camera={{ fov: FOV, position: [0, 0, CAMERA_Z], near: 0.1, far: 50 }}
       gl={{ antialias: graphics.antialias, alpha: true, powerPreference: "high-performance" }}
-      onCreated={({ gl }) => tuneRenderer(gl)}
+      onCreated={({ gl }) => tuneRenderer(gl, "jackets")}
       style={{ pointerEvents: "none" }}
     >
       {run && <FrameCap fps={graphics.fps ?? 60} />}
       {/* vidé seulement quand aucune jaquette n'est à l'écran : endormi ou en pause, la dernière image reste */}
-      <ClearWhenStopped stopped={!onScreen} />
+      <ClearWhenStopped stopped={!onScreen || scrolling} />
       <StudioLights dark={dark} />
       {jackets.map((j) => (
         <Suspense key={j.key} fallback={null}>
@@ -208,6 +209,16 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
   }, [textures, gl, scene, camera]);
 
   useEffect(() => () => j.setLive(false), [j]);
+  // défilement : la case a repris son image ; à l'arrêt, le boîtier repart de face sur elle
+  const scrolling = useJacketStage((x) => x.scrolling);
+  useLayoutEffect(() => {
+    if (!scrolling) return;
+    const s = st.current;
+    s.shown = false;
+    s.intro = 0;
+    s.trick = null;
+    if (outer.current) outer.current.visible = false;
+  }, [scrolling]);
 
   useFrame((state, rawDt) => {
     const dt = Math.min(rawDt, 1 / 20);

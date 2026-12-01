@@ -4946,4 +4946,13 @@ export const STRINGS: Record<string, string> = {
   "Les animations sont confiées au navigateur : fiches qui s’ouvrent plus vite, jaquette qui vole sans à-coups, glissement plus doux entre l’accueil et les consoles. La lumière de la vitrine passe d’un jeu à l’autre en fondu, sans s’éteindre.": "アニメーションをブラウザーエンジンに任せました。ゲームページがより速く開き、ジャケットはカクつかずに飛び、ホームとゲーム機の切り替えもなめらかに。ショーケースの光は暗くならずに、ゲームからゲームへフェードします。",
   "Premier lancement à jour": "初回起動を最新に",
   "L’assistant de configuration présente toutes les clés gratuites, dont la nouvelle clé GIPHY pour les stickers animés, et cite toutes les boutiques PC trouvées toutes seules. Les traductions en japonais et en portugais du Brésil sont maintenant complètes.": "セットアップアシスタントで、アニメーションステッカー用の新しいGIPHYキーを含むすべての無料キーを紹介し、自動で見つかるすべてのPCストアを案内します。日本語とブラジルポルトガル語の翻訳も完成しました。",
+  // — notes de la version 1.0.46 —
+  "Un accueil plus fluide": "よりなめらかなホーム",
+  "En revenant d’une fiche de jeu ou de console, l’accueil réapparaît aussitôt, sans se recharger. Les boîtiers 3D des cases Jeu suivent le défilement sans saccade et ne tourbillonnent plus au retour d’une fiche.": "ゲームやゲーム機のページから戻ると、ホームが再読み込みなしですぐに表示されます。ゲームタイルの3Dケースはスクロールにカクつかずについてきて、ページから戻ったときに激しく回転することもなくなりました。",
+  "Fini les écrans noirs": "黒い画面はもう出ません",
+  "Plus de grand rectangle noir sur l’accueil après le choix du profil, ni de flash sombre en revenant d’une fiche de console.": "プロフィールを選んだ後にホームに大きな黒い四角が出ることも、ゲーム機のページから戻るときに暗く点滅することもなくなりました。",
+  "Des fonds dégagés": "すっきりした背景",
+  "Les bulles, anneaux et petits points ne s’affichent plus par-dessus votre image de fond : ils restent seulement sur le fond de couleurs.": "泡、輪、小さな点が背景画像の上に表示されなくなりました。色の背景のときだけ表示されます。",
+  "Logos des nouvelles consoles": "新しいゲーム機のロゴ",
+  "La PS4, la PS5 et la Xbox Series reçoivent leur logo iiDB tout seuls, sans relancer la synchronisation des illustrations.": "PS4、PS5、Xbox SeriesのiiDBロゴが、イラストの同期をやり直さなくても自動で取得されます。",
 };

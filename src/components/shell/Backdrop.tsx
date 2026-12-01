@@ -91,7 +91,9 @@ export function Backdrop({ home = false }: { home?: boolean }) {
   const fixedImage = bgStyle === "image" ? (wallpaper ?? customPlatformHero) : null;
   const shownGame = bgStyle === "calm" ? null : bgStyle === "image" ? customGame : game;
   const layer = useBackdropLayer(shownGame);
-  const sheetArt = stage && !preset && (!!fixedImage || !!layer?.hero);
+  // une image en fond (fond choisi, motif, illustration ou jaquette d'un jeu) : rien par-dessus,
+  // ni bulles ni trame de points ; ces décors ne restent que sur le fond de couleurs
+  const plain = !preset && !fixedImage && !(shownGame && layer);
 
   // sans console ni jeu : le ciel suit l'heure (matin pêche, jour ciel, soir lavande, nuit bleu profond)
   const sky = useSkyOfTheDay();
@@ -151,13 +153,16 @@ export function Backdrop({ home = false }: { home?: boolean }) {
         </AnimatePresence>
       </div>
 
-      {/* fiche avec illustration : l'image est le décor, les petites formes s'effacent */}
-      <div className={`absolute inset-0 transition-opacity duration-700 ${sheetArt ? "opacity-0" : ""}`}>
-        <AmbientShapes />
-      </div>
-
-      {/* trame de points très légère */}
-      <div className="absolute inset-0 bg-[radial-gradient(var(--ibox-dots)_1px,transparent_1.2px)] [background-size:28px_28px] [mask-image:linear-gradient(to_bottom,black,transparent_75%)]" />
+      {/* fond de couleurs seul : petites formes et trame de points très légère ; retirées (et plus
+          animées) dès qu'une image fait le fond */}
+      <AnimatePresence initial={false}>
+        {plain && (
+          <motion.div key="decor" className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0 : 0.7, ease: EASE.out }}>
+            <AmbientShapes />
+            <div className="absolute inset-0 bg-[radial-gradient(var(--ibox-dots)_1px,transparent_1.2px)] [background-size:28px_28px] [mask-image:linear-gradient(to_bottom,black,transparent_75%)]" />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -278,7 +283,9 @@ function GameBackdrop({ src, hero, stage, dark, reduced, level, vivid = false, s
       className="absolute inset-0"
       initial={{ opacity: 0 }}
       animate={{ opacity }}
-      exit={{ opacity: 0 }}
+      // fondu enchaîné : l'image suivante se pose par-dessus, celle-ci ne s'efface qu'ensuite
+      // (les deux en même temps assombrissaient l'écran au milieu du fondu)
+      exit={{ opacity: 0, transition: { duration: reduced ? 0 : 0.5, delay: reduced ? 0 : 0.35, ease: EASE.out } }}
       transition={{ duration: reduced ? 0 : 0.65, ease: EASE.out }}
     >
       <div className="h-full w-full" style={{ transform: hero ? (blur ? "scale(1.04)" : undefined) : "scale(1.25)" }}>

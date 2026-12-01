@@ -48,15 +48,15 @@ function Jacket3D({ game, onLive }: { game: Game; onLive?: (live: boolean) => vo
   return (
     <span className="grid size-full place-items-center">
       <span ref={slot} className="relative block" style={{ width: `min(70cqw, calc(78cqh * ${aspect}))`, aspectRatio: String(aspect) }}>
-        {!gone && (
-          <span
-            className="absolute inset-0 transition-opacity duration-300 ease-out"
-            style={{ opacity: live ? 0 : 1 }}
-            onTransitionEnd={() => live && setGone(true)}
-          >
-            <CoverImage game={game} className="size-full" rounded="rounded-[0.35rem]" sheen={false} thumb={480} />
-          </span>
-        )}
+        {/* gardée montée : elle revient d'un coup (sans fondu ni rechargement) quand le boîtier
+            s'efface, par exemple au défilement de l'accueil */}
+        <span
+          className={`absolute inset-0 ${live ? "transition-opacity duration-300 ease-out" : ""}`}
+          style={{ opacity: live ? 0 : 1, visibility: live && gone ? "hidden" : undefined }}
+          onTransitionEnd={() => live && setGone(true)}
+        >
+          <CoverImage game={game} className="size-full" rounded="rounded-[0.35rem]" sheen={false} thumb={480} />
+        </span>
       </span>
     </span>
   );

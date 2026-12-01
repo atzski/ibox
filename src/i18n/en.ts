@@ -5269,6 +5269,15 @@ export const STRINGS: Record<string, string> = {
   "Les animations sont confiées au navigateur : fiches qui s’ouvrent plus vite, jaquette qui vole sans à-coups, glissement plus doux entre l’accueil et les consoles. La lumière de la vitrine passe d’un jeu à l’autre en fondu, sans s’éteindre.": "Animations are now handled by the browser engine: game pages open faster, the flying cover moves without stutter, and sliding between home and consoles is gentler. The showcase lighting fades from one game to the next without going dark.",
   "Premier lancement à jour": "Up-to-date first launch",
   "L’assistant de configuration présente toutes les clés gratuites, dont la nouvelle clé GIPHY pour les stickers animés, et cite toutes les boutiques PC trouvées toutes seules. Les traductions en japonais et en portugais du Brésil sont maintenant complètes.": "The setup assistant now presents every free key, including the new GIPHY key for animated stickers, and lists every PC store found automatically. The Japanese and Brazilian Portuguese translations are now complete.",
+  // — notes de la version 1.0.46 —
+  "Un accueil plus fluide": "A smoother home screen",
+  "En revenant d’une fiche de jeu ou de console, l’accueil réapparaît aussitôt, sans se recharger. Les boîtiers 3D des cases Jeu suivent le défilement sans saccade et ne tourbillonnent plus au retour d’une fiche.": "When you come back from a game or console page, the home screen reappears instantly, without reloading. The 3D cases in Game tiles follow scrolling without stutter and no longer spin wildly when you return from a page.",
+  "Fini les écrans noirs": "No more black screens",
+  "Plus de grand rectangle noir sur l’accueil après le choix du profil, ni de flash sombre en revenant d’une fiche de console.": "No more large black rectangle on the home screen after choosing your profile, and no dark flash when coming back from a console page.",
+  "Des fonds dégagés": "Clear backgrounds",
+  "Les bulles, anneaux et petits points ne s’affichent plus par-dessus votre image de fond : ils restent seulement sur le fond de couleurs.": "Bubbles, rings and small dots no longer appear on top of your background image: they only stay on the color background.",
+  "Logos des nouvelles consoles": "Logos for the new consoles",
+  "La PS4, la PS5 et la Xbox Series reçoivent leur logo iiDB tout seuls, sans relancer la synchronisation des illustrations.": "PS4, PS5 and Xbox Series get their iiDB logo automatically, without running the artwork sync again.",
 };
 
 /** Former name of the dictionary (scripts and tests). */

@@ -21,7 +21,7 @@ import { useAttractMode } from "@/app/attract";
 import { useLibrary, countByPlatform, isFavorite, lastPlayed, recentlyAdded } from "@/services/library";
 import { useSettings } from "@/services/settings";
 import { useNav } from "@/app/navigation";
-import { useScreenChrome, focusAmbientGame, useReducedMotion } from "@/app/shellState";
+import { useScreenChrome, focusAmbientGame, useReducedMotion, useScreenActive } from "@/app/shellState";
 import { PLATFORMS, requirePlatform } from "@/domain/platforms";
 import type { Game } from "@/domain/types";
 import { useCommands } from "@/input/commands";
@@ -80,8 +80,10 @@ export function HomeScreen() {
   useEffect(() => () => { if (editingRef.current) logUiError("home-edit:unmounted", new Error("unmount")); }, []);
   // thème complet en chaînes (Wii) : même disposition, autre mise en page hors personnalisation
   const channels = useAppTheme().home === "channels";
+  // accueil gardé en vie sous une fiche (`App`, `keptHome`) : ses touches globales se taisent
+  const shown = useScreenActive();
   useEffect(() => {
-    if (editing || search) return;
+    if (editing || search || !shown) return;
     const open = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.key.toLowerCase() !== "x" ||
           (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]")) ||
@@ -91,7 +93,7 @@ export function HomeScreen() {
     };
     window.addEventListener("keydown", open);
     return () => window.removeEventListener("keydown", open);
-  }, [editing, search]);
+  }, [editing, search, shown]);
 
   // Paramètres › Accueil › Personnaliser
   useEffect(() => {
@@ -102,19 +104,20 @@ export function HomeScreen() {
 
   // LB / RB (Q / E) : onglets Accueil et Consoles
   useEffect(() => {
-    if (editing) return;
+    if (editing || !shown) return;
     return input.onTab(() => {
       const next = useHomeTab.getState().tab === "home" ? "consoles" : "home";
       playHomeTabSound(next);
       setTab(next);
       return "quiet";
     });
-  }, [editing, setTab]);
+  }, [editing, setTab, shown]);
 
   // X : sur un jeu d'une rangée, il le lance (GameCard) ; partout ailleurs (onglet Consoles,
   // chaînes, cases), il ouvre la recherche, comme / et Select. L'aide suit l'élément choisi.
   const [onGame, setOnGame] = useState(false);
   useEffect(() => {
+    if (!shown) return;
     const sync = () => {
       const el = document.activeElement;
       setOnGame(!!el && el instanceof HTMLElement && !!el.closest("[data-nav-main]") && (el.dataset.focusId ?? "").startsWith("game:"));
@@ -122,7 +125,7 @@ export function HomeScreen() {
     sync();
     window.addEventListener("focusin", sync);
     return () => window.removeEventListener("focusin", sync);
-  }, []);
+  }, [shown]);
 
   useScreenChrome({
     hints: editing
@@ -152,7 +155,7 @@ export function HomeScreen() {
   // L'accueil prend les couleurs et le fond du jeu mis en avant ; au repos, vitrine
   const reduced = useReducedMotion();
   const realGames = useMemo(() => games.filter((g) => !g.isDemo), [games]);
-  useAttractMode(realGames.length >= 2 ? realGames : games, !reduced && !editing && tab === "home");
+  useAttractMode(realGames.length >= 2 ? realGames : games, shown && !reduced && !editing && tab === "home");
   useEffect(() => {
     if (hero) focusAmbientGame(hero);
     // eslint-disable-next-line react-hooks/exhaustive-deps

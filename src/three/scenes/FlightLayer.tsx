@@ -17,6 +17,8 @@ const CAMERA_Z = 10;
 /** Durée du vol (s). */
 const DURATION = 0.78;
 
+/** Écart d'angle ramené dans ]-π, π] : le plus court chemin d'une orientation à l'autre. */
+export const shortest = (d: number) => d - 2 * Math.PI * Math.round(d / (2 * Math.PI));
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 /**
@@ -43,7 +45,7 @@ export function FlightLayer() {
         dpr={graphics.profile === "quality" ? [1, 2] : graphics.dpr}
         camera={{ fov: FOV, position: [0, 0, CAMERA_Z], near: 0.1, far: 50 }}
         gl={{ antialias: graphics.antialias, alpha: true, powerPreference: "high-performance" }}
-        onCreated={({ gl }) => tuneRenderer(gl)}
+        onCreated={({ gl }) => tuneRenderer(gl, "flight")}
       >
         <StudioLights tint={lights.model === "box" ? lights.cardboard : lights.plastic} dark={dark} />
         {flying && <Flyer key={game.id} game={game} spec={spec} />}
@@ -115,7 +117,10 @@ function Flyer({ game, spec }: { game: Game; spec: CaseSpec }) {
     const k = visibleH / window.innerHeight;
     g.position.set((cx - window.innerWidth / 2) * k, -(cy - window.innerHeight / 2) * k, 0);
     g.scale.setScalar((h * k) / spec.height);
-    g.rotation.set(mix(from.pitch, target.pitch), mix(from.yaw, target.yaw) + lift * 0.12, 0);
+    // par le plus court chemin : la visionneuse tourne sur elle-même (et une figure de la case peut
+    // faire deux tours), l'angle de départ cumulait tous ses tours et le vol les rejouait en une
+    // demi-seconde (le boîtier tourbillonnait au retour sur l'accueil)
+    g.rotation.set(mix(target.pitch + shortest(from.pitch - target.pitch), target.pitch), mix(target.yaw + shortest(from.yaw - target.yaw), target.yaw) + lift * 0.12, 0);
 
     // arrivé : la visionneuse reprend la main dès qu'elle est prête (2 s au plus)
     if (t.current >= 1) {

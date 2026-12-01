@@ -133,6 +133,9 @@ interface ArtState {
   runSync: () => Promise<SyncReport | undefined>;
 }
 
+/** Synchronisation déjà lancée pour des consoles jamais cherchées (une fois par session). */
+let newPlatformsSynced = false;
+
 export const usePlatformArtStore = create<ArtState>((set, get) => ({
   rows: [],
   links: [],
@@ -143,6 +146,12 @@ export const usePlatformArtStore = create<ArtState>((set, get) => ({
     try {
       const [rows, links] = await artApi.list();
       set({ rows, links, loaded: true });
+      // consoles arrivées avec une mise à jour (PS4, PS5, Xbox Series en 1.0.45) : jamais cherchées
+      // sur iiDB, elles gardaient leur photo au lieu d'un logo ; une synchronisation par session
+      if (!newPlatformsSynced && PLATFORMS.some((p) => !links.some((l) => l.platformId === p.id))) {
+        newPlatformsSynced = true;
+        void artApi.status().then((s) => { if (s.connected) void get().runSync(); }, () => undefined);
+      }
     } catch {
       set({ loaded: true });
     }

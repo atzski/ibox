@@ -6,9 +6,9 @@ import type { WebGLRenderer } from "three";
  * navigateur à finir la compilation sur-le-champ (≈ 140 ms de gel à
  * l'ouverture d'une fiche) au lieu de la mener en parallèle.
  */
-export function tuneRenderer(gl: WebGLRenderer): void {
+export function tuneRenderer(gl: WebGLRenderer, scene = "3d"): void {
   gl.debug.checkShaderErrors = import.meta.env.DEV;
-  watchContextLoss(gl.domElement);
+  watchContextLoss(gl.domElement, scene);
 }
 
 /**
@@ -16,9 +16,9 @@ export function tuneRenderer(gl: WebGLRenderer): void {
  * GPU tué) : Three.js ne sait pas tout recharger, la scène est remontée ou laisse sa place à la
  * vue 2D (`services/render3d.ts`). Chaque canevas 3D d'iBox passe par `tuneRenderer`.
  */
-export function watchContextLoss(canvas: HTMLCanvasElement): void {
+export function watchContextLoss(canvas: HTMLCanvasElement, scene = "3d"): void {
   if (canvas.dataset.lossWatch) return;
-  canvas.dataset.lossWatch = "1";
+  canvas.dataset.lossWatch = scene;
   canvas.addEventListener(
     "webglcontextlost",
     (e) => {
@@ -28,6 +28,14 @@ export function watchContextLoss(canvas: HTMLCanvasElement): void {
       // (`forceContextLoss` : fiche fermée, réglage passé en jaquettes), pas une panne. Comptée,
       // cette libération coupait la 3D à la deuxième fiche fermée (1.0.29).
       if (!canvas.isConnected) return;
+      // un canevas sans contexte s'affiche en rectangle opaque (noir sous WebView2) jusqu'à ce que
+      // la scène soit recréée (~2 s) : sur l'accueil, il recouvrait toutes les cases (1.0.45)
+      if (canvas.style) canvas.style.visibility = "hidden";
+      // trace pour comprendre la cause : quelle scène, quelle taille, combien de canevas 3D vivants
+      const live = typeof document === "undefined" ? 0 : document.querySelectorAll("canvas[data-loss-watch]").length;
+      void import("@/services/crashLog").then((m) =>
+        m.logUiError(`webgl-lost:${scene}`, new Error(`${canvas.width}x${canvas.height} (dpr ${window.devicePixelRatio}), ${live} canevas 3D`)),
+      );
       void import("@/services/render3d").then((m) => m.reportContextLost());
     },
     { once: true },

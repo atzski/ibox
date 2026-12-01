@@ -320,7 +320,7 @@ export function InspectViewer(props: ViewerProps) {
         flat
         shadows
         frameloop={!live || asleep ? "never" : graphics.fps ? "demand" : "always"}
-        onCreated={({ gl }) => tuneRenderer(gl)}
+        onCreated={({ gl }) => tuneRenderer(gl, "inspect")}
         dpr={graphics.profile === "quality" ? [1, 2] : graphics.dpr}
         camera={{ fov: 26, position: [0, 0.15, BASE_DISTANCE], near: 0.1, far: 50 }}
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
