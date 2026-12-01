@@ -53,6 +53,23 @@ export function scaleOf(tile: Pick<Tile, "config"> | undefined, decorSize?: Imag
   return tile?.config?.scale ?? decorSize ?? "m";
 }
 
+/**
+ * Taille choisie dans la fenêtre « Modifier le média » : posée sur chaque case Média de cette
+ * décoration, car la taille d'une case passe avant celle de la décoration (`scaleOf`).
+ */
+export function scaleDecorTiles(layout: HomeLayout, collectionId: number, scale: ImageScale): HomeLayout {
+  if (!layout.tiles.some((t) => t.type === "image" && t.config?.collectionId === collectionId && t.config.scale !== scale)) return layout;
+  return { ...layout, tiles: layout.tiles.map((t) => (t.type === "image" && t.config?.collectionId === collectionId ? { ...t, config: { ...t.config, scale } } : t)) };
+}
+
+/** Événement : taille d'une décoration changée dans sa fenêtre (`{ id, scale }`), pour la personnalisation en cours. */
+export const DECOR_SCALE_EVENT = "ibox:decor-scale";
+
+/** Taille de l'image d'une décoration telle que l'accueil la montre (sa case, sinon la décoration). */
+export function decorScale(layout: HomeLayout | undefined, collectionId: number, decorSize?: ImageScale): ImageScale {
+  return scaleOf(layout?.tiles.find((t) => t.type === "image" && t.config?.collectionId === collectionId), decorSize);
+}
+
 /** Règle la taille de l'image d'une case Média, sans toucher à la case ni à sa place. */
 export function scaleTile(layout: HomeLayout, id: string, scale: ImageScale): HomeLayout {
   return { ...layout, tiles: layout.tiles.map((t) => (t.id === id && t.type === "image" ? { ...t, config: { ...t.config, scale } } : t)) };
@@ -66,6 +83,13 @@ export interface Tile {
   /** place sur la grille de 12 colonnes : colonne (0 à 11) et rangée ; donnée par `arrange` si absente */
   x?: number;
   y?: number;
+  /**
+   * Taille libre, tirée par les bords de la case (colonnes, rangées) : elle remplace `size` tant
+   * qu'elle est là. Choisir Petit, Moyen ou Grand l'efface. Jamais pour une case Média ni une
+   * jaquette (`freeSizable`).
+   */
+  w?: number;
+  h?: number;
 }
 
 export interface HomeLayout {
@@ -110,8 +134,84 @@ export const sizesOf = (type: TileType): TileSize[] => {
   const order: TileSize[] = ["S", "M", "L", "XL"];
   return order.filter((z) => TILE_SIZES[type][z]);
 };
-export const spanOf = (tile: Pick<Tile, "type" | "size">): [number, number] =>
-  TILE_SIZES[tile.type][tile.size] ?? TILE_SIZES[tile.type][defaultSize(tile.type)]!;
+export const spanOf = (tile: Pick<Tile, "type" | "size"> & Partial<Pick<Tile, "w" | "h" | "config">>): [number, number] => {
+  const free = tile.w !== undefined && tile.h !== undefined ? freeLimits(tile) : null;
+  if (free) return [clampInt(tile.w!, free.minW, COLUMNS), clampInt(tile.h!, free.minH, free.maxH)];
+  return TILE_SIZES[tile.type][tile.size] ?? TILE_SIZES[tile.type][defaultSize(tile.type)]!;
+};
+
+/** Bornes de la taille libre d'une case, en colonnes et en rangées (largeur au plus : toute la grille). */
+export interface FreeLimits { minW: number; minH: number; maxH: number }
+
+/**
+ * Cases qu'on peut agrandir en tirant leurs bords, et jusqu'où : assez grandes pour leur contenu
+ * (une rangée de jaquettes garde la hauteur d'une jaquette), jamais démesurées. La case Média (son
+ * image a ses trois tailles) et la jaquette d'un jeu (animée, en 3D) gardent leurs tailles.
+ */
+export const FREE_SIZE: Partial<Record<TileType, FreeLimits>> = {
+  showcase: { minW: 4, minH: 3, maxH: 8 },
+  lastPlayed: { minW: 3, minH: 3, maxH: 8 },
+  recent: { minW: 4, minH: 3, maxH: 6 },
+  favorites: { minW: 4, minH: 3, maxH: 6 },
+  collection: { minW: 2, minH: 3, maxH: 8 },
+  game: { minW: 2, minH: 2, maxH: 8 },
+  consoles: { minW: 4, minH: 3, maxH: 5 },
+  title: { minW: 2, minH: 1, maxH: 2 },
+  spacer: { minW: 1, minH: 1, maxH: 10 },
+};
+
+/** Une case Jeu montre-t-elle sa jaquette (animée, en 3D) ? C'est l'apparence par défaut. */
+export const showsJacket = (visual: GameVisual | undefined): boolean => !visual || visual === "cover" || visual === "jacket";
+
+/** Bornes de la taille libre de cette case, ou `null` si elle n'en a pas. */
+export function freeLimits(tile: Pick<Tile, "type"> & Partial<Pick<Tile, "config">>): FreeLimits | null {
+  if (tile.type === "game" && showsJacket(tile.config?.visual)) return null;
+  return FREE_SIZE[tile.type] ?? null;
+}
+export const freeSizable = (tile: Pick<Tile, "type"> & Partial<Pick<Tile, "config">>): boolean => freeLimits(tile) !== null;
+
+const clampInt = (v: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(v)));
+
+/**
+ * Plus haute rangée que le bord haut de la case `id` peut atteindre en la tirant vers le haut : il
+ * s'arrête sous la première case du dessus, dans ses colonnes, au lieu de la faire passer dessous
+ * (toute la rangée du dessus se retrouvait sous la case agrandie).
+ */
+export function topLimit(tiles: Tile[], id: string): number {
+  const me = tiles.find((t) => t.id === id);
+  if (!me) return 0;
+  const c = cellOf(me);
+  return tiles.reduce((top, t) => {
+    if (t.id === id) return top;
+    const o = cellOf(t);
+    const sameCols = o.x < c.x + c.w && c.x < o.x + o.w;
+    return sameCols && o.y + o.h <= c.y ? Math.max(top, o.y + o.h) : top;
+  }, 0);
+}
+
+/** Bords qu'on tire : gauche, droite, haut, bas (un coin en tire deux). */
+export interface Edges { l?: boolean; r?: boolean; t?: boolean; b?: boolean }
+
+/**
+ * Place visée en tirant les bords `edges` de la case `start` de `dx` colonnes et `dy` rangées :
+ * le bord opposé reste où il est, la case reste dans ses bornes et dans la grille (pure, testée).
+ */
+export function stretchCell(start: Cell, edges: Edges, dx: number, dy: number, lim: FreeLimits, minTop = 0): Cell {
+  let { x, y, w, h } = start;
+  if (edges.r) w = clampInt(start.w + dx, lim.minW, COLUMNS - start.x);
+  if (edges.l) {
+    const right = start.x + start.w;
+    w = clampInt(start.w - dx, lim.minW, right);
+    x = right - w;
+  }
+  if (edges.b) h = clampInt(start.h + dy, lim.minH, lim.maxH);
+  if (edges.t) {
+    const bottom = start.y + start.h;
+    h = clampInt(start.h - dy, lim.minH, Math.min(lim.maxH, bottom - Math.min(minTop, start.y)));
+    y = bottom - h;
+  }
+  return { x, y, w, h };
+}
 
 /** Cases dont il ne peut y avoir qu'une (elles montrent toute la bibliothèque). */
 export const SINGLE: ReadonlySet<TileType> = new Set(["showcase", "lastPlayed", "recent", "favorites", "consoles"]);
@@ -247,6 +347,11 @@ export function normalizeLayout(saved: unknown, collections: CollectionRef[], bl
     seenIds.add(id);
     const size = typeof raw.size === "string" && TILE_SIZES[type][raw.size as TileSize] ? (raw.size as TileSize) : defaultSize(type);
     const tile: Tile = config ? { id, type, size, config } : { id, type, size };
+    const lim = freeLimits(tile);
+    if (lim && typeof raw.w === "number" && typeof raw.h === "number" && Number.isFinite(raw.w) && Number.isFinite(raw.h)) {
+      tile.w = clampInt(raw.w, lim.minW, COLUMNS);
+      tile.h = clampInt(raw.h, lim.minH, lim.maxH);
+    }
     const { x, y } = raw;
     if (typeof x === "number" && typeof y === "number" && Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < COLUMNS && y >= 0 && y < 1000) {
       tile.x = x;
@@ -297,14 +402,43 @@ export function insertTile(layout: HomeLayout, tile: Tile, afterId?: string | nu
 export function resizeTile(layout: HomeLayout, id: string, size: TileSize): HomeLayout {
   const t = layout.tiles.find((o) => o.id === id);
   const span = t ? TILE_SIZES[t.type][size] : undefined;
-  if (!t || !span || t.size === size) return layout;
+  const custom = t?.w !== undefined || t?.h !== undefined;
+  if (!t || !span || (t.size === size && !custom)) return layout;
   const w = Math.min(COLUMNS, span[0]);
-  const tiles = arrange(layout.tiles).map((o) => (o.id === id ? { ...o, size, x: Math.min(o.x ?? 0, COLUMNS - w) } : o));
+  // une taille toute faite remplace la taille libre
+  const tiles = arrange(layout.tiles).map((o) => (o.id === id ? { ...withoutFree(o), size, x: Math.min(o.x ?? 0, COLUMNS - w) } : o));
   return { ...layout, tiles: compact(pushAway(tiles, id, false)) };
 }
 
+/** La case sans taille libre. */
+export function withoutFree<T extends Tile>(t: T): T {
+  if (t.w === undefined && t.h === undefined) return t;
+  const { w: _w, h: _h, ...rest } = t;
+  return rest as T;
+}
+
+/**
+ * Taille libre : la case prend la place `cell` (bornée), ce qu'elle touche s'écarte, les rangées
+ * vides se referment. Même disposition (même objet) si rien ne change ou si la case n'en a pas.
+ */
+export function resizeTileTo(layout: HomeLayout, id: string, cell: Cell): HomeLayout {
+  const base = arrange(layout.tiles);
+  const t = base.find((o) => o.id === id);
+  const lim = t ? freeLimits(t) : null;
+  if (!t || !lim) return layout;
+  const w = clampInt(cell.w, lim.minW, COLUMNS);
+  const h = clampInt(cell.h, lim.minH, lim.maxH);
+  const x = clampInt(cell.x, 0, COLUMNS - w);
+  const y = Math.max(0, Math.round(cell.y));
+  const tiles = compact(pushAway(base.map((o) => (o.id === id ? { ...o, x, y, w, h } : o)), id, false));
+  return samePlaces(tiles, layout.tiles) ? layout : { ...layout, tiles };
+}
+
+/** Remplace une case (réglages, taille) : si elle a grandi, ce qu'elle touche s'écarte. */
 export function updateTile(layout: HomeLayout, tile: Tile): HomeLayout {
-  return { ...layout, tiles: layout.tiles.map((t) => (t.id === tile.id ? tile : t)) };
+  if (!layout.tiles.some((t) => t.id === tile.id)) return layout;
+  const tiles = arrange(layout.tiles.map((t) => (t.id === tile.id ? tile : t)));
+  return { ...layout, tiles: compact(pushAway(tiles, tile.id, false)) };
 }
 
 /**
@@ -430,7 +564,7 @@ function pushAway(tiles: Tile[], moverId: string, user: boolean, depth = 0): Til
 function samePlaces(a: Tile[], b: Tile[]): boolean {
   return a.length === b.length && a.every((t) => {
     const o = b.find((x) => x.id === t.id);
-    return !!o && o.x === t.x && o.y === t.y && o.size === t.size;
+    return !!o && o.x === t.x && o.y === t.y && o.size === t.size && o.w === t.w && o.h === t.h;
   });
 }
 

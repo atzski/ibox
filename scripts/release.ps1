@@ -7,7 +7,8 @@
 #
 # Garanties :
 #   - rien n'est construit si tsc, vitest ou cargo test échoue (-SkipTests : urgence seulement) ;
-#   - les notes viennent uniquement de src/content/changelog.ts (entrée de la version) ;
+#   - les notes viennent uniquement de src/content/changelog.ts (entrée de la version) ; sur GitHub,
+#     l'anglais (src/i18n/en.ts, obligatoire) passe en premier, le français ensuite ;
 #   - les chemins de compilation (nom d'utilisateur Windows) sont effacés du binaire ;
 #   - avant de construire et avant de publier, le binaire, l'installeur, la signature et
 #     latest.json sont analysés : nom d'utilisateur, dossier personnel, nom du PC, e-mail
@@ -271,24 +272,24 @@ if (-not $Publish) {
   $hash = $sums[0].Split(" ")[0]
   [IO.File]::WriteAllText("$out\SHA256SUMS.txt", (($sums -join "`n") + "`n"), $utf8)
 
-  $notes = @("## Nouveautés", "") + ($highlights | ForEach-Object { "- **$($_.Title)** : $($_.Text)" }) + @(
-    "", "## Installation", "",
-    "Téléchargez **$name** ci-dessous (Windows 10 et 11, 64 bits).",
-    "Si iBox est déjà installé, la mise à jour est proposée automatiquement.")
-  # Section anglaise tirée de src/i18n/en.ts (reprise par le bot Discord atzski/ibox-bot).
+  # Notes GitHub en anglais d'abord (public majoritairement anglophone, décision du 01/12/2026) :
+  # nouveautés tirées de src/i18n/en.ts (lues aussi par le bot Discord atzski/ibox-bot), installation,
+  # Steam Deck, puis un rappel des nouveautés en français. Sans anglais complet, pas de publication.
   $english = Get-EnglishHighlights $highlights
-  if ($english) {
-    $notes += @("", "## What's new", "") + ($english | ForEach-Object { "- **$($_.Title)**: $($_.Text)" })
-  } else {
-    Write-Warning "Traduction anglaise incomplète dans src/i18n/en.ts : notes publiées sans section « What's new »."
-  }
+  if (-not $english) { throw "Traduction anglaise incomplète dans src/i18n/en.ts : les notes GitHub sont d'abord en anglais." }
+  $notes = @("## What's new", "") + ($english | ForEach-Object { "- **$($_.Title)**: $($_.Text)" }) + @(
+    "", "## Installation", "",
+    "Download **$name** below (Windows 10 and 11, 64-bit).",
+    "If iBox is already installed, the update is offered automatically.")
   if ($Linux) {
-    # notes de la version Steam Deck : docs/STEAMDECK-NOTES.md (à relire à chaque version Linux)
-    $deckNotes = Get-Content -Raw -Encoding UTF8 "$root\docs\STEAMDECK-NOTES.md"
-    if (-not $deckNotes.Contains("VERSION")) { throw "docs/STEAMDECK-NOTES.md doit citer le fichier iBox_VERSION_amd64.AppImage." }
+    # notes de la version Steam Deck : docs/STEAMDECK-NOTES.en.md (à relire à chaque version Linux,
+    # avec sa version française docs/STEAMDECK-NOTES.md)
+    $deckNotes = Get-Content -Raw -Encoding UTF8 "$root\docs\STEAMDECK-NOTES.en.md"
+    if (-not $deckNotes.Contains("VERSION")) { throw "docs/STEAMDECK-NOTES.en.md doit citer le fichier iBox_VERSION_amd64.AppImage." }
     $notes += @("", $deckNotes.Replace("iBox_VERSION_amd64.AppImage", $linuxName).TrimEnd())
   }
-  $notes += @("", "Empreintes SHA-256 : voir SHA256SUMS.txt (Windows : ``$hash``).")
+  $notes += @("", "## Nouveautés (français)", "") + ($highlights | ForEach-Object { "- **$($_.Title)** : $($_.Text)" })
+  $notes += @("", "SHA-256 checksums: see SHA256SUMS.txt (Windows: ``$hash``).")
   [IO.File]::WriteAllText("$out\NOTES.md", ($notes -join "`n"), $utf8)
 
   Assert-NoLeak @(Get-ChildItem -LiteralPath $out -File | ForEach-Object FullName)

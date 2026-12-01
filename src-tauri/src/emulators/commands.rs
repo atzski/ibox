@@ -207,6 +207,25 @@ pub async fn emulator_latest(package_id: String) -> Res<String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Dernière version officielle et taille de son fichier (fenêtre de recommandation).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseInfo {
+    pub version: String,
+    pub size: Option<u64>,
+}
+
+#[tauri::command]
+pub async fn emulator_release(package_id: String) -> Res<ReleaseInfo> {
+    let p = catalog::for_this_system(pkg(&package_id)?);
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = super::download::client()?;
+        super::download::resolve(&http, &p).map(|r| ReleaseInfo { version: r.version, size: r.size })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn emulator_uninstall(app: AppHandle, package_id: String) -> Res<String> {
     let p = pkg(&package_id)?;
@@ -342,16 +361,67 @@ pub fn emulator_open(lib: State<LibraryState>, emulator_id: i64) -> Res<()> {
 #[tauri::command]
 pub fn emulator_requirement_folder(app: AppHandle, platform_id: String, requirement_id: String) -> Res<()> {
     let ra = install::installed_dir(&root_of(&app, "retroarch"), "retroarch");
-    let req = requirements::for_platform(&platform_id, ra.as_deref()).into_iter().find(|r| r.id == requirement_id).ok_or("prérequis inconnu")?;
+    let req = if requirement_id == "bcpack" {
+        // seul prérequis PS5/Xbox avec un dossier : pas besoin d'interroger la carte graphique
+        super::nextgen::xbox_requirements(&super::nextgen::GpuReport::default(), None).into_iter().find(|r| r.id == "bcpack").ok_or("prérequis inconnu")?
+    } else {
+        requirements::for_platform(&platform_id, ra.as_deref()).into_iter().find(|r| r.id == requirement_id).ok_or("prérequis inconnu")?
+    };
     let dir = PathBuf::from(req.folder.ok_or("aucun dossier pour ce prérequis")?);
     std::fs::create_dir_all(&dir).map_err(|e| super::download::disk_message(&e))?;
     open_in_explorer(&dir)
 }
 
+/// Prérequis d'une console. PS5 et Xbox Series interrogent la carte graphique (Direct3D 12,
+/// Vulkan) : hors du fil principal, une seule fois par session.
 #[tauri::command]
-pub fn emulator_requirements(app: AppHandle, platform_id: String) -> Vec<requirements::Requirement> {
+pub async fn emulator_requirements(app: AppHandle, platform_id: String) -> Vec<requirements::Requirement> {
     let ra = install::installed_dir(&root_of(&app, "retroarch"), "retroarch");
-    requirements::for_platform(&platform_id, ra.as_deref())
+    let xs = install::installed_dir(&root_of(&app, "xsemu"), "xsemu");
+    tauri::async_runtime::spawn_blocking(move || requirements::for_platform_full(&platform_id, ra.as_deref(), xs.as_deref())).await.unwrap_or_default()
+}
+
+/// Carte graphique (recommandations par jeu : NVIDIA RTX, mémoire vidéo).
+#[tauri::command]
+pub async fn nextgen_gpu() -> super::nextgen::GpuReport {
+    tauri::async_runtime::spawn_blocking(|| super::nextgen::gpu().clone()).await.unwrap_or_default()
+}
+
+/// Profil Xbox Series d'un jeu pour XSEmu (true : Series S ; None : pas encore choisi) et profil
+/// par défaut pour ce PC.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XboxDevice {
+    pub series_s: Option<bool>,
+    pub default_series_s: bool,
+}
+
+fn game_marker(lib: &LibraryState, game_id: i64) -> Res<PathBuf> {
+    let (platform, path): (String, String) = lib.with(|c| {
+        Ok(c.query_row(
+            "SELECT g.platform_id, f.path FROM games g JOIN game_files f ON f.game_id = g.id AND f.role = 'main' WHERE g.id = ?1",
+            [game_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    })?;
+    if platform != "xboxseries" {
+        return Err("ce réglage ne concerne que les jeux Xbox Series".into());
+    }
+    Ok(PathBuf::from(path))
+}
+
+#[tauri::command]
+pub async fn xbox_device(app: AppHandle, game_id: i64) -> Res<XboxDevice> {
+    let marker = game_marker(&app.state::<LibraryState>(), game_id)?;
+    tauri::async_runtime::spawn_blocking(move || XboxDevice { series_s: super::nextgen::device_of(&marker), default_series_s: super::nextgen::default_series_s(super::nextgen::gpu().vram_mb) })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn xbox_set_device(lib: State<LibraryState>, game_id: i64, series_s: bool) -> Res<()> {
+    let marker = game_marker(&lib, game_id)?;
+    super::nextgen::set_device(&marker, series_s)
 }
 
 #[tauri::command]

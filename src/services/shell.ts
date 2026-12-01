@@ -16,6 +16,7 @@ export const HELP = {
   steamKey: "https://steamcommunity.com/dev/apikey",
   steamgriddbKey: "https://www.steamgriddb.com/profile/preferences/api",
   steamAccount: "https://store.steampowered.com/account/",
+  giphyKey: "https://developers.giphy.com/dashboard/",
   support: "https://buymeacoffee.com/atzski",
   /** Serveur Discord de la communauté (invitation permanente). */
   discord: "https://discord.gg/xg6uQbYGZK",

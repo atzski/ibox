@@ -600,6 +600,26 @@ function backdropOf(game: Game): Promise<{ url: string; wide: boolean }> {
   return p;
 }
 
+/**
+ * Calque coloré qui passe d'une couleur à l'autre en fondu enchaîné : la nouvelle couleur se pose
+ * par-dessus, l'ancienne s'efface ensuite. Seule l'opacité s'anime (composition, sans repeindre).
+ */
+function ColorFade({ color, reduced, paint, className = "" }: { color: string; reduced: boolean; paint: (color: string) => React.CSSProperties; className?: string }) {
+  return (
+    <AnimatePresence initial={false}>
+      <motion.div
+        key={color}
+        className={`absolute inset-0 ${className}`}
+        style={paint(color)}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0, transition: { duration: reduced ? 0 : 0.5, delay: reduced ? 0 : 0.35, ease: "easeIn" } }}
+        transition={{ duration: reduced ? 0 : 0.6, ease: "easeOut" }}
+      />
+    </AnimatePresence>
+  );
+}
+
 function Backdrop({ game, tint, trackY = TRACK_Y, base = "#07070c", veil = "5 6 12", vignette = "rgba(0,0,0,.55)" }: {
   game: Game;
   tint: string;
@@ -625,15 +645,17 @@ function Backdrop({ game, tint, trackY = TRACK_Y, base = "#07070c", veil = "5 6 
   }, [game]);
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ background: compat(`color-mix(in oklab, ${tint} 18%, ${base})`), transition: "background .6s" }}>
-      <AnimatePresence initial={false} mode="wait">
+      {/* fondu enchaîné : la nouvelle illustration se pose par-dessus l'ancienne, qui ne s'efface
+          qu'ensuite (« sortie puis entrée » faisait plonger le fond dans le noir à chaque jeu) */}
+      <AnimatePresence initial={false}>
         {layer && (
           <motion.div
             key={layer.key}
             className="ibox-shelf-soft absolute -inset-[15%]"
             initial={{ opacity: 0 }}
             animate={{ opacity: layer.wide ? 0.9 : 0.7 }}
-            exit={{ opacity: 0, transition: TWEEN.exit }}
-            transition={{ duration: 0.35, ease: "easeOut" }}
+            exit={{ opacity: 0, transition: { duration: 0.45, delay: 0.4, ease: "easeIn" } }}
+            transition={{ duration: 0.6, ease: "easeOut" }}
             style={{ backgroundImage: `url(${layer.url})`, backgroundSize: "cover", backgroundPosition: "center", filter: layer.wide ? "blur(3px) saturate(1.1)" : "blur(28px)" }}
           />
         )}
@@ -1134,26 +1156,28 @@ export function ShelfView({
     >
       <Backdrop game={sel} tint={theme.deep} trackY={trackY} {...(ambient ? { base: vitrineBase, veil: vitrineVeil, vignette: vitrineVignette } : {})} />
 
-      {/* halo qui respire derrière le jeu choisi, et lueur au sol */}
+      {/* halo qui respire derrière le jeu choisi, et lueur au sol : leur couleur change en fondu
+          enchaîné (un dégradé CSS ne s'anime pas, la couleur sautait d'un coup à chaque jeu) */}
       <div
-        className="ibox-shelf-soft pointer-events-none absolute left-1/2 aspect-[4/3] w-[44%] -translate-x-1/2 -translate-y-1/2"
+        className="pointer-events-none absolute left-1/2 aspect-[4/3] w-[44%] -translate-x-1/2 -translate-y-1/2"
         style={{
           top: `${trackY * 100}%`,
-          background: compat(`radial-gradient(closest-side, color-mix(in srgb, ${halo} 55%, transparent), transparent)`),
-          filter: "blur(26px)",
           opacity: leaving ? 0 : 1,
-          transition: "opacity .4s, background .5s",
+          transition: "opacity .4s",
           animation: reduced ? undefined : "ibox-halo-breathe 3.4s ease-in-out infinite",
         }}
-      />
+      >
+        <ColorFade color={halo} reduced={reduced} className="ibox-shelf-soft" paint={(c) => ({ background: compat(`radial-gradient(closest-side, color-mix(in srgb, ${c} 55%, transparent), transparent)`), filter: "blur(26px)" })} />
+      </div>
       <div
         className="pointer-events-none absolute left-1/2 h-[18%] w-[min(1400px,140%)] -translate-x-1/2"
         style={{
           top: `calc(${trackY * 100}% + 26%)`,
-          background: compat(`radial-gradient(ellipse 14% 22% at 50% 18%, color-mix(in srgb, ${halo} 45%, transparent), transparent 75%), radial-gradient(ellipse 50% 30% at 50% 30%, ${ambient ? vitrineFloor : "rgba(0,0,0,.45)"}, transparent 70%)`),
-          transition: "background .6s",
+          background: compat(`radial-gradient(ellipse 50% 30% at 50% 30%, ${ambient ? vitrineFloor : "rgba(0,0,0,.45)"}, transparent 70%)`),
         }}
-      />
+      >
+        <ColorFade color={halo} reduced={reduced} paint={(c) => ({ background: compat(`radial-gradient(ellipse 14% 22% at 50% 18%, color-mix(in srgb, ${c} 45%, transparent), transparent 75%)`) })} />
+      </div>
 
       <div
         {...(ambient

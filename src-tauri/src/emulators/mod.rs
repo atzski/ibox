@@ -8,3 +8,4 @@ pub mod download;
 pub mod flatpak;
 pub mod install;
 pub mod requirements;
+pub mod nextgen;

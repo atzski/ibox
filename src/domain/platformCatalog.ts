@@ -12,7 +12,7 @@
 
 import { language } from "@/i18n/languages";
 
-export type ConsoleKind = "home" | "handheld" | "hybrid" | "arcade";
+export type ConsoleKind = "home" | "handheld" | "hybrid" | "arcade" | "computer";
 
 /** full : bibliothèque + lancement ; discovery : fiche et émulateur, sans bibliothèque. */
 export type SupportLevel = "full" | "discovery";
@@ -325,7 +325,7 @@ export const CONSOLES: ConsoleInfo[] = [
     recommended: "rpcs3", alternatives: [],
   }),
   c({
-    id: "ps4", name: "PlayStation 4", manufacturer: "Sony", year: 2013, generation: 8, kind: "home", support: "discovery",
+    id: "ps4", name: "PlayStation 4", manufacturer: "Sony", year: 2013, generation: 8, kind: "home", support: "full",
     photo: "/platforms/ps4.webp",
     ambience: { glow: "#1F5FD1", accent: "#9FB4D8", floor: "#151A26" },
     history: {
@@ -339,7 +339,25 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Résolution", value: "Jusqu'à 1080p" },
       { label: "Support", value: "Blu-ray" },
     ],
-    recommended: "shadps4", alternatives: [],
+    recommended: "shadps4", alternatives: ["sharpemu"],
+  }),
+  c({
+    id: "ps5", name: "PlayStation 5", manufacturer: "Sony", year: 2020, generation: 9, kind: "home", support: "full",
+    photo: "/platforms/ps5.webp",
+    ambience: { glow: "#3D6BE0", accent: "#E9EDF5", floor: "#161A24" },
+    history: {
+      fr: "Un SSD qui efface presque les temps de chargement et la manette DualSense, avec ses vibrations fines et ses gâchettes qui résistent : la PS5 mise sur les sensations. Une PS5 Pro plus puissante l'a rejointe en 2024.",
+      en: "An SSD that all but erases loading times and the DualSense controller, with its fine haptics and resisting triggers: the PS5 bets on feel. A more powerful PS5 Pro joined it in 2024.",
+    },
+    specs: [
+      { label: "Processeur", value: "AMD Zen 2, 8 cœurs, jusqu'à 3,5 GHz" },
+      { label: "Graphismes", value: "AMD RDNA 2, 36 unités de calcul, jusqu'à 2,23 GHz" },
+      { label: "Mémoire", value: "16 Go GDDR6" },
+      { label: "Résolution", value: "Jusqu'à 4K" },
+      { label: "Support", value: "Blu-ray Ultra HD" },
+      { label: "Particularité", value: "SSD de 825 Go, manette DualSense" },
+    ],
+    recommended: "kytyps5", alternatives: ["sharpemu"],
   }),
   c({
     id: "psp", name: "PlayStation Portable", manufacturer: "Sony", year: 2004, generation: 7, kind: "handheld", support: "full",
@@ -409,6 +427,24 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Support", value: "DVD" },
     ],
     recommended: "xenia", alternatives: [],
+  }),
+  c({
+    id: "xboxseries", name: "Xbox Series X|S", manufacturer: "Microsoft", year: 2020, generation: 9, kind: "home", support: "full",
+    photo: "/platforms/xboxseries.webp",
+    ambience: { glow: "#2EA043", accent: "#9BE58A", floor: "#121713" },
+    history: {
+      fr: "Deux consoles pour une génération : la Series X, tour pensée pour la 4K, et la petite Series S, entièrement dématérialisée. Le Quick Resume permet de reprendre plusieurs jeux là où on les avait laissés.",
+      en: "Two consoles for one generation: the Series X, a tower built for 4K, and the small, all-digital Series S. Quick Resume lets you pick several games back up where you left them.",
+    },
+    specs: [
+      { label: "Processeur", value: "AMD Zen 2, 8 cœurs, 3,8 GHz (Series X) ou 3,6 GHz (Series S)" },
+      { label: "Graphismes", value: "AMD RDNA 2, 52 unités de calcul (Series X) ou 20 (Series S)" },
+      { label: "Mémoire", value: "16 Go GDDR6 (Series X), 10 Go GDDR6 (Series S)" },
+      { label: "Résolution", value: "Jusqu'à 4K (Series X), 1440p (Series S)" },
+      { label: "Support", value: "Blu-ray Ultra HD (Series X), dématérialisé (Series S)" },
+      { label: "Particularité", value: "SSD NVMe, Quick Resume" },
+    ],
+    recommended: "xsemu", alternatives: [],
   }),
 
   // ——— Sega ———
@@ -528,6 +564,22 @@ export const CONSOLES: ConsoleInfo[] = [
     recommended: "bigpemu", alternatives: [],
   }),
 
+  // ——— PC : ses jeux, et « Depuis mon PC » pour y jouer depuis ses autres appareils ———
+  c({
+    id: "pc", name: "PC", manufacturer: "Windows", year: 1995, generation: null, kind: "computer", support: "full",
+    photo: "/platforms/pc.webp",
+    ambience: { glow: "#2C8A8E", accent: "#8FD9D6", floor: "#13201F" },
+    history: {
+      fr: "La plus grande ludothèque qui soit : Steam, Epic, GOG, Xbox et toutes les autres boutiques. iBox les range ensemble, et « Depuis mon PC » vous laisse y jouer sur votre Steam Deck ou un autre PC de la maison.",
+      en: "The largest game library there is: Steam, Epic, GOG, Xbox and every other store. iBox shelves them together, and “From my PC” lets you play them on your Steam Deck or another PC at home.",
+    },
+    specs: [
+      { label: "Particularité", value: "Jeux Windows de toutes les boutiques" },
+      { label: "Particularité", value: "Jouable depuis un Steam Deck ou un autre PC de la maison" },
+    ],
+    recommended: null, alternatives: [],
+  }),
+
   // ——— Arcade ———
   c({
     id: "arcade", name: "Arcade", manufacturer: "Bornes d'arcade", year: 1971, generation: null, kind: "arcade", support: "discovery",
@@ -600,5 +652,15 @@ export function localizeSpec(value: string, lang: string): string {
     .replace(/puces d'appoint dans les cartouches/g, "extra chips inside cartridges")
     .replace(/avec l'Expansion Pak/g, "with the Expansion Pak")
     .replace(/Matériel propre à chaque borne/g, "Hardware specific to each cabinet")
-    .replace(/variante/g, "variant");
+    .replace(/variante/g, "variant")
+    // PS5, Xbox Series (1.0.45)
+    .replace(/SSD de (\d+) GB/g, "$1 GB SSD")
+    .replace(/SSD NVMe/g, "NVMe SSD")
+    .replace(/manette DualSense/g, "DualSense controller")
+    .replace(/Blu-ray Ultra HD/g, "Ultra HD Blu-ray")
+    .replace(/dématérialisé/g, "digital only")
+    // PC (Depuis mon PC, 1.0.45)
+    .replace(/Jeux Windows de toutes les boutiques/g, "Windows games from every store")
+    .replace(/Jouable depuis un Steam Deck ou un autre PC de la maison/g, "Playable from a Steam Deck or another PC at home")
+    .replace(/ ou /g, " or ");
 }

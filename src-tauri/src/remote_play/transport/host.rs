@@ -246,7 +246,10 @@ impl Host {
     /// Ouvre les sockets, prépare l'offre SDP et démarre la boucle. La capture ne démarre qu'à la
     /// connexion de l'invité.
     pub fn start(opts: HostOptions) -> Result<Host, String> {
-        if opts.profile == Profile::FullControl {
+        // Contrôle complet : seulement en accès personnel (« Depuis mon PC »), où l'appareil a été
+        // appairé et accepté devant ce PC ; jamais pour un ami ni en échange manuel
+        let personal = opts.mode == Mode::PersonalAccess;
+        if opts.profile == Profile::FullControl && !personal {
             return Err("le Contrôle complet demande une confirmation distincte (non disponible en échange manuel)".into());
         }
         let (sockets, reflexive, nat_v4, nat_v6) = open_sockets(&opts.network, opts.port)?;
@@ -255,7 +258,7 @@ impl Host {
         // permissions + injection ; la garde (arrêt d'urgence) est obligatoire dès qu'une entrée est permise
         let mut session = Session::new(opts.mode, opts.blocked.clone());
         session.join(GUEST, &opts.guest_account).map_err(|e| format!("invité refusé : {e:?}"))?;
-        session.set_profile(GUEST, opts.profile, false).map_err(|e| format!("profil refusé : {e:?}"))?;
+        session.set_profile(GUEST, opts.profile, personal).map_err(|e| format!("profil refusé : {e:?}"))?;
         let grants = session.effective(GUEST);
         if grants.has(Permission::Gamepad) {
             // la manette de l'invité occupe l'emplacement de session 0 : branchée en manette

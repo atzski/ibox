@@ -233,6 +233,13 @@ export interface SettingsState {
   secondScreen?: Partial<SecondScreenPrefs>;
   /** Android : ce qui est notifié pendant une partie (défauts : `services/androidNotify`). */
   androidIngame?: Partial<IngamePrefs>;
+  /** Recommandation d'émulateur par jeu : « Ne plus proposer » (clé du jeu → identifiant de la
+   *  recommandation écartée). Durable, une nouvelle recommandation différente reste proposée. */
+  recommendDismissed?: Record<string, string>;
+  /** Jeux dont la pastille « ! » a déjà été vue : elle ne secoue plus. */
+  recommendSeen?: string[];
+  /** Consoles (PS5, Xbox Series) dont l'avertissement du premier lancement a été accepté. */
+  nextgenWarned?: string[];
   /** Android : carte d'explication des notifications déjà montrée (une seule fois). */
   notifyAsked?: boolean;
 

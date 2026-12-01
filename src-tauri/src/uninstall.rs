@@ -341,7 +341,14 @@ pub fn plan_pc(conn: &Connection, install_id: i64, protected_extra: &[String]) -
 pub fn plan_files(conn: &Connection, game_id: i64, protected_extra: &[String]) -> Result<Prepared, String> {
     let mut st = conn.prepare("SELECT path FROM game_files WHERE game_id = ?1").map_err(|e| e.to_string())?;
     let paths: Vec<String> = st.query_map([game_id], |r| r.get(0)).map_err(|e| e.to_string())?.flatten().collect();
-    let present: Vec<String> = paths.into_iter().filter(|p| Path::new(p).exists()).collect();
+    // jeu en dossier (PS5, PS4, Xbox Series) : tout le dossier du jeu, jamais son seul fichier repère
+    let mut present: Vec<String> = Vec::new();
+    for p in paths {
+        let p = crate::scanner::folder_game::game_dir(Path::new(&p)).map(|d| d.to_string_lossy().to_string()).unwrap_or(p);
+        if Path::new(&p).exists() && !present.contains(&p) {
+            present.push(p);
+        }
+    }
     if present.is_empty() {
         return Err("Les fichiers de ce jeu sont introuvables : retirez simplement la fiche.".into());
     }
@@ -600,6 +607,30 @@ mod tests {
     fn command_exe_reads_quoted_and_plain() {
         assert_eq!(command_exe(r#""C:\a b\unins000.exe" /x"#), r"C:\a b\unins000.exe");
         assert_eq!(command_exe(r"C:\a\uninstall.exe /S"), r"C:\a\uninstall.exe");
+    }
+
+    /// Jeu en dossier (PS5) : c'est le dossier du jeu, et celui de sa mise à jour, qui partent à la
+    /// Corbeille, jamais le seul `eboot.bin`. Le dossier ajouté à la bibliothèque reste protégé.
+    #[test]
+    fn jeu_en_dossier_supprime_en_entier() {
+        use crate::scanner::folder_game::tests::ps5_game;
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Jeux");
+        let main = ps5_game(&root.join("Jeu"), r#"{"applicationCategoryType":0,"titleId":"PPSA99901"}"#);
+        let update = ps5_game(&root.join("Jeu MAJ"), r#"{"applicationCategoryType":0,"titleId":"PPSA99901"}"#);
+        let c = crate::db::open_in_memory().unwrap();
+        c.execute("INSERT INTO folders (id, path, added_at) VALUES (1, ?1, 'x')", [root.to_string_lossy()]).unwrap();
+        c.execute("INSERT INTO games (id, platform_id, title, sort_title, added_at, id_method, id_confidence) VALUES (7, 'ps5', 'Jeu', 'jeu', '', 'header', 1)", []).unwrap();
+        c.execute("INSERT INTO game_files (game_id, folder_id, path, size, last_seen_at) VALUES (7, 1, ?1, 0, 'x')", [main.to_string_lossy()]).unwrap();
+        c.execute("INSERT INTO game_files (game_id, folder_id, path, size, role, last_seen_at) VALUES (7, 1, ?1, 0, 'track', 'x')", [update.to_string_lossy()]).unwrap();
+        let p = plan_files(&c, 7, &[]).unwrap();
+        assert_eq!(p.trash, vec![root.join("Jeu"), root.join("Jeu MAJ")]);
+        // le jeu est le dossier ajouté lui-même : refusé
+        let c2 = crate::db::open_in_memory().unwrap();
+        c2.execute("INSERT INTO folders (id, path, added_at) VALUES (1, ?1, 'x')", [root.join("Jeu").to_string_lossy()]).unwrap();
+        c2.execute("INSERT INTO games (id, platform_id, title, sort_title, added_at, id_method, id_confidence) VALUES (7, 'ps5', 'Jeu', 'jeu', '', 'header', 1)", []).unwrap();
+        c2.execute("INSERT INTO game_files (game_id, folder_id, path, size, last_seen_at) VALUES (7, 1, ?1, 0, 'x')", [main.to_string_lossy()]).unwrap();
+        assert!(plan_files(&c2, 7, &[]).is_err());
     }
 
     #[test]

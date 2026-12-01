@@ -63,6 +63,8 @@ export function PlatformsScreen() {
     const q = query.trim().toLowerCase();
     return [...CONSOLES]
       .filter((c) => {
+        // Android : pas encore de « Depuis mon PC », et pas de jeux PC
+        if (android && c.id === "pc") return false;
         if (q && !`${c.name} ${c.manufacturer} ${c.year}`.toLowerCase().includes(q)) return false;
         switch (filter.kind) {
           case "maker":
@@ -79,7 +81,7 @@ export function PlatformsScreen() {
       })
       .sort((a, b) => a.year - b.year || a.name.localeCompare(b.name));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, query, platformMap, emulators, overview, androidSummary]);
+  }, [filter, query, platformMap, emulators, overview, androidSummary, android]);
 
   const initial = rememberedFocus({ name: "platforms" })?.replace("console:", "") ?? "gamecube";
   const [activeId, setActiveId] = useState<string>(initial);

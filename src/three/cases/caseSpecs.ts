@@ -192,6 +192,12 @@ for (const id of ["gamecube", "wii", "ps2", "pc", "ps1", "psp", "ds", "3ds"]) {
 SPECS.xbox = keep({ kind: "ps2", width: 1.35, height: 1.9, depth: 0.14, plastic: "#15171b", plasticInner: "#20242a", media: DVD_DISC, glb: "/models/cases/ps2.glb" });
 SPECS.xbox360 = keep({ kind: "ps2", width: 1.35, height: 1.9, depth: 0.14, plastic: "#2f6b2a", plasticInner: "#3a7d33", media: DVD_DISC, glb: "/models/cases/ps2.glb" });
 SPECS.ps3 = keep({ kind: "ps2", width: 1.35, height: 1.7, depth: 0.12, plastic: "#1b2a44", plasticInner: "#24344f", media: DVD_DISC, glb: "/models/cases/ps2.glb" });
+// Blu-ray de jeu PS4, PS5 et Xbox Series (1.0.45) : 135 × 171 × 13 mm, même modèle physique que
+// les boîtiers DVD, plastique teinté (bleu PlayStation, vert Xbox) ; disque de 12 cm
+const BD_DISC: DiscMedia = { type: "disc", radius: 0.6, holeRadius: 0.075, thickness: 0.012, offset: [0.03, 0.02] };
+SPECS.ps4 = keep({ kind: "ps4", width: 1.35, height: 1.71, depth: 0.13, plastic: "#1c3f8f", plasticInner: "#24499c", media: BD_DISC, glb: "/models/cases/ps2.glb" });
+SPECS.ps5 = keep({ kind: "ps5", width: 1.35, height: 1.71, depth: 0.13, plastic: "#2a4fa6", plasticInner: "#3359b0", media: BD_DISC, glb: "/models/cases/ps2.glb" });
+SPECS.xboxseries = keep({ kind: "xbox-series", width: 1.35, height: 1.71, depth: 0.13, plastic: "#1f6b2a", plasticInner: "#287a33", media: BD_DISC, glb: "/models/cases/ps2.glb" });
 // applications Android : même boîtier DVD que le PC (bandeau « ANDROID », art/covers.ts)
 SPECS.android = SPECS.pc;
 for (const id of ["saturn", "dreamcast"]) {

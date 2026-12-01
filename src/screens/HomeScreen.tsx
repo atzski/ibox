@@ -1,9 +1,11 @@
 import { compat } from "@/theme/cssCompat";
 import { logUiError } from "@/services/crashLog";
-import { EASE, SPRING } from "@/motion/tokens";
+import { EASE, SPRING, tf } from "@/motion/tokens";
 import { AnimatePresence, motion } from "motion/react";
 import { CollectionsHost } from "@/components/extras/CollectionsRow";
-import { ShelfView } from "@/three/lazy";
+import { JacketStageLayer, ShelfView } from "@/three/lazy";
+import { JacketStageContext } from "@/three/jacketStage";
+import { rootRem, useBoxSize } from "@/app/useBoxSize";
 import { HomeGrid, RowTile } from "@/components/home/HomeTiles";
 import { ConsolesView } from "@/components/home/ConsolesView";
 import { ChannelHome } from "@/components/home/ChannelHome";
@@ -199,6 +201,9 @@ export function HomeScreen() {
   return (
     // `overflow-x-hidden` : Accueil ↔ Consoles glisse de 90 px ; sans lui, une barre de défilement
     // horizontale apparaissait en bas de l'accueil le temps du glissement
+    // jaquettes 3D des cases Jeu : une seule scène par-dessus la grille (sans gestes), même fondu en haut et en bas
+    <JacketStageContext.Provider value>
+    <div className="relative h-full">
     <div ref={scroller} className="h-full overflow-x-hidden overflow-y-auto pb-8 [mask-image:linear-gradient(to_bottom,transparent_0,black_1.1rem,black_calc(100%-1.5rem),transparent)]">
       <WhatsNew />
       <CollectionsHost />
@@ -208,9 +213,10 @@ export function HomeScreen() {
           key={tab === "consoles" && !editing ? "consoles" : "home"}
           custom={tab === "consoles" ? 1 : -1}
           variants={{
-            enter: (d: number) => (reduced ? { opacity: 0 } : { opacity: 0, x: d * 90, scale: 0.985 }),
-            show: { opacity: 1, x: 0, scale: 1, transition: { type: "spring", stiffness: 300, damping: 32, mass: 0.9 } },
-            leave: (d: number) => (reduced ? { opacity: 0, transition: { duration: 0.12 } } : { opacity: 0, x: d * -70, scale: 0.985, transition: { duration: 0.24, ease: [0.4, 0, 0.6, 1] } }),
+            // transformation écrite en entier : animation native (voir `tf`, motion/tokens.ts)
+            enter: (d: number) => (reduced ? { opacity: 0 } : { opacity: 0, transform: tf(d * 90, 0, 0.985) }),
+            show: { opacity: 1, transform: tf(), transitionEnd: { transform: "none" }, transition: { type: "spring", stiffness: 300, damping: 32, mass: 0.9 } },
+            leave: (d: number) => (reduced ? { opacity: 0, transition: { duration: 0.12 } } : { opacity: 0, transform: [tf(), tf(d * -70, 0, 0.985)], transition: { duration: 0.24, ease: [0.4, 0, 0.6, 1] } }),
           }}
           initial="enter"
           animate="show"
@@ -224,6 +230,11 @@ export function HomeScreen() {
         </motion.div>
       </AnimatePresence>
     </div>
+      <div aria-hidden className="pointer-events-none absolute inset-0 [mask-image:linear-gradient(to_bottom,transparent_0,black_1.1rem,black_calc(100%-1.5rem),transparent)]">
+        <JacketStageLayer />
+      </div>
+    </div>
+    </JacketStageContext.Provider>
   );
 }
 
@@ -236,8 +247,12 @@ function ConsolesStrip() {
     () => PLATFORMS.filter((p) => platformOnDevice(p.id)).sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0)),
     [counts],
   );
+  // case plus haute que deux rangées de consoles (taille libre) : elles passent sur plusieurs lignes,
+  // centrées, et la case défile en hauteur ; sinon une rangée qui défile en largeur
+  const [box, size] = useBoxSize<HTMLDivElement>();
+  const wrap = size.h > 23.5 * rootRem();
   return (
-    <div data-nav-group="home-platforms" className="flex h-full items-center gap-5 overflow-x-auto px-1 [scrollbar-width:none]">
+    <div ref={box} data-nav-group="home-platforms" className={`h-full gap-5 px-1 [scrollbar-width:none] ${wrap ? "flex flex-wrap content-center items-center justify-center overflow-x-hidden overflow-y-auto py-2" : "flex items-center overflow-x-auto"}`}>
       <PlatformsTile onOpen={() => go({ name: "platforms" })} />
       {platforms.map((p) => {
         const count = counts.get(p.id) ?? 0;
@@ -284,13 +299,17 @@ function LastAdventureTile({ game, label }: { game: Game; label: string }) {
   const lite = usePerformanceMode();
   const softCover = useSoftenedImage(lite && !hero ? cover : null, 5, 1, 340);
   const deep =compat(`color-mix(in oklab, ${platform.theme.deep} 82%, #0f1420)`);
+  // case haute et étroite (taille libre) : la jaquette, plus grande, passe au-dessus du texte
+  const [box, size] = useBoxSize<HTMLElement>();
+  const tall = size.h > size.w * 1.25 && size.h > 22 * rootRem();
 
   return (
     <motion.section
+      ref={box}
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={SPRING.smooth}
-      className="ibox-sweep relative isolate flex h-full flex-col overflow-hidden rounded-xl p-6 text-[#ffffff] shadow-md [text-shadow:0_1px_10px_rgba(0,0,0,0.45)]"
+      className="ibox-sweep relative isolate flex h-full flex-col overflow-hidden rounded-xl p-6 text-[#ffffff] shadow-md [container-type:size] [text-shadow:0_1px_10px_rgba(0,0,0,0.45)]"
       style={{ ...themeVars(platform), background: deep }}
     >
       {/* fond : illustration du jeu si elle existe, sinon sa jaquette floutée */}
@@ -325,11 +344,13 @@ function LastAdventureTile({ game, label }: { game: Game; label: string }) {
 
       <div className="text-[0.75rem] font-extrabold text-[#ffffffd9]">{label}</div>
 
-      <div className="mt-3 flex min-h-0 flex-1 items-end gap-4">
+      <div className={`mt-3 flex min-h-0 flex-1 gap-4 ${tall ? "flex-col justify-end" : "items-end"}`}>
         <motion.div
           animate={reduced ? undefined : { y: [0, -5, 0] }}
           transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-          className="w-[5.6rem] shrink-0 [transform:rotateZ(-2deg)]"
+          // la jaquette grandit avec la case (taille libre), sans écraser le texte
+          className="shrink-0 [transform:rotateZ(-2deg)]"
+          style={{ width: tall ? "clamp(5.6rem, min(34cqh, 62cqw), 13rem)" : "clamp(5.6rem, min(26cqh, 30cqw), 11rem)" }}
         >
           <CoverImage game={game} className="shadow-lg" rounded="rounded-[0.7rem]" />
         </motion.div>

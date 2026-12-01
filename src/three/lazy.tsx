@@ -6,9 +6,11 @@ import { useSettings } from "@/services/settings";
 import { reportContextLost, useRender3D, useThreeD } from "@/services/render3d";
 import { FlatShelf } from "@/components/library/FlatShelf";
 import { FlatCase } from "@/components/game/FlatCase";
+import { markCoverCaseReady, useCoverFlightHold } from "@/components/game/CoverFlight";
 import { AmbientShelf } from "@/components/home/AmbientShelf";
 import { preloadable } from "@/app/preloadable";
 import { SceneLoadingArt } from "./SceneLoading";
+import { useJacketStage } from "./jacketStage";
 
 /**
  * Chargement différé des scènes 3D : Three.js (le plus gros module) n'est plus
@@ -77,13 +79,41 @@ export function FlightLayer() {
   );
 }
 
+const loadJacketStage = () => import("./scenes/JacketStage");
+const JacketStageImpl = lazy(() => loadJacketStage().then((m) => ({ default: m.JacketStage })));
+
+/**
+ * Jaquettes 3D des cases Jeu de l'accueil (`scenes/JacketStage`) : un seul canevas, monté tant
+ * qu'une case en a inscrit une (`jacketStage.ts`). Mêmes conditions que les cases elles-mêmes
+ * (`useJacket3D`) : sans 3D, en mode allégé ou après une perte de contexte, rien n'est monté et
+ * les cases gardent leur jaquette animée.
+ */
+export function JacketStageLayer() {
+  const any = useJacketStage((s) => s.jackets.length > 0);
+  const on = useJacket3D();
+  const generation = useRender3D((s) => s.generation);
+  if (!any || !on) return null;
+  return (
+    <SceneBoundary key={generation} fallback={null}>
+      <Suspense fallback={null}>
+        <JacketStageImpl />
+      </Suspense>
+    </SceneBoundary>
+  );
+}
+
+/** Les cases Jeu montrent-elles leur vrai boîtier ? (3D montrée et pas de mode allégé) */
+export function useJacket3D(): boolean {
+  return use3D() && !usePerformanceMode();
+}
+
 /**
  * Précharge les scènes 3D quand le navigateur est inactif, sauf en mode sans 3D (`enabled`, lu à ce
  * moment-là : WebGL n'est pas essayé au démarrage).
  */
 export function preload3D(enabled: () => boolean = () => true): void {
   const run = () =>
-    void (enabled() ? Promise.all([Inspect.preload(), Shelf.preload(), loadFlight()]) : Promise.reject(new Error("sans 3D")))
+    void (enabled() ? Promise.all([Inspect.preload(), Shelf.preload(), loadFlight(), loadJacketStage()]) : Promise.reject(new Error("sans 3D")))
       // modèles physiques des boîtiers (Blender → GLB), chargés une fois pour tous les jeux
       .then(() => Promise.all([import("./cases/GltfCase"), import("./cases/caseSpecs")]))
       .then(([m, specs]) => m.preloadCaseModels(specs.CASE_MODELS))
@@ -93,7 +123,7 @@ export function preload3D(enabled: () => boolean = () => true): void {
 }
 
 /** Emplacement affiché pendant le chargement (focalisable pour garder la navigation). */
-function SceneLoading({ label }: { label: string }) {
+function SceneLoading({ label, quiet = false }: { label: string; quiet?: boolean }) {
   return (
     <div
       data-focusable
@@ -103,7 +133,8 @@ function SceneLoading({ label }: { label: string }) {
       aria-label={label}
       className="ibox-focusable absolute inset-0 grid place-items-center outline-none [--ring-radius:1.25rem]"
     >
-      <SceneLoadingArt label={label} />
+      {/* `quiet` : la jaquette en vol occupe déjà la place, pas d'illustration d'attente dessous */}
+      {!quiet && <SceneLoadingArt label={label} />}
     </div>
   );
 }
@@ -124,8 +155,15 @@ function RestoreFocus() {
 export function InspectViewer(props: ComponentProps<typeof InspectViewerImpl>) {
   const enabled = use3D();
   const generation = useRender3D((s) => s.generation);
+  // jaquette en vol vers ce boîtier : il ne se crée qu'une fois la jaquette posée (components/game/CoverFlight)
+  const held = useCoverFlightHold(props.game.id);
+  // sans 3D, rien à attendre : la jaquette posée se fond tout de suite dans la vue à plat
+  useEffect(() => {
+    if (!enabled) markCoverCaseReady(props.game.id);
+  }, [enabled, props.game.id]);
   const flat = <FlatCase {...props} />;
   if (!enabled) return flat;
+  if (held) return <SceneLoading label="Préparation du boîtier…" quiet />;
   return (
     <SceneBoundary key={generation} fallback={flat}>
       <Suspense fallback={<SceneLoading label="Préparation du boîtier…" />}>

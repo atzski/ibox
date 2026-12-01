@@ -10,6 +10,18 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.45",
+    date: "2026-12-01",
+    highlights: [
+      { icon: "gamepad", title: "PS5, Xbox Series X|S et PS4", text: "Trois consoles complètes, avec leur fiche, leurs caractéristiques et leurs boîtiers. Un jeu en dossier est reconnu tout seul, et iBox vérifie que votre PC a ce qu’il faut avant de lancer KytyPS5, SharpEmu, XSEmu, VIctory-NVIDIA ou Foxhound. La fiche propose aussi de jouer depuis votre console (chiaki-ng, Greenlight) ou dans le cloud." },
+      { icon: "sparkle", title: "Le bon émulateur pour chaque jeu", text: "Un petit « ! » sur un jeu signale qu’un autre émulateur le fait mieux tourner : version spécialisée, meilleure note sur les listes de compatibilité ou mise à jour. Un clic explique pourquoi, et « Ne plus proposer » le fait disparaître pour de bon." },
+      { icon: "power", title: "Depuis mon PC", text: "Nouveau : une carte PC dans l’onglet Consoles. Jouez aux jeux de votre PC sur votre Steam Deck ou un autre PC de la maison : appairage par un code, jeu lancé sur le PC et image envoyée sur votre appareil, PC réveillé à distance et verrouillé à la fin. Encore jeune : vos retours sont les bienvenus." },
+      { icon: "grid", title: "Un accueil à votre mesure", text: "Tirez les bords d’une case pour lui donner la taille de votre choix. Les cases Jeu montrent leur vrai boîtier en 3D, les consoles et la dernière aventure s’adaptent à leur case, et Ma collection propose son style (Vitrine 3D ou Étagères) directement dans ses outils. La taille choisie dans « Modifier le média » s’applique de nouveau." },
+      { icon: "shelf", title: "Plus fluide", text: "Les animations sont confiées au navigateur : fiches qui s’ouvrent plus vite, jaquette qui vole sans à-coups, glissement plus doux entre l’accueil et les consoles. La lumière de la vitrine passe d’un jeu à l’autre en fondu, sans s’éteindre." },
+      { icon: "key", title: "Premier lancement à jour", text: "L’assistant de configuration présente toutes les clés gratuites, dont la nouvelle clé GIPHY pour les stickers animés, et cite toutes les boutiques PC trouvées toutes seules. Les traductions en japonais et en portugais du Brésil sont maintenant complètes." },
+    ],
+  },
+  {
     version: "1.0.44",
     date: "2026-11-30",
     highlights: [

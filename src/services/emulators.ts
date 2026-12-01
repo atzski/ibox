@@ -16,7 +16,7 @@ export interface EmulatorPackage {
   id: string;
   name: string;
   profileId: string;
-  archive: "zip" | "sevenZ" | "tarXz";
+  archive: "zip" | "sevenZ" | "tarXz" | "tarGz" | "exe";
   platforms: string[];
   homepage: string;
   docs: string;
@@ -28,6 +28,10 @@ export interface EmulatorPackage {
   automatic: boolean;
   /** Version spécialisée pour ces jeux (identifiants de titre) : proposée sur leur fiche. */
   games: string[];
+  /** Programme Windows seulement (XSEmu, VIctory-NVIDIA, Foxhound). */
+  windowsOnly?: boolean;
+  /** Application compagne (jouer depuis sa console) : ouverte seule, jamais émulateur. */
+  companion?: boolean;
 }
 
 export interface InstalledPackage {
@@ -97,6 +101,7 @@ export const emulatorsApi = {
   install: (packageId: string) => call<void>("emulator_install", { packageId }),
   cancel: (packageId: string) => call<boolean>("emulator_install_cancel", { packageId }),
   latest: (packageId: string) => call<string>("emulator_latest", { packageId }),
+  release: (packageId: string) => call<{ version: string; size: number | null }>("emulator_release", { packageId }),
   uninstall: (packageId: string) => call<string>("emulator_uninstall", { packageId }),
   restore: (packageId: string) => call<number>("emulator_restore", { packageId }),
   purgeBackups: (packageId: string) => call<number>("emulator_purge_backups", { packageId }),

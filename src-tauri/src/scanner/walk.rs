@@ -47,23 +47,64 @@ const IGNORED_DIRS: [&str; 8] = [
 const MAX_SHEET_BYTES: u64 = 256 * 1024;
 
 pub fn collect(root: &Path, recursive: bool) -> (Vec<FoundFile>, Vec<WalkError>) {
+    let w = collect_all(root, recursive);
+    (w.files, w.errors)
+}
+
+/// Résultat complet d'un parcours : fichiers de jeu (dont les fichiers repères des jeux en
+/// dossier), erreurs, et fichiers d'un format qu'aucun émulateur ne lit (console, extension).
+#[derive(Debug, Default)]
+pub struct Walk {
+    pub files: Vec<FoundFile>,
+    pub errors: Vec<WalkError>,
+    pub unreadable: Vec<(PathBuf, &'static str, String)>,
+}
+
+fn found(path: &Path) -> std::io::Result<FoundFile> {
+    let meta = fs::metadata(path)?;
+    Ok(FoundFile {
+        path: path.to_path_buf(),
+        size: meta.len(),
+        modified: meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64),
+    })
+}
+
+pub fn collect_all(root: &Path, recursive: bool) -> Walk {
     let mut files = Vec::new();
     let mut errors = Vec::new();
+    let mut unreadable = Vec::new();
+    // jeux en dossier (PS5, PS4, Xbox Series) : reconnus à l'entrée, jamais parcourus
+    let mut markers: Vec<PathBuf> = Vec::new();
     let walker = WalkDir::new(root)
         .follow_links(false)
         .max_depth(if recursive { usize::MAX } else { 1 })
         .into_iter()
         .filter_entry(|e| {
             let name = e.file_name().to_string_lossy().to_lowercase();
-            e.depth() == 0
-                || !(name.starts_with('.')
-                    || (e.file_type().is_dir() && IGNORED_DIRS.contains(&name.as_str())))
+            if e.depth() > 0 && (name.starts_with('.') || (e.file_type().is_dir() && IGNORED_DIRS.contains(&name.as_str()))) {
+                return false;
+            }
+            if !e.file_type().is_dir() {
+                return true;
+            }
+            match super::folder_game::classify_dir(e.path()) {
+                super::folder_game::DirKind::Game(marker) => {
+                    markers.push(marker);
+                    false
+                }
+                super::folder_game::DirKind::Skip => false,
+                super::folder_game::DirKind::Plain => true,
+            }
         });
 
     for entry in walker {
         match entry {
             Ok(e) if e.file_type().is_file() => {
                 let path = e.path();
+                if let Some((platform, ext)) = super::folder_game::unreadable(path) {
+                    unreadable.push((path.to_path_buf(), platform, ext));
+                    continue;
+                }
                 let known = formats::extension_of(path).is_some_and(|ext| formats::is_known_extension(&ext));
                 // jeu Switch extrait : exefs/main (sans extension), à côté de main.npdm
                 if !known && !super::is_extracted_main(path) {
@@ -95,8 +136,14 @@ pub fn collect(root: &Path, recursive: bool) -> (Vec<FoundFile>, Vec<WalkError>)
             }),
         }
     }
+    for marker in markers {
+        match found(&marker) {
+            Ok(f) => files.push(f),
+            Err(err) => errors.push(WalkError { path: marker, message: err.to_string() }),
+        }
+    }
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    (files, errors)
+    Walk { files, errors, unreadable }
 }
 
 /// Regroupe pistes et disques sous leur fichier principal.

@@ -18,7 +18,8 @@ pub struct Profile {
     pub exe_prefixes: &'static [&'static str],
     /// Consoles proposées par défaut.
     pub platforms: &'static [&'static str],
-    /// Modèle d'arguments : `{rom}`, `{fullscreen}`, `{core}`.
+    /// Modèle d'arguments : `{rom}`, `{dir}` (dossier du jeu), `{titleexe}` (exécutable Xbox Series
+    /// du jeu), `{fullscreen}`, `{core}`.
     pub args: &'static [&'static str],
     /// Arguments insérés à la place de `{fullscreen}` quand le plein écran est demandé.
     pub fullscreen: &'static [&'static str],
@@ -201,10 +202,82 @@ pub const PROFILES: &[Profile] = &[
         id: "shadps4",
         name: "shadPS4",
         exe_prefixes: &["shadps4"],
-        platforms: &[],
+        // jeux PS4 en dossier (eboot.bin), 1.0.45
+        platforms: &["ps4"],
         // src/main.cpp : -g/--game, -f/--fullscreen true|false
         args: &["{fullscreen}", "-g", "{rom}"],
         fullscreen: &["-f", "true"],
+        needs_core: false,
+    },
+    // — PS5, PS4 en dossier et Xbox Series (1.0.45, options lues dans les sources le 2026-11-30) —
+    Profile {
+        id: "kytyps5",
+        name: "KytyPS5",
+        exe_prefixes: &["kyty_emulator", "kyty"],
+        platforms: &["ps5"],
+        // src/main.cpp : --game <dossier | ELF | .zar> (eboot.bin : son dossier devient /app0),
+        // --fullscreen (plein écran fenêtré)
+        args: &["{fullscreen}", "--game", "{rom}"],
+        fullscreen: &["--fullscreen"],
+        needs_core: false,
+    },
+    Profile {
+        id: "sharpemu",
+        name: "SharpEmu",
+        exe_prefixes: &["sharpemu"],
+        platforms: &["ps5", "ps4"],
+        // README : chemin de l'eboot.bin en argument positionnel
+        args: &["{rom}"],
+        fullscreen: &[],
+        needs_core: false,
+    },
+    Profile {
+        id: "xsemu",
+        name: "XSEmu",
+        exe_prefixes: &["xsemu", "xcl"],
+        platforms: &["xboxseries"],
+        // XSEmu run <dossier du jeu | game.exe>
+        args: &["run", "{dir}"],
+        fullscreen: &[],
+        needs_core: false,
+    },
+    Profile {
+        id: "victory",
+        name: "VIctory",
+        exe_prefixes: &["victory"],
+        platforms: &[],
+        // apps/victory/src/main.rs : « play » avec l'exécutable Scarlett du jeu
+        args: &["play", "{titleexe}"],
+        fullscreen: &[],
+        needs_core: false,
+    },
+    Profile {
+        id: "foxhound",
+        name: "Foxhound",
+        exe_prefixes: &["foxhound"],
+        platforms: &[],
+        // launcher/Launcher.cs : --game <dossier ou .exe>, --play (sans attendre le bouton Jouer)
+        args: &["--game", "{dir}", "--play"],
+        fullscreen: &[],
+        needs_core: false,
+    },
+    Profile {
+        id: "chiaki",
+        name: "chiaki-ng",
+        exe_prefixes: &["chiaki"],
+        // application compagne : ouverte seule, jamais pour un jeu
+        platforms: &[],
+        args: &["{rom}"],
+        fullscreen: &[],
+        needs_core: false,
+    },
+    Profile {
+        id: "greenlight",
+        name: "Greenlight",
+        exe_prefixes: &["greenlight"],
+        platforms: &[],
+        args: &["{rom}"],
+        fullscreen: &[],
         needs_core: false,
     },
     Profile {
@@ -329,16 +402,25 @@ pub fn cores_dir(exe: &std::path::Path) -> std::path::PathBuf {
     }
 }
 
-/// Construit la liste d'arguments. `{rom}` et `{core}` doivent être des
-/// arguments entiers ; `{fullscreen}` se développe en zéro ou plusieurs arguments.
+/// Jetons qui désignent le jeu : il en faut au moins un dans les arguments.
+pub const GAME_TOKENS: [&str; 3] = ["{rom}", "{dir}", "{titleexe}"];
+
+pub fn names_game(template: &[String]) -> bool {
+    template.iter().any(|a| GAME_TOKENS.contains(&a.as_str()))
+}
+
+/// Construit la liste d'arguments. `{rom}`, `{dir}` (dossier qui contient le fichier du jeu) et
+/// `{core}` doivent être des arguments entiers ; `{fullscreen}` se développe en zéro ou plusieurs
+/// arguments. `{titleexe}` est remplacé avant l'appel (`repo::plan`).
 pub fn build_args(template: &[String], fullscreen: Option<&[&str]>, rom: &str, core: Option<&str>) -> Result<Vec<String>, ArgsError> {
-    if !template.iter().any(|a| a == "{rom}") {
+    if !names_game(template) {
         return Err(ArgsError::MissingRom);
     }
     let mut out = Vec::with_capacity(template.len() + 2);
     for token in template {
         match token.as_str() {
             "{rom}" => out.push(rom.to_string()),
+            "{dir}" => out.push(std::path::Path::new(rom).parent().map(|d| d.to_string_lossy().to_string()).unwrap_or_default()),
             "{fullscreen}" => out.extend(fullscreen.unwrap_or(&[]).iter().map(|s| s.to_string())),
             "{core}" => out.push(core.ok_or(ArgsError::MissingCore)?.to_string()),
             other => out.push(other.to_string()),
@@ -421,6 +503,13 @@ mod tests {
         assert_eq!(detect_profile("Stella.exe").id, "stella");
         assert_eq!(detect_profile("eden.exe").id, "eden");
         assert_eq!(detect_profile("eden-cli.exe").id, "custom");
+        assert_eq!(detect_profile("kyty_emulator.exe").id, "kytyps5");
+        assert_eq!(detect_profile("SharpEmu.exe").id, "sharpemu");
+        assert_eq!(detect_profile("XSEmu.exe").id, "xsemu");
+        assert_eq!(detect_profile("victory.exe").id, "victory");
+        assert_eq!(detect_profile("Foxhound.exe").id, "foxhound");
+        assert_eq!(detect_profile("chiaki.exe").id, "chiaki");
+        assert_eq!(detect_profile("Greenlight.exe").id, "greenlight");
         assert_eq!(detect_profile("notepad.exe").id, "custom");
     }
 
@@ -448,6 +537,19 @@ mod tests {
             build_args(&t(r.args), Some(r.fullscreen), "mario.z64", Some(r"C:\RA\cores\mupen64plus_next_libretro.dll")).unwrap(),
             t(&["-f", "-L", r"C:\RA\cores\mupen64plus_next_libretro.dll", "mario.z64"])
         );
+    }
+
+    #[test]
+    fn jeux_en_dossier() {
+        let rom = if cfg!(windows) { r"D:\Jeux PS5\Astro (PPSA01325)\eboot.bin" } else { "/jeux/Astro (PPSA01325)/eboot.bin" };
+        let dir = std::path::Path::new(rom).parent().unwrap().to_string_lossy().to_string();
+        let k = profile("kytyps5");
+        assert_eq!(build_args(&t(k.args), Some(k.fullscreen), rom, None).unwrap(), t(&["--fullscreen", "--game", rom]));
+        assert_eq!(build_args(&t(profile("sharpemu").args), None, rom, None).unwrap(), t(&[rom]));
+        let x = profile("xsemu");
+        assert_eq!(build_args(&t(x.args), None, rom, None).unwrap(), vec!["run".to_string(), dir.clone()]);
+        assert_eq!(build_args(&t(profile("foxhound").args), None, rom, None).unwrap(), vec!["--game".to_string(), dir, "--play".to_string()]);
+        assert!(names_game(&t(profile("victory").args)));
     }
 
     #[test]

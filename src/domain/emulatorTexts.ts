@@ -24,6 +24,13 @@ export const EMULATOR_TEXT: Record<string, { about: string; why: string }> = {
   xenia: { about: "Émulateur Xbox 360, branche « Canary » plus avancée.", why: "Le seul émulateur Xbox 360 utilisable aujourd'hui, mais encore expérimental." },
   vita3k: { about: "Émulateur PlayStation Vita en développement.", why: "Le seul émulateur Vita ; les jeux s'installent et se lancent depuis son interface." },
   shadps4: { about: "Émulateur PlayStation 4 très récent.", why: "Le projet PS4 le plus actif, mais encore expérimental : peu de jeux sont jouables." },
+  kytyps5: { about: "Émulateur PlayStation 5 libre, mis à jour plusieurs fois par jour.", why: "Le projet PS5 qui fait tourner le plus de jeux, d'après sa liste publique ; encore expérimental. Il lit les jeux en dossier et les archives .zar." },
+  sharpemu: { about: "Émulateur PlayStation 5 écrit en C#, qui lit aussi des jeux PS4.", why: "Une seconde chance quand un jeu ne passe pas ailleurs ; encore expérimental." },
+  xsemu: { about: "Fait tourner les jeux Xbox Series directement sur le PC, sans imiter la console.", why: "Le seul projet Xbox Series prêt à installer. Très récent : aucun jeu n'est promis, et le code du jeu s'exécute sur le PC sans isolation." },
+  "victory-nvidia": { about: "Version spécialisée pour Grand Theft Auto VI (version Xbox Series 1.0.2.1), réglée pour les cartes NVIDIA RTX.", why: "La plus avancée pour ce jeu. iBox la propose sur sa fiche sans changer l'émulateur de la console." },
+  foxhound: { about: "Version spécialisée pour Grand Theft Auto VI, réglée pour les cartes NVIDIA RTX (DLSS).", why: "Avec son propre lanceur de réglages ; proposée seulement si votre carte graphique est une NVIDIA RTX." },
+  "chiaki-ng": { about: "Programme libre pour jouer sur ce PC aux jeux de votre PS5, diffusés depuis la console.", why: "Il se connecte à votre propre console, sur votre réseau ou par Internet. Programme séparé, ouvert par iBox." },
+  greenlight: { about: "Programme libre pour jouer sur ce PC aux jeux de votre Xbox, diffusés depuis la console, et au cloud Xbox.", why: "Il se connecte à votre propre console avec votre compte Microsoft. Programme séparé, ouvert par iBox." },
   flycast: { about: "Émulateur Dreamcast, Naomi et Atomiswave.", why: "Rapide, compatible, et il fonctionne même sans BIOS de la console." },
   stella: { about: "Émulateur Atari 2600 développé depuis 1995.", why: "La référence pour l'Atari 2600, avec une compatibilité quasi totale." },
   retroarch: { about: "Interface commune à des dizaines de cœurs d'émulation libretro.", why: "Nécessaire pour les cœurs recommandés ci-dessous ; iBox l'installe à part, sans toucher à vos autres émulateurs." },
@@ -58,6 +65,12 @@ export const REQUIREMENT_TEXT: Record<string, { title: string; body: string }> =
   "vc-runtime": { title: "Visual C++ (Microsoft)", body: "Composant Windows gratuit de Microsoft nécessaire à cet émulateur." },
   dotnet8: { title: "Runtime .NET 8 (Microsoft)", body: "Mesen a besoin du « .NET Desktop Runtime 8 » de Microsoft, gratuit." },
   "arcade-romsets": { title: "Jeux au bon format", body: "Chaque émulateur d'arcade attend des archives correspondant exactement à sa version." },
+  vulkan13: { title: "Carte graphique Vulkan 1.3", body: "KytyPS5 et SharpEmu demandent une carte compatible Vulkan 1.3 et un pilote récent. Sans elle, les jeux risquent de ne pas démarrer." },
+  "xbox-gpu": { title: "Carte graphique récente", body: "XSEmu demande Direct3D 12 avec le Shader Model 6.6 et les mesh shaders (environ GeForce RTX 20 ou Radeon RX 6000 et plus récentes)." },
+  "gaming-services": { title: "Gaming Services (Microsoft)", body: "Composant gratuit du Microsoft Store. Sans lui, les fenêtres du système, la saisie de texte et les invitations manquent dans les jeux." },
+  dxc: { title: "Compilateur de shaders DXC", body: "Livré avec XSEmu par iBox. S'il manque, réinstallez XSEmu." },
+  "agility-sdk": { title: "Agility SDK de Direct3D 12", body: "Sous Windows 10, le Direct3D 12 du système s'arrête au Shader Model 6.5 : placez l'Agility SDK de Microsoft dans le dossier D3D12 de XSEmu." },
+  bcpack: { title: "Fichier BCPack (facultatif)", body: "À fournir. Certains jeux compressent leurs textures en BCPack : sans ce fichier, ils peuvent s'afficher mal. iBox ne le fournit pas." },
 };
 
 /** Libellé d'état d'une console dans la galerie et sur la fiche. */

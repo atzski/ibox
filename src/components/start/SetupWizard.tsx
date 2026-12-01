@@ -22,31 +22,32 @@ import { isTauri } from "@/services/native";
 import { sound } from "@/services/sound";
 import { usePlatform } from "@/services/platform";
 
-type StepId = "welcome" | "profile" | "games" | "emulators" | "pc" | "background" | "done";
+type StepId = "welcome" | "profile" | "games" | "emulators" | "pc" | "keys" | "background" | "done";
 const ALL_STEPS: { id: StepId; label: string }[] = [
   { id: "welcome", label: "Bienvenue" },
   { id: "profile", label: "Profil" },
   { id: "games", label: "Jeux" },
   { id: "emulators", label: "Émulateurs" },
   { id: "pc", label: "PC" },
+  { id: "keys", label: "Clés" },
   { id: "background", label: "Windows" },
   { id: "done", label: "Prêt" },
 ];
 
 /**
  * Première configuration d'iBox, en quelques étapes simples : profil,
- * dossiers de jeux, émulateurs, jeux PC (clés facultatives, avec le chemin
- * exact pour les obtenir), comportement dans Windows. Tout est modifiable
+ * dossiers de jeux, émulateurs, jeux PC, clés gratuites facultatives (avec le
+ * chemin exact pour les obtenir), comportement dans Windows. Tout est modifiable
  * ensuite dans les Paramètres ; chaque étape peut être passée.
  */
 export function SetupWizard() {
   const navRoot = useNavRoot();
   // Linux (Steam Deck) : pas d'étape « iBox et Windows » (ni zone de notification, ni démarrage automatique)
   const linux = usePlatform((p) => p.os === "linux");
-  // Android : ni émulateurs pour PC, ni jeux PC, ni étape Windows
+  // Android : ni émulateurs pour PC, ni jeux PC, ni clés (pas de coffre), ni étape Windows
   const android = usePlatform((p) => p.android === true);
   const STEPS = android
-    ? ALL_STEPS.filter((s) => s.id !== "background" && s.id !== "emulators" && s.id !== "pc")
+    ? ALL_STEPS.filter((s) => s.id !== "background" && s.id !== "emulators" && s.id !== "pc" && s.id !== "keys")
     : linux ? ALL_STEPS.filter((s) => s.id !== "background") : ALL_STEPS;
   const [i, setI] = useState(0);
   const [dir, setDir] = useState(1);
@@ -113,11 +114,12 @@ export function SetupWizard() {
                 </Step>
               )}
               {step.id === "emulators" && (
-                <Step icon="gamepad" title="Vos émulateurs" lead="iBox cherche les émulateurs déjà installés sur ce PC ; ajoutez-en d'autres si besoin. Rien n'est téléchargé à votre place.">
+                <Step icon="gamepad" title="Vos émulateurs" lead="iBox cherche les émulateurs déjà installés sur ce PC ; ajoutez-en d'autres si besoin. La fiche de chaque console propose aussi d'en installer, seulement si vous le demandez.">
                   <EmulatorsPanel />
                 </Step>
               )}
               {step.id === "pc" && <PcStep />}
+              {step.id === "keys" && <KeysStep />}
               {step.id === "background" && <BackgroundStep />}
               {step.id === "done" && <Done />}
             </motion.div>
@@ -346,8 +348,8 @@ function PcStep() {
       title="Vos jeux PC"
       lead={
         linux
-          ? "Les jeux Steam installés sont trouvés tout seuls. Des clés gratuites ajoutent plus."
-          : "Les jeux installés de Steam, Epic, GOG, EA, Ubisoft, Xbox et Riot sont trouvés tout seuls. Des clés gratuites ajoutent plus — elles restent dans le coffre de Windows, jamais en clair."
+          ? "Les jeux installés avec Steam, Heroic (Epic, GOG, Amazon) et Lutris sont trouvés tout seuls. Une clé Steam gratuite ajoute aussi les jeux que vous possédez."
+          : "Les jeux installés de Steam, Epic, GOG, EA, Ubisoft, Xbox, Battle.net, Rockstar, Riot et itch.io sont trouvés tout seuls. Une clé Steam gratuite ajoute aussi les jeux que vous possédez — elle reste dans le coffre de Windows, jamais en clair."
       }
     >
       <div className="flex flex-col divide-y-2 divide-[var(--ibox-cream)]">
@@ -367,6 +369,25 @@ function PcStep() {
             return `Clé vérifiée par Steam : ${n} jeu${n > 1 ? "x" : ""} possédé${n > 1 ? "s" : ""}.`;
           }}
         />
+      </div>
+    </Step>
+  );
+}
+
+/** Clés gratuites des sources d'images, des succès et des stickers (Windows et Steam Deck). */
+function KeysStep() {
+  const linux = usePlatform((p) => p.os === "linux");
+  return (
+    <Step
+      icon="key"
+      title="Images, succès et stickers"
+      lead={
+        linux
+          ? "Des clés gratuites et facultatives pour aller plus loin. Elles restent sur cet appareil, jamais envoyées ailleurs."
+          : "Des clés gratuites et facultatives pour aller plus loin. Elles restent dans le coffre de Windows, jamais en clair."
+      }
+    >
+      <div className="flex flex-col divide-y-2 divide-[var(--ibox-cream)]">
         <KeyCard
           title="Clé API iiDB"
           what="Illustre vos consoles et vos jeux."
@@ -389,13 +410,25 @@ function PcStep() {
         />
         <KeyCard
           title="Clé SteamGridDB"
-          what="Jaquettes, logos et fonds pour les jeux PC, Switch et Switch 2."
+          what="Jaquettes, logos et fonds en plus pour tous vos jeux, surtout utiles pour les jeux PC et les consoles récentes."
           steps={["Ouvrez la page SteamGridDB et connectez-vous (avec Steam, c'est le plus simple).", "Cliquez sur « Generate API Key ».", "Copiez la clé et collez-la ici."]}
           help={HELP.steamgriddbKey}
           placeholder="Clé SteamGridDB"
           save={async (k) => {
             await metadataApi.setKey("steamgriddb", k);
             return "Clé enregistrée.";
+          }}
+        />
+        <KeyCard
+          title="Clé API GIPHY"
+          what="Des personnages animés (stickers) à poser sur votre accueil, dans Personnaliser › Ajouter › Média."
+          steps={["Ouvrez la page GIPHY for Developers et connectez-vous (ou créez un compte gratuit).", "Cliquez sur « Create an API Key », choisissez « API » puis donnez un nom à l'application.", "Copiez la clé et collez-la ici."]}
+          help={HELP.giphyKey}
+          placeholder="Clé API GIPHY"
+          save={async (k) => {
+            const { invoke } = await import("@tauri-apps/api/core");
+            await invoke("provider_key_set", { provider: "giphy", key: k });
+            return "Clé vérifiée par GIPHY : les stickers animés sont proposés dans les médias de l'accueil.";
           }}
         />
       </div>

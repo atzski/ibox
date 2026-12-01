@@ -66,6 +66,17 @@ npx vitest run src/i18n/languages.test.ts       # only the language checks
 npm run dev                                     # web preview on http://localhost:1420
 ```
 
+To list the texts of `en.ts` that a language still lacks (all of them, or only those added since a
+commit):
+
+```sh
+node scripts/i18n-missing.mjs           # every missing text, per language
+node scripts/i18n-missing.mjs ef625b9   # only texts added since that commit
+```
+
+Rule for the iBox team: every visible text added or changed goes into every language file in
+the same commit (`en.ts`, `ja.ts`, `pt-BR.ts`…), so this command prints 0 for each language.
+
 The tests fail only on a mistake that would break a text (a placeholder that is not in its
 key, a value that is not a string). Missing keys are reported, never blocking.
 

@@ -14,6 +14,8 @@ pub mod config;
 pub mod diagnostics;
 pub mod encode;
 pub mod input;
+/// « Depuis mon PC » : jouer aux jeux de son PC depuis ses autres appareils (docs/PC-STREAM.md).
+pub mod mypc;
 /// Signalisation iNetbox : hôte (Windows) et invité (Windows et Steam Deck, docs/STEAMDECK.md D4).
 pub mod online;
 

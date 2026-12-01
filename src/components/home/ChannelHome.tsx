@@ -147,7 +147,7 @@ export function ChannelHome({ onSearch, editing, onEditingChange, canCustomize }
         </div>
       );
     }
-    const held = editor.tileState(tile).held;
+    const { held, chosen } = editor.tileState(tile);
     return (
       <motion.div
         key={tile.id}
@@ -155,7 +155,7 @@ export function ChannelHome({ onSearch, editing, onEditingChange, canCustomize }
         transition={{ layout: editor.dragId ? CHANNEL_MOVE_FAST : CHANNEL_MOVE }}
         className="ibox-channel"
         data-tile-box={tile.id}
-        style={{ zIndex: held ? 5 : undefined }}
+        style={{ zIndex: held ? 5 : chosen ? 4 : undefined }}
       >
         {editing ? (
           <EditableTile editor={editor} tile={tile}>

@@ -153,7 +153,11 @@ pub fn game_update(state: State<LibraryState>, id: i64, patch: repo::GamePatch) 
 /// Lance une actualisation dans un fil dédié ; la progression est émise sur
 /// l'événement `scan://progress`. Une seule actualisation à la fois.
 #[tauri::command]
-pub async fn library_scan(app: AppHandle, folder_ids: Option<Vec<i64>>) -> Res<scan::ScanSummary> {
+pub async fn library_scan(app: AppHandle, folder_ids: Option<Vec<i64>>, lang: Option<String>) -> Res<scan::ScanSummary> {
+    // nom des jeux PS5 dans la langue de l'interface (param.json en donne plusieurs)
+    if let Some(l) = lang.as_deref() {
+        crate::scanner::folder_game::set_language(l);
+    }
     let state = app.state::<LibraryState>();
     if state.scanning.swap(true, Ordering::SeqCst) {
         return Err(LibraryError::ScanRunning.to_string());
@@ -182,6 +186,24 @@ pub async fn library_scan(app: AppHandle, folder_ids: Option<Vec<i64>>) -> Res<s
 #[tauri::command]
 pub fn library_scan_cancel(state: State<LibraryState>) {
     state.cancel.store(true, Ordering::SeqCst);
+}
+
+/// Fichiers repérés dans un format qu'aucun émulateur ne lit, par console et extension.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Unreadable {
+    pub platform_id: String,
+    pub ext: String,
+    pub count: i64,
+}
+
+#[tauri::command]
+pub fn library_unreadable(state: State<LibraryState>) -> Res<Vec<Unreadable>> {
+    state.with(|c| {
+        let mut st = c.prepare("SELECT platform_id, ext, count(*) FROM unreadable_files GROUP BY platform_id, ext ORDER BY 3 DESC")?;
+        let rows = st.query_map([], |r| Ok(Unreadable { platform_id: r.get(0)?, ext: r.get(1)?, count: r.get(2)? }))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    })
 }
 
 /// Fichiers .iso qui attendent qu'on dise de quelle console ils sont.

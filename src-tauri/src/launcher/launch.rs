@@ -48,7 +48,9 @@ pub fn diagnose(seconds: u64, exit_code: Option<i32>, stderr_tail: &str, emulato
     if seconds >= QUICK_EXIT_SECONDS || !failed {
         return None;
     }
-    let detail = stderr_tail.lines().map(str::trim).rfind(|l| !l.is_empty());
+    // dernière ligne parlante : les traces de débogage (« [DEBUG] … » de SharpEmu) n'expliquent rien
+    let noise = |l: &str| ["[DEBUG]", "[TRACE]", "[INFO]", "[debug]", "[trace]", "[info]"].iter().any(|p| l.starts_with(p));
+    let detail = stderr_tail.lines().map(str::trim).rfind(|l| !l.is_empty() && !noise(l));
     let code = exit_code.map(|c| format!(" (code {c})")).unwrap_or_default();
     Some(match detail {
         Some(d) => format!("{emulator} s'est fermé aussitôt{code} : « {} ».", d.chars().take(160).collect::<String>()),
@@ -66,6 +68,7 @@ pub fn start(db_path: &Path, plan: &LaunchPlan) -> Result<(std::process::Child, 
     // ouverte pendant toute sa vie
     let stderr = if plan.detached { Stdio::null() } else { Stdio::piped() };
     cmd.args(&plan.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(stderr);
+    cmd.envs(plan.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     if let Some(dir) = exe.parent() {
         // les émulateurs portables cherchent leur configuration à côté de l'exécutable
         cmd.current_dir(dir);
@@ -259,5 +262,8 @@ mod tests {
         let e = diagnose(1, Some(3), "init\nBIOS introuvable\n\n", "PCSX2").unwrap();
         assert!(e.contains("PCSX2") && e.contains("code 3") && e.contains("BIOS introuvable"), "{e}");
         assert!(diagnose(2, None, "", "melonDS").unwrap().contains("BIOS"));
+        // SharpEmu : la ligne de débogage finale n'est pas l'explication
+        let e = diagnose(1, Some(3), "Erreur : eboot.bin illisible\n[DEBUG] Running in mitigated child process (CET/CFG disabled).\n", "SharpEmu").unwrap();
+        assert!(e.contains("eboot.bin illisible") && !e.contains("DEBUG"), "{e}");
     }
 }

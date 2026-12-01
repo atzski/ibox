@@ -297,6 +297,14 @@ pub fn game_launch(app: AppHandle, game_id: i64) -> Res<Running> {
     }
     let lib = app.state::<LibraryState>();
     let plan = lib.with(|c| repo::plan(c, game_id).map_err(lib_err))?;
+    // XSEmu : prérequis bloquants expliqués avant le lancement, profil Series S/X par défaut
+    if plan.profile_id == "xsemu" {
+        let exe_dir = std::path::Path::new(&plan.exe).parent();
+        if let Some(message) = crate::emulators::nextgen::blocking_message(&plan.platform_id, &plan.profile_id, exe_dir) {
+            return Err(message);
+        }
+        crate::emulators::nextgen::prepare_xsemu(std::path::Path::new(&plan.game_path));
+    }
     let db_path = lib.db_path().to_path_buf();
     let (child, session_id) = launch::start(&db_path, &plan).map_err(|e| e.to_string())?;
 

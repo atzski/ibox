@@ -11,9 +11,10 @@
  * jeu : `[data-focus-id="game:<id>"]` (grille, rangées) ou `[data-cover-flight="<id>"]`. La
  * manette et le clavier passent aussi par un clic. Une origine trop ancienne est ignorée.
  */
-import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { motion, useIsPresent } from "motion/react";
+import { useIsPresent } from "motion/react";
+import { create } from "zustand";
 import { useReducedMotion } from "@/app/shellState";
 
 interface Origin { gameId: string; rect: DOMRect; src: string; at: number }
@@ -101,12 +102,62 @@ function flyBack(gameId: string, from: DOMRect, reduced: boolean) {
   requestAnimationFrame(seek);
 }
 
+/**
+ * Vol en cours, partagé avec la visionneuse 3D de la fiche. Créer le boîtier 3D (contexte WebGL,
+ * textures, shaders) occupe la carte graphique ~100 à 250 ms : pendant le vol, la jaquette
+ * saccadait (mesuré : trois trous de 110, 55 et 55 ms en plein vol). La visionneuse attend donc
+ * que la jaquette soit posée (`landed`) pour se créer, et la jaquette reste posée, immobile,
+ * jusqu'à ce que le boîtier soit dessiné (`caseReady`), puis s'y fond.
+ */
+interface FlightState { gameId: string | null; landed: boolean; caseReady: boolean }
+export const useCoverFlight = create<FlightState>(() => ({ gameId: null, landed: false, caseReady: false }));
+
+/** Le boîtier de `gameId` est dessiné (ou n'aura pas de 3D) : la jaquette posée peut s'effacer. */
+export function markCoverCaseReady(gameId: string): void {
+  const s = useCoverFlight.getState();
+  if (s.gameId === gameId && !s.caseReady) useCoverFlight.setState({ caseReady: true });
+}
+
+/**
+ * La visionneuse 3D de `gameId` doit-elle attendre la fin du vol de la jaquette ? Décidé dès le
+ * premier rendu de la fiche (l'origine notée au clic), avant que le vol ne parte : sinon le
+ * boîtier commencerait à se créer dans la même image. Filet : jamais plus d'une seconde.
+ */
+export function useCoverFlightHold(gameId: string): boolean {
+  const reduced = useReducedMotion();
+  const [held, setHeld] = useState(() => !reduced && hasCoverOrigin(gameId));
+  const landed = useCoverFlight((s) => s.gameId === gameId && s.landed);
+  useEffect(() => {
+    if (!held) return;
+    if (landed) { setHeld(false); return; }
+    const t = window.setTimeout(() => setHeld(false), 1000);
+    return () => window.clearTimeout(t);
+  }, [held, landed]);
+  return held;
+}
+
+/** Une origine récente est-elle notée pour ce jeu ? (sans la consommer) */
+function hasCoverOrigin(gameId: string): boolean {
+  return !!origin && origin.gameId === gameId && performance.now() - origin.at <= MAX_AGE;
+}
+
+/** Durée du vol (ms) et attente maximale du boîtier une fois posée (rendu lent, contexte refusé). */
+const FLIGHT_MS = 560;
+const HOLD_MAX_MS = 900;
+
 interface Flight { src: string; to: { left: number; top: number; width: number; height: number }; from: { x: number; y: number; sx: number; sy: number } }
 
-/** La jaquette qui vole jusqu'à `target` (la zone du boîtier), puis s'efface. */
+/** La jaquette qui vole jusqu'à `target` (la zone du boîtier), s'y pose, puis se fond dans le boîtier. */
 export function CoverFlight({ gameId, target }: { gameId: string; target: RefObject<HTMLElement | null> }) {
   const reduced = useReducedMotion();
   const [flight, setFlight] = useState<Flight | null>(null);
+  const img = useRef<HTMLImageElement>(null);
+  const caseReady = useCoverFlight((s) => s.gameId === gameId && s.caseReady);
+  const [landed, setLanded] = useState(false);
+  // la fiche part (ou change de jeu) : plus de vol en cours pour la visionneuse
+  useEffect(() => () => {
+    if (useCoverFlight.getState().gameId === gameId) useCoverFlight.setState({ gameId: null, landed: false, caseReady: false });
+  }, [gameId]);
   // la fiche se ferme : la jaquette retourne à sa place
   const present = useIsPresent();
   useEffect(() => {
@@ -134,6 +185,7 @@ export function CoverFlight({ gameId, target }: { gameId: string; target: RefObj
       if (width > box.width * 0.8) { width = box.width * 0.8; height = width / ratio; }
       const to = { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
       flown.set(gameId, o.src);
+      useCoverFlight.setState({ gameId, landed: false, caseReady: false });
       setFlight({
         src: o.src,
         to,
@@ -144,29 +196,72 @@ export function CoverFlight({ gameId, target }: { gameId: string; target: RefObj
     return () => cancelAnimationFrame(frame);
   }, [gameId, target, reduced]);
 
+  // Vol : animation du navigateur (carte graphique), transformations seulement. Le ressort est
+  // échantillonné en images clés : il ne dépend plus du fil principal, occupé à monter la fiche.
+  useLayoutEffect(() => {
+    const el = img.current;
+    if (!flight || !el) return;
+    const anim = el.animate(flightKeyframes(flight.from), { duration: FLIGHT_MS, easing: "linear" });
+    anim.onfinish = () => {
+      setLanded(true);
+      if (useCoverFlight.getState().gameId === gameId) useCoverFlight.setState({ landed: true });
+    };
+    return () => anim.cancel();
+  }, [flight, gameId]);
+  // posée : elle se fond dans le boîtier dès qu'il est dessiné (ou au bout de HOLD_MAX_MS)
+  const [fading, setFading] = useState(false);
+  useEffect(() => {
+    if (!landed || fading) return;
+    if (caseReady) { setFading(true); return; }
+    const t = window.setTimeout(() => setFading(true), HOLD_MAX_MS);
+    return () => window.clearTimeout(t);
+  }, [landed, caseReady, fading]);
+  useEffect(() => {
+    const el = img.current;
+    if (!fading || !el) return;
+    const anim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "forwards" });
+    anim.onfinish = () => { setFlight(null); setFading(false); setLanded(false); };
+    return () => anim.cancel();
+  }, [fading]);
+
   if (!flight) return null;
-  const { to, from } = flight;
+  const { to } = flight;
   return createPortal(
-    <motion.img
+    <img
+      ref={img}
       src={flight.src}
       alt=""
       aria-hidden
       draggable={false}
-      initial={{ x: from.x, y: from.y, scaleX: from.sx, scaleY: from.sy, opacity: 1, rotate: 0 }}
-      animate={{ x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 0, rotate: [0, -1.5, 0] }}
-      transition={{
-        x: { type: "spring", stiffness: 210, damping: 26, mass: 0.9 },
-        y: { type: "spring", stiffness: 210, damping: 26, mass: 0.9 },
-        scaleX: { type: "spring", stiffness: 210, damping: 26, mass: 0.9 },
-        scaleY: { type: "spring", stiffness: 210, damping: 26, mass: 0.9 },
-        rotate: { duration: 0.55, ease: [0.22, 1, 0.36, 1] },
-        // visible pendant le vol, puis fondue dans le boîtier qui apparaît dessous
-        opacity: { duration: 0.32, delay: 0.42, ease: [0.4, 0, 0.2, 1] },
-      }}
-      onAnimationComplete={() => setFlight(null)}
       className="pointer-events-none fixed z-[250] rounded-[0.7rem] object-cover shadow-[0_24px_48px_-16px_rgba(40,20,30,0.55)] will-change-transform"
-      style={{ left: to.left, top: to.top, width: to.width, height: to.height, transformOrigin: "0 0" }}
+      style={{ left: to.left, top: to.top, width: to.width, height: to.height, transformOrigin: "0 0", transform: flightTransform(flight.from, 0, 0) }}
     />,
     document.body,
   );
+}
+
+/** Ressort du vol (raideur 210, amortissement 26, masse 0,9 : presque critique), de 0 à 1. */
+function flightSpring(t: number): number {
+  const k = 210, c = 26, m = 0.9;
+  const w = Math.sqrt(k / m), z = c / (2 * Math.sqrt(k * m));
+  const wd = w * Math.sqrt(1 - z * z);
+  return 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t));
+}
+
+function flightTransform(from: Flight["from"], p: number, rotate: number): string {
+  const q = 1 - p;
+  return `translate(${from.x * q}px, ${from.y * q}px) scale(${from.sx + (1 - from.sx) * p}, ${from.sy + (1 - from.sy) * p}) rotate(${rotate}deg)`;
+}
+
+/** Images clés du vol : ressort sur la place et la taille, petite bascule (-1,5°) à mi-course. */
+export function flightKeyframes(from: Flight["from"], steps = 40): Keyframe[] {
+  const out: Keyframe[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const p = i === steps ? 1 : flightSpring((u * FLIGHT_MS) / 1000);
+    // bascule : 0 → -1,5° → 0, courbe douce
+    const rotate = -1.5 * Math.sin(Math.PI * Math.min(1, u / 0.9));
+    out.push({ offset: u, transform: i === steps ? "none" : flightTransform(from, p, +rotate.toFixed(3)) });
+  }
+  return out;
 }

@@ -34,7 +34,15 @@ export function HomeTabs() {
   return (
     <div className="flex items-center gap-2 rounded-full bg-white py-1 pr-2 pl-2 shadow-[0_4px_0_light-dark(color-mix(in_srgb,var(--key-line)_12%,transparent),rgba(0,0,0,0.35))]">
       <span aria-hidden className="opacity-80">{key("lb", "Q")}</span>
-      <div role="tablist" aria-label="Accueil" className="flex gap-1">
+      <div role="tablist" aria-label="Accueil" className="relative flex gap-1">
+        {/* la pastille fraise glisse d'un onglet à l'autre : transition CSS de transformation, calculée
+            par la carte graphique (en `layoutId`, elle était recalculée image par image sur le fil
+            principal, et saccadait pendant que l'onglet Consoles se construit) */}
+        <span
+          aria-hidden
+          className={`pointer-events-none absolute top-0 left-0 h-10 w-12 rounded-full bg-[var(--brand)] shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line),0_3px_0_var(--key-line)] ${reduced ? "" : "transition-transform duration-[420ms] ease-[var(--ease-spring)]"}`}
+          style={{ transform: `translateX(${Math.max(0, TABS.findIndex((t) => t.id === tab)) * 3.25}rem)` }}
+        />
         {TABS.map((t) => {
           const on = tab === t.id;
           return (
@@ -48,14 +56,6 @@ export function HomeTabs() {
               onClick={() => { if (!on) { playHomeTabSound(t.id); set(t.id); } }}
               className={`ibox-focusable relative grid h-10 w-12 place-items-center rounded-full transition-colors duration-200 [--ring-radius:999px] ${on ? "text-[var(--brand-on)] [--icon-facet:#ffffffa0]" : "text-ink-soft hover:bg-cream-deep"}`}
             >
-              {/* la pastille fraise glisse d'un onglet à l'autre (comme celle des marques) */}
-              {on && (
-                <motion.span
-                  layoutId="home-tab-pill"
-                  transition={reduced ? { duration: 0 } : SPRING.snappy}
-                  className="absolute inset-0 rounded-full bg-[var(--brand)] shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line),0_3px_0_var(--key-line)]"
-                />
-              )}
               {/* l'icône choisie fait un petit saut en recevant la pastille */}
               <motion.span
                 className="relative grid place-items-center"

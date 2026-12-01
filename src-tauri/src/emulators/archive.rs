@@ -1,4 +1,4 @@
-//! Extraction sûre d'une archive (.zip, .7z) dans un dossier temporaire isolé :
+//! Extraction sûre d'une archive (.zip, .7z, .tar.xz, .tar.gz) ou d'un programme seul (.exe) dans un dossier temporaire isolé :
 //! aucun chemin absolu, aucun « .. », aucun lien symbolique, taille totale et
 //! nombre de fichiers plafonnés, annulable.
 
@@ -47,7 +47,15 @@ pub fn extract(kind: Archive, archive: &Path, dest: &Path, cancel: &AtomicBool, 
     match kind {
         Archive::Zip => extract_zip(archive, dest, cancel, progress),
         Archive::SevenZ => extract_7z(archive, dest, cancel, progress),
-        Archive::TarXz => extract_tar_xz(archive, dest, cancel, progress),
+        Archive::TarXz => {
+            let file = fs::File::open(archive).map_err(|e| super::download::disk_message(&e))?;
+            extract_tar(lzma_rust2::XzReader::new(std::io::BufReader::new(file), true), dest, cancel, progress)
+        }
+        Archive::TarGz => {
+            let file = fs::File::open(archive).map_err(|e| super::download::disk_message(&e))?;
+            extract_tar(flate2::read::GzDecoder::new(std::io::BufReader::new(file)), dest, cancel, progress)
+        }
+        Archive::Exe => place_exe(archive, dest),
     }
 }
 
@@ -56,6 +64,10 @@ pub fn kind_for(file_name: &str) -> Option<Archive> {
     let n = file_name.to_ascii_lowercase();
     if n.ends_with(".xz") && n.contains(".tar") {
         Some(Archive::TarXz)
+    } else if n.ends_with(".tar.gz") || n.ends_with(".tgz") {
+        Some(Archive::TarGz)
+    } else if n.ends_with(".exe") {
+        Some(Archive::Exe)
     } else if n.ends_with(".zip") {
         Some(Archive::Zip)
     } else if n.ends_with(".7z") {
@@ -65,14 +77,27 @@ pub fn kind_for(file_name: &str) -> Option<Archive> {
     }
 }
 
-/// `.tar.xz` : mêmes refus que le zip (chemins dangereux, liens, taille), droits d'exécution gardés.
-fn extract_tar_xz(archive: &Path, dest: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Stats, String> {
-    let file = fs::File::open(archive).map_err(|e| super::download::disk_message(&e))?;
-    let xz = lzma_rust2::XzReader::new(std::io::BufReader::new(file), true);
-    let mut tar = tar::Archive::new(xz);
+/// Exécutable publié seul (VIctory-NVIDIA : `victory.exe`) : copié tel quel, sous son nom, après
+/// contrôle de la signature d'un programme Windows (`MZ`).
+fn place_exe(file: &Path, dest: &Path) -> Result<Stats, String> {
+    let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let rel = safe_relative(&name).filter(|r| r.components().count() == 1).ok_or_else(|| format!("nom de programme refusé : « {name} »"))?;
+    let mut head = [0u8; 2];
+    fs::File::open(file).and_then(|mut f| f.read_exact(&mut head)).map_err(|_| "programme téléchargé illisible".to_string())?;
+    if &head != b"MZ" {
+        return Err("le fichier téléchargé n'est pas un programme Windows".into());
+    }
+    let bytes = fs::copy(file, dest.join(rel)).map_err(|e| super::download::disk_message(&e))?;
+    Ok(Stats { files: 1, bytes })
+}
+
+/// `.tar.xz` et `.tar.gz` : mêmes refus que le zip (chemins dangereux, liens, taille), droits
+/// d'exécution gardés.
+fn extract_tar<R: Read>(reader: R, dest: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Stats, String> {
+    let mut tar = tar::Archive::new(reader);
     let mut stats = Stats::default();
-    for entry in tar.entries().map_err(|_| "archive tar.xz illisible".to_string())? {
-        let mut entry = entry.map_err(|_| "archive tar.xz endommagée".to_string())?;
+    for entry in tar.entries().map_err(|_| "archive tar illisible".to_string())? {
+        let mut entry = entry.map_err(|_| "archive tar endommagée".to_string())?;
         let kind = entry.header().entry_type();
         let name = entry.path().map_err(|_| "nom de fichier illisible".to_string())?.to_string_lossy().into_owned();
         if kind.is_symlink() || kind.is_hard_link() {
@@ -279,6 +304,79 @@ mod tests {
         let err = extract(Archive::TarXz, &evil, &t.path().join("out2"), &AtomicBool::new(false), &mut |_| {}).unwrap_err();
         assert!(err.contains("dangereux"), "{err}");
         assert!(!t.path().join("evil").exists());
+    }
+
+    /// `.tar.gz` (versions Linux de KytyPS5 et SharpEmu) : fabriqué ici, avec un lien et une traversée.
+    fn make_tar_gz(path: &Path, entries: &[(&str, &[u8], u32)], symlink: Option<(&str, &str)>) {
+        let gz = flate2::write::GzEncoder::new(fs::File::create(path).unwrap(), flate2::Compression::fast());
+        let mut b = tar::Builder::new(gz);
+        for (name, data, mode) in entries {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(data.len() as u64);
+            h.set_mode(*mode);
+            h.set_entry_type(tar::EntryType::Regular);
+            // chemin écrit à la main : `set_path` refuse « .. », une archive hostile ne s'en prive pas
+            let raw = &mut h.as_old_mut().name;
+            raw[..name.len()].copy_from_slice(name.as_bytes());
+            h.set_cksum();
+            b.append(&h, *data).unwrap();
+        }
+        if let Some((name, target)) = symlink {
+            let mut h = tar::Header::new_gnu();
+            h.set_entry_type(tar::EntryType::Symlink);
+            h.set_size(0);
+            h.set_path(name).unwrap();
+            h.set_link_name(target).unwrap();
+            h.set_cksum();
+            b.append(&h, &[][..]).unwrap();
+        }
+        b.into_inner().unwrap().finish().unwrap();
+    }
+
+    #[test]
+    fn tar_gz_linux_extrait_avec_ses_droits() {
+        let t = tempfile::tempdir().unwrap();
+        assert!(matches!(kind_for("KytyPS5-2026-11-30-8b857b3-Linux-x86_64.tar.gz"), Some(Archive::TarGz)));
+        assert!(matches!(kind_for("sharpemu-0.0.8-release.2-linux-x64.tar.gz"), Some(Archive::TarGz)));
+        let ok = t.path().join("kyty.tar.gz");
+        make_tar_gz(&ok, &[("./kyty_emulator", b"\x7fELF", 0o755), ("./qt.conf", b"[Paths]", 0o644)], None);
+        let dest = t.path().join("out");
+        let stats = extract(Archive::TarGz, &ok, &dest, &AtomicBool::new(false), &mut |_| {}).unwrap();
+        assert_eq!(stats.files, 2);
+        assert!(dest.join("kyty_emulator").is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(dest.join("kyty_emulator")).unwrap().permissions().mode() & 0o777, 0o755);
+        }
+        let evil = t.path().join("evil.tar.gz");
+        make_tar_gz(&evil, &[("../../evil", b"x", 0o755)], None);
+        let err = extract(Archive::TarGz, &evil, &t.path().join("o2"), &AtomicBool::new(false), &mut |_| {}).unwrap_err();
+        assert!(err.contains("dangereux"), "{err}");
+        let link = t.path().join("link.tar.gz");
+        make_tar_gz(&link, &[("a", b"x", 0o644)], Some(("b", "/etc/passwd")));
+        let err = extract(Archive::TarGz, &link, &t.path().join("o3"), &AtomicBool::new(false), &mut |_| {}).unwrap_err();
+        assert!(err.contains("lien"), "{err}");
+        let bad = t.path().join("faux.tar.gz");
+        fs::write(&bad, b"pas une archive").unwrap();
+        assert!(extract(Archive::TarGz, &bad, &t.path().join("o4"), &AtomicBool::new(false), &mut |_| {}).is_err());
+    }
+
+    #[test]
+    fn programme_seul_copie_tel_quel() {
+        let t = tempfile::tempdir().unwrap();
+        assert!(matches!(kind_for("victory.exe"), Some(Archive::Exe)));
+        let exe = t.path().join("victory.exe");
+        fs::write(&exe, b"MZ\x90\x00programme").unwrap();
+        let dest = t.path().join("out");
+        let s = extract(Archive::Exe, &exe, &dest, &AtomicBool::new(false), &mut |_| {}).unwrap();
+        assert_eq!(s.files, 1);
+        assert_eq!(fs::read(dest.join("victory.exe")).unwrap(), fs::read(&exe).unwrap());
+        // une page d'erreur HTML enregistrée sous ce nom n'est pas un programme
+        let html = t.path().join("autre.exe");
+        fs::write(&html, b"<html>").unwrap();
+        let err = extract(Archive::Exe, &html, &t.path().join("o2"), &AtomicBool::new(false), &mut |_| {}).unwrap_err();
+        assert!(err.contains("programme Windows"), "{err}");
     }
 
     #[test]

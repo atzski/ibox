@@ -2296,11 +2296,12 @@ dependencies = [
 
 [[package]]
 name = "ibox"
-version = "1.0.44"
+version = "1.0.45"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
  "ed25519-dalek",
+ "flate2",
  "getrandom 0.3.4",
  "gif",
  "imagesize",

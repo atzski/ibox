@@ -76,7 +76,7 @@ export function SystemPage() {
             <AddToSteamButton />
           </Row>
         )}
-        <Row label="Assistant de configuration" note={platform.android ? "Langue, profil et dossiers de jeux" : linux ? "Dossiers, émulateurs, clés Steam et SteamGridDB" : "Dossiers, émulateurs, clés Steam et SteamGridDB, comportement dans Windows"}>
+        <Row label="Assistant de configuration" note={platform.android ? "Langue, profil et dossiers de jeux" : linux ? "Dossiers, émulateurs, jeux PC et clés gratuites" : "Dossiers, émulateurs, jeux PC, clés gratuites et comportement dans Windows"}>
           <Button icon="sparkle" onClick={() => s.set("setupDone", false)}>
             Relancer
           </Button>

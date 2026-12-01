@@ -395,6 +395,35 @@
         "playstation 3",
         "rpcs3"
       ]
+    },
+    "ps4": {
+      "extensions": [],
+      "folderHints": [
+        "ps4",
+        "playstation 4",
+        "shadps4"
+      ]
+    },
+    "ps5": {
+      "extensions": [
+        ".zar"
+      ],
+      "folderHints": [
+        "ps5",
+        "playstation 5",
+        "kytyps5"
+      ]
+    },
+    "xboxseries": {
+      "extensions": [],
+      "folderHints": [
+        "xbox series",
+        "xbox series x",
+        "xbox series s",
+        "xsx",
+        "xss",
+        "series x"
+      ]
     }
   }
 }

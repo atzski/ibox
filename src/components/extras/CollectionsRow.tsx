@@ -1,4 +1,5 @@
-import { IMAGE_FILL, type ImageScale } from "@/services/homeTiles";
+import { DECOR_SCALE_EVENT, IMAGE_FILL, decorScale, scaleDecorTiles, type ImageScale } from "@/services/homeTiles";
+import { useSettings } from "@/services/settings";
 import { compat } from "@/theme/cssCompat";
 import { saved } from "@/services/saved";
 import { TWEEN } from "@/motion/tokens";
@@ -229,7 +230,8 @@ function CollectionCard({ collection: c, items, onOpen, onEdit, draft, images, f
         ) : look !== "grid" && look !== "plain" && (hero && <GameHero game={hero} className={`absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-105 ${look === "hero" ? "opacity-100" : "opacity-45 mix-blend-luminosity"}`} />)}
         {shade > 0 && <span aria-hidden className="absolute inset-0" style={{ background: compat(`linear-gradient(180deg, transparent 20%, color-mix(in oklab, ${c.color} ${100 - shade}%, #0b0f1d) 100%)`) }} />}
         {look === "grid" ? (
-          <span className="absolute inset-x-3 top-3 grid grid-cols-6 gap-1.5">
+          // au plus 5rem par jaquette : dans une case large (taille libre) la mosaïque ne déborde pas en bas
+          <span className="absolute inset-x-3 top-3 grid grid-cols-[repeat(6,minmax(0,5rem))] gap-1.5">
             {covers.map((g) => <span key={g.id} className="aspect-[3/4] overflow-hidden rounded-md shadow-sm ring-1 ring-[#ffffff80]"><CoverImage game={g} className="size-full" /></span>)}
           </span>
         ) : look === "fan" ? (
@@ -1191,7 +1193,18 @@ export function ImagePicker({ onPicked }: { onPicked: (pick: DecorPick) => void 
 function DecorEditor({ decor, onClose }: { decor: Collection | null; onClose: () => void }) {
   const { create, remove, list } = useCollections();
   const setStyle = useCollectionStyles((s) => s.setStyle);
-  const [size, setSize] = useState<DecorSize>((decor && useCollectionStyles.getState().styles[decor.id]?.decorSize) || "m");
+  // la taille que montre l'accueil : celle de la case (Petit, Moyen, Grand de la personnalisation)
+  const [size, setSize] = useState<DecorSize>(() => (decor ? decorScale(useSettings.getState().homeLayout, decor.id, useCollectionStyles.getState().styles[decor.id]?.decorSize) : "m"));
+  // la taille va aussi sur les cases de cette décoration : la leur passait avant, la fenêtre
+  // semblait sans effet une fois la taille réglée depuis l'accueil
+  const applySize = (id: number) => {
+    const st = useSettings.getState();
+    if (st.homeLayout) {
+      const next = scaleDecorTiles(st.homeLayout, id, size);
+      if (next !== st.homeLayout) st.set("homeLayout", next);
+    }
+    window.dispatchEvent(new CustomEvent(DECOR_SCALE_EVENT, { detail: { id, scale: size } }));
+  };
   const [pick, setPick] = useState<DecorPick | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -1201,6 +1214,7 @@ function DecorEditor({ decor, onClose }: { decor: Collection | null; onClose: ()
   const save = async () => {
     if (!pick && decor) {
       setStyle(decor.id, { ...useCollectionStyles.getState().styles[decor.id], decorSize: size });
+      applySize(decor.id);
       saved();
       return onClose();
     }
@@ -1213,6 +1227,7 @@ function DecorEditor({ decor, onClose }: { decor: Collection | null; onClose: ()
       if (pick.kind === "url") await invoke("collection_art_set", { id, kind: "icon", url: pick.url });
       else await invoke("collection_art_import", new Uint8Array(await pick.file.arrayBuffer()), { headers: { "x-id": String(id), "x-kind": "icon" } });
       setStyle(id, { ...useCollectionStyles.getState().styles[id], decor: true, iconStamp: Date.now(), decorSize: size });
+      applySize(id);
       saved();
       onClose();
     } catch (err) {

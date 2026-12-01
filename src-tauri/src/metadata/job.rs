@@ -374,6 +374,17 @@ impl Job<'_> {
                 Err(e) => return Err(e),
             }
         }
+
+        // Jeu en dossier (PS5, PS4, Xbox Series) : images livrées avec le jeu, en secours de ce
+        // que les sources n'ont pas trouvé (fond : pic0.png ; jaquette : icon0.png ou logo)
+        let local = crate::scanner::folder_game::local_images(std::path::Path::new(&game.path));
+        if !local.is_empty() {
+            let n = save_local_art(&self.store, conn, game.id, &local, |kind| Ok(self.may_write(conn, game.id, kind)? && !has_media(conn, game.id, kind)?))?;
+            if n > 0 {
+                downloaded += n;
+                ambiguous = false;
+            }
+        }
         Ok((downloaded, ambiguous))
     }
 
@@ -515,6 +526,36 @@ impl Job<'_> {
     fn download(&self, url: &str) -> Result<Vec<u8>> {
         download_image(self.http, url)
     }
+}
+
+/// Enregistre les images livrées avec un jeu en dossier là où il en manque (`wanted`). Renvoie 1
+/// si la jaquette a été posée.
+fn save_local_art(
+    store: &crate::metadata::media::MediaStore,
+    conn: &Connection,
+    game_id: i64,
+    local: &[(&'static str, std::path::PathBuf)],
+    wanted: impl Fn(MediaKind) -> Result<bool>,
+) -> Result<usize> {
+    let mut front = 0;
+    for (kind, path) in local {
+        let kind = match *kind {
+            "hero" => MediaKind::Hero,
+            _ => MediaKind::Front,
+        };
+        if !wanted(kind)? {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(path) else { continue };
+        if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
+            continue;
+        }
+        let reference = format!("local://{}", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+        if store.save(conn, game_id, kind, 0, &bytes, "local", Some(&reference)).is_ok() {
+            front += usize::from(kind == MediaKind::Front);
+        }
+    }
+    Ok(front)
 }
 
 pub fn download_image(http: &Http, url: &str) -> Result<Vec<u8>> {

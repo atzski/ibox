@@ -93,6 +93,10 @@ pub fn plan(app: &AppHandle, game_id: i64) -> Result<LaunchPlan, String> {
         args: vec![g.rom.to_string_lossy().to_string()],
         per_game: false,
         detached: false,
+        profile_id: String::new(),
+        platform_id: String::new(),
+        game_path: String::new(),
+        env: Vec::new(),
     })
 }
 

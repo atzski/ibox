@@ -102,6 +102,8 @@ pub fn scan(
 
     // 2. Parcours (lecture seule)
     let mut items: Vec<Item> = Vec::new();
+    // formats repérés mais illisibles (.pkg, .xvc…), par dossier parcouru
+    let mut unreadable: Vec<(i64, PathBuf, &'static str, String)> = Vec::new();
     for (fi, folder) in folders.iter().enumerate() {
         check()?;
         on_progress(Progress { phase: "walk", done: fi, total: folders.len(), current: Some(folder.root.display().to_string()) });
@@ -110,7 +112,9 @@ pub fn scan(
             summary.errors.push(format!("Dossier inaccessible : {}", folder.root.display()));
             continue;
         }
-        let (files, errors) = walk::collect(&folder.root, true);
+        let walked = walk::collect_all(&folder.root, true);
+        let (files, errors) = (walked.files, walked.errors);
+        unreadable.extend(walked.unreadable.into_iter().map(|(p, platform, ext)| (folder.id, p, platform, ext)));
         summary.errors.extend(errors.into_iter().map(|e| format!("{} : {}", e.path.display(), e.message)));
         items.extend(
             scanner::accept(walk::group(files))
@@ -144,6 +148,17 @@ pub fn scan(
             match fingerprint::fingerprint(&main.path) {
                 Ok(fp) => item.fingerprint = Some(fp),
                 Err(e) => summary.errors.push(format!("{} : {e}", main.path.display())),
+            }
+        }
+        // jeu en dossier dont la mise à jour arrive après lui : elle devient le fichier lancé et
+        // l'ancien fichier repère (déjà connu) lui est rattaché. C'est le même jeu : on reprend
+        // son empreinte pour que le rapprochement y voie un déplacement, pas un nouveau jeu (temps
+        // de jeu, favori et émulateur choisi gardés)
+        if prev.is_none() {
+            let heir = item.entry.parts.iter().find_map(|p| known_by_key.get(&path_key(&p.path.to_string_lossy())).map(|(_, k)| k.fingerprint.clone()));
+            if let Some(Some(fp)) = heir {
+                item.fingerprint = Some(fp);
+                item.changed = true;
             }
         }
     }
@@ -245,7 +260,14 @@ pub fn scan(
     for f in &folders {
         if f.root.is_dir() {
             tx.execute("UPDATE folders SET last_scan_at = ?2 WHERE id = ?1", params![f.id, now])?;
+            tx.execute("DELETE FROM unreadable_files WHERE folder_id = ?1", [f.id])?;
         }
+    }
+    for (folder_id, path, platform, ext) in &unreadable {
+        tx.execute(
+            "INSERT OR REPLACE INTO unreadable_files (path, folder_id, platform_id, ext, seen_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![path.to_string_lossy(), folder_id, platform, ext, now],
+        )?;
     }
     tx.execute(
         "INSERT INTO scan_runs (started_at, finished_at, added, updated, moved, missing, duplicates, errors)
@@ -310,6 +332,19 @@ fn identify_item(item: &Item, folder: &ScanFolder) -> Option<Identification> {
         folder_platform: folder.platform_id.as_deref(),
         parent_dirs: parents.iter().map(String::as_str).collect(),
     };
+    // jeu en dossier (PS5, PS4, Xbox Series) : son fichier de description fait foi
+    if scanner::folder_game::is_marker(main) {
+        return scanner::folder_game::identify(main).map(|f| Identification {
+            platform_id: f.platform_id.to_string(),
+            title: f.title,
+            serial: f.serial,
+            region: None,
+            disc: None,
+            method: if f.described { IdMethod::Header } else { IdMethod::Folder },
+            confidence: if f.described { 0.98 } else { 0.8 },
+            alternatives: Vec::new(),
+        });
+    }
     let header = scanner::read_header(header_target(&item.entry));
     identify::identify(main, header.as_ref(), &ctx)
 }
@@ -529,6 +564,87 @@ mod tests {
         let s = run(&mut conn);
         assert_eq!(s.reappeared, 1);
         assert_eq!(games(&conn).iter().filter(|g| g.status == "missing").count(), 0);
+    }
+
+    /// PS5, PS4 et Xbox Series en dossiers synthétiques (aucun contenu réel) : un dossier = un jeu,
+    /// la mise à jour rejoint le jeu, les DLC et l'intérieur des jeux ne sont pas parcourus.
+    #[test]
+    fn jeux_en_dossier_ps5_ps4_xbox_series() {
+        use crate::scanner::folder_game::tests::{ps4_game, ps5_game, xbox_game};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let param = |id: &str, version: &str, fr: &str| {
+            format!(r#"{{"applicationCategoryType":0,"titleId":"{id}","contentVersion":"{version}","localizedParameters":{{"defaultLanguage":"en-US","en-US":{{"titleName":"Test {id}"}},"fr-FR":{{"titleName":"{fr}"}}}}}}"#)
+        };
+        crate::scanner::folder_game::set_language("fr");
+        let base = ps5_game(&root.join("PS5/Astro Bot [PPSA99901]"), &param("PPSA99901", "01.000.000", "Jeu d'essai"));
+        // milliers de fichiers dans un vrai jeu : ici, un faux disque et un jeu imbriqué, jamais lus
+        fs::write(root.join("PS5/Astro Bot [PPSA99901]/data.iso"), b"x").unwrap();
+        ps5_game(&root.join("PS5/Astro Bot [PPSA99901]/inner"), &param("PPSA99999", "01.000.000", "Intérieur"));
+        let update = ps5_game(&root.join("PS5/Astro Bot Update"), &param("PPSA99901", "01.010.000", "Jeu d'essai"));
+        let dlc = root.join("PS5/DLC/Pack");
+        fs::create_dir_all(dlc.join("sce_sys")).unwrap();
+        fs::write(dlc.join("sce_sys/param.json"), r#"{"contentId":"IV0000-PPSA99901_00-EXTRAPACK0000000"}"#).unwrap();
+        fs::write(dlc.join("bonus.bin"), b"x").unwrap();
+        ps5_game(&root.join("PS5/Jeux/Sous-dossier/Ghost é"), &param("PPSA99902", "01.000.000", "Fantôme"));
+        fs::write(root.join("PS5/Autre jeu [PPSA99903].zar"), b"zar").unwrap();
+        fs::write(root.join("PS5/paquet.ffpkg"), b"x").unwrap();
+        fs::write(root.join("PS5/paquet.pkg"), b"\x7FCNTxxxx").unwrap();
+        ps4_game(&root.join("PS4/Jeu PS4"), "Jeu PS4", "CUSA99901", "01.00", "gd");
+        xbox_game(&root.join("Xbox/Super Test"), "Scarlett");
+        xbox_game(&root.join("Xbox/Jeu One"), "XboxOne");
+        fs::write(root.join("Xbox/jeu.msixvc"), b"x").unwrap();
+
+        let mut conn = db::open_in_memory().unwrap();
+        repo::add_folder(&conn, root.to_str().unwrap(), None).unwrap();
+        let s = run(&mut conn);
+        assert!(s.errors.is_empty(), "{:?}", s.errors);
+        let g = games(&conn);
+        let mut found: Vec<(String, String, Option<String>)> = g.iter().map(|g| (g.platform_id.clone(), g.title.clone(), g.serial.clone())).collect();
+        found.sort();
+        assert_eq!(
+            found,
+            vec![
+                ("ps4".into(), "Jeu PS4".into(), Some("CUSA99901".into())),
+                ("ps5".into(), "Autre jeu".into(), Some("PPSA99903".into())),
+                ("ps5".into(), "Fantôme".into(), Some("PPSA99902".into())),
+                ("ps5".into(), "Jeu d'essai".into(), Some("PPSA99901".into())),
+                ("xboxseries".into(), "Super Test Game".into(), Some("7952987A".into())),
+            ]
+        );
+        // le jeu et sa mise à jour : un seul jeu, lancé depuis la version la plus récente
+        let astro = g.iter().find(|g| g.serial.as_deref() == Some("PPSA99901")).unwrap();
+        assert_eq!(std::path::PathBuf::from(&astro.file_path), update);
+        let parts: Vec<String> = conn.prepare("SELECT path FROM game_files WHERE game_id = ?1 AND role <> 'main'").unwrap().query_map([astro.id], |r| r.get(0)).unwrap().flatten().collect();
+        assert_eq!(parts.iter().map(std::path::PathBuf::from).collect::<Vec<_>>(), vec![base]);
+        // formats non lisibles : repérés, jamais ajoutés
+        let unread: i64 = conn.query_row("SELECT count(*) FROM unreadable_files", [], |r| r.get(0)).unwrap();
+        assert_eq!(unread, 3);
+        // second scan : rien ne bouge
+        let s = run(&mut conn);
+        assert_eq!((s.added, s.unchanged, s.missing), (0, 5, 0));
+        // mise à jour copiée APRÈS le premier scan : même jeu, jamais un doublon ni « introuvable »
+        let ghost = ps5_game(&root.join("PS5/Jeux/Sous-dossier/Ghost é"), &param("PPSA99902", "01.000.000", "Fantôme"));
+        repo::set_favorite(&conn, g.iter().find(|g| g.serial.as_deref() == Some("PPSA99902")).unwrap().id, true).unwrap();
+        let ghost_update = ps5_game(&root.join("PS5/Ghost MAJ"), &param("PPSA99902", "01.050.000", "Fantôme"));
+        let s = run(&mut conn);
+        assert_eq!((s.added, s.missing, s.moved), (0, 0, 1));
+        let ghosts: Vec<_> = games(&conn).into_iter().filter(|g| g.serial.as_deref() == Some("PPSA99902")).collect();
+        assert_eq!(ghosts.len(), 1);
+        assert!(ghosts[0].favorite && ghosts[0].status == "present");
+        assert_eq!(std::path::PathBuf::from(&ghosts[0].file_path), ghost_update);
+        let _ = ghost;
+        let s = run(&mut conn);
+        assert_eq!((s.added, s.missing), (0, 0));
+        // dossier du jeu renommé : même jeu (empreinte du fichier repère)
+        fs::rename(root.join("PS4/Jeu PS4"), root.join("PS4/Jeu PS4 renommé")).unwrap();
+        let s = run(&mut conn);
+        assert_eq!((s.moved, s.added, s.missing), (1, 0, 0));
+        // jeu supprimé du disque : « introuvable », jamais effacé
+        fs::remove_dir_all(root.join("Xbox/Super Test")).unwrap();
+        let s = run(&mut conn);
+        assert_eq!(s.missing, 1);
+        assert_eq!(fs::read(root.join("PS5/paquet.ffpkg")).unwrap(), b"x", "lecture seule");
     }
 
     #[test]

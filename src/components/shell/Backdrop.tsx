@@ -1,7 +1,7 @@
 import { EASE } from "@/motion/tokens";
 import { useSettings } from "@/services/settings";
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion, useMotionValue, useSpring } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useIsDark, useReducedMotion, useShell } from "@/app/shellState";
 import type { Game } from "@/domain/types";
 import { getArtUrl, getPalette } from "@/art/covers";
@@ -22,6 +22,30 @@ import { backdropLevel, backdropOpacity } from "@/theme/backdropMix";
  * son fond (ou sa jaquette, très floutée) remplit l'écran en fondu, avec un
  * lent mouvement de caméra et une légère parallaxe à la souris.
  */
+/**
+ * Halo de couleur flouté du décor. Changement de teinte (console, jeu, heure) : la nouvelle couleur
+ * se fond par-dessus l'ancienne (opacité, animation du navigateur), au lieu d'animer la couleur
+ * image par image, ce qui repeignait et refloutait ces très grandes surfaces sur le fil principal
+ * pendant 1,1 s à chaque changement d'écran.
+ */
+function Halo({ className, color, opacity }: { className: string; color: string; opacity: number }) {
+  const [layers, setLayers] = useState(() => [{ color, id: 0 }]);
+  const top = layers[layers.length - 1];
+  if (top.color !== color) setLayers([...layers.slice(-1), { color, id: top.id + 1 }]);
+  useEffect(() => {
+    if (layers.length < 2) return;
+    const t = window.setTimeout(() => setLayers((l) => l.slice(-1)), 1150);
+    return () => window.clearTimeout(t);
+  }, [layers]);
+  return (
+    <div className={className} style={{ opacity, transition: "opacity 1.1s cubic-bezier(0.22, 1, 0.36, 1)" }}>
+      {layers.map((l, i) => (
+        <div key={l.id} className={`absolute inset-0 rounded-full ${i > 0 ? "ibox-halo-in" : ""}`} style={{ backgroundColor: l.color }} />
+      ))}
+    </div>
+  );
+}
+
 export function Backdrop({ home = false }: { home?: boolean }) {
   const platform = useShell((s) => s.ambientPlatform);
   const tint = useShell((s) => s.ambientTint);
@@ -75,50 +99,49 @@ export function Backdrop({ home = false }: { home?: boolean }) {
   const b = gameTint?.[1] ?? tint?.[1] ?? (platform ? platform.theme.soft : sky[1]);
   const c = platform ? platform.theme.primary : sky[2];
 
-  // Parallaxe douce : l'image suit un peu le pointeur
-  const px = useMotionValue(0);
-  const py = useMotionValue(0);
-  const sx = useSpring(px, { stiffness: 40, damping: 18 });
-  const sy = useSpring(py, { stiffness: 40, damping: 18 });
+  // Parallaxe douce : l'image suit un peu le pointeur. Transition CSS de transformation (carte
+  // graphique), relancée au plus une fois par image : le ressort de motion réécrivait la
+  // transformation de tout le décor à chaque image sur le fil principal, pendant les transitions
+  const parallax = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (reduced) return;
+    const el = parallax.current;
+    if (reduced || !el) return;
+    let frame = 0;
+    let x = 0;
+    let y = 0;
+    const apply = () => {
+      frame = 0;
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    };
     const onMove = (e: PointerEvent) => {
-      px.set((e.clientX / window.innerWidth - 0.5) * -18);
-      py.set((e.clientY / window.innerHeight - 0.5) * -12);
+      x = (e.clientX / window.innerWidth - 0.5) * -18;
+      y = (e.clientY / window.innerHeight - 0.5) * -12;
+      if (!frame) frame = requestAnimationFrame(apply);
     };
     window.addEventListener("pointermove", onMove, { passive: true });
-    return () => window.removeEventListener("pointermove", onMove);
-  }, [px, py, reduced]);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      cancelAnimationFrame(frame);
+      el.style.transform = "";
+    };
+  }, [reduced]);
 
   // Paramètres › Apparence › Visibilité des fonds : dose de l'image face au voile crème
   const level = backdropLevel(useSettings((s) => s.backdropVisibility));
-  const transition = { duration: 1.1, ease: EASE.out } as const;
 
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden bg-cream">
       {/* décor de couleurs de la palette choisie */}
       <div className="absolute inset-0" style={{ background: "var(--ibox-backdrop, none)" }} />
-      <motion.div
-        className="ibox-drift-a absolute -top-[22vh] -left-[12vw] h-[70vh] w-[60vw] rounded-full blur-[90px]"
-        animate={{ backgroundColor: a, opacity: 0.32 * k }}
-        transition={transition}
-      />
-      <motion.div
-        className="ibox-drift-b absolute -right-[10vw] -bottom-[25vh] h-[75vh] w-[55vw] rounded-full blur-[100px]"
-        animate={{ backgroundColor: b, opacity: 0.4 * k }}
-        transition={transition}
-      />
-      <motion.div
-        className="ibox-drift-c absolute top-[30vh] left-[38vw] h-[40vh] w-[30vw] rounded-full blur-[110px]"
-        animate={{ backgroundColor: c, opacity: 0.18 * k }}
-        transition={transition}
-      />
+      <Halo className="ibox-drift-a absolute -top-[22vh] -left-[12vw] h-[70vh] w-[60vw] rounded-full blur-[90px]" color={a} opacity={0.32 * k} />
+      <Halo className="ibox-drift-b absolute -right-[10vw] -bottom-[25vh] h-[75vh] w-[55vw] rounded-full blur-[100px]" color={b} opacity={0.4 * k} />
+      <Halo className="ibox-drift-c absolute top-[30vh] left-[38vw] h-[40vh] w-[30vw] rounded-full blur-[110px]" color={c} opacity={0.18 * k} />
 
       <AnimatePresence initial={false}>
         {preset && <PresetBackdrop key={`preset|${preset.id}`} preset={preset} reduced={reduced} dark={dark} level={level} />}
       </AnimatePresence>
 
-      <motion.div className="absolute -inset-[3%]" style={{ x: sx, y: sy }}>
+      <div ref={parallax} className="absolute -inset-[3%] transition-transform duration-[1200ms] ease-[cubic-bezier(0.22,1,0.36,1)]">
         <AnimatePresence initial={false}>
           {preset ? null : fixedImage ? (
             <GameBackdrop key={`p|${fixedImage}`} src={fixedImage} hero stage={stage || onHome} dark={dark} reduced={reduced} vivid={onHome} soft={home} level={level} />
@@ -126,7 +149,7 @@ export function Backdrop({ home = false }: { home?: boolean }) {
             shownGame && layer && <GameBackdrop key={layer.key} src={layer.src} hero={layer.hero} stage={stage} dark={dark} reduced={reduced} soft={home} level={level} />
           )}
         </AnimatePresence>
-      </motion.div>
+      </div>
 
       {/* fiche avec illustration : l'image est le décor, les petites formes s'effacent */}
       <div className={`absolute inset-0 transition-opacity duration-700 ${sheetArt ? "opacity-0" : ""}`}>

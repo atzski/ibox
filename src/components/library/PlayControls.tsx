@@ -14,6 +14,8 @@ import { RemotePlayGameDialog } from "@/components/remoteplay/RemotePlayOnline";
 import { isTauri } from "@/services/native";
 import { consoleInfo } from "@/domain/platformCatalog";
 import { useCapability } from "@/services/capabilities";
+import { RecommendBadge, useCurrentCompat, useRecommendation } from "./Recommend";
+import { XboxDeviceChoice } from "./NextgenNotes";
 
 /** « Remote Play » : inviter un ami iNetbox sur ce jeu, sans passer par les paramètres. */
 export function RemotePlayButton({ game, onLaunch, size = "md" }: { game: Game; onLaunch?: () => void; size?: "md" | "lg" }) {
@@ -107,6 +109,9 @@ export function PlayControls({ game, beforeLaunch, row }: { game: Game; beforeLa
   const go = useNav((s) => s.go);
   const { emulator, reason, busy, thisOne, configured, perGame } = usePlayState(game);
   const [choosing, setChoosing] = useState(false);
+  const managedEmulator = emulators.find((e) => e.id === (game.emulatorId ?? platformMap[game.platformId])) ?? null;
+  const rec = useRecommendation(game, managedEmulator, perGame);
+  const compat = useCurrentCompat(game, managedEmulator);
   // Android : pas d'installation d'émulateur pour PC, l'émulateur se choisit dans Paramètres › Consoles
   const pcEmulators = useCapability("pcEmulators");
   const android = usePlatform((p) => !!p.android);
@@ -223,10 +228,13 @@ export function PlayControls({ game, beforeLaunch, row }: { game: Game; beforeLa
             <span>
               avec <span className="font-bold text-ink">{emulator.name}</span>
               {perGame ? " (choisi pour ce jeu)" : ""}
+              {/* état de compatibilité de l'émulateur actuel, quand sa liste le connaît */}
+              {compat && <span className="text-ink-faint"> · {compat}</span>}
             </span>
           ) : (
             <span>Aucun émulateur pour cette console</span>
           )}
+          {rec && <RecommendBadge game={game} rec={rec} />}
           <button
             data-focusable
             // Android : l'émulateur se choisit sur la fiche de la console (iBox Platforms)
@@ -237,6 +245,7 @@ export function PlayControls({ game, beforeLaunch, row }: { game: Game; beforeLa
           </button>
         </div>
       )}
+      {game.platformId === "xboxseries" && managedEmulator?.profileId === "xsemu" && game.dbId !== undefined && <XboxDeviceChoice gameId={game.dbId} />}
       {choosing && game.dbId !== undefined && (
         <ChooseEmulatorModal
           title="Émulateur de ce jeu"

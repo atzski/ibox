@@ -267,8 +267,8 @@ pub fn update(conn: &Connection, id: i64, name: &str, args: &[String], fullscree
     if name.trim().is_empty() {
         return Err(LaunchError::Invalid("Le nom ne peut pas être vide.".into()));
     }
-    if !args.iter().any(|a| a == "{rom}") {
-        return Err(LaunchError::Invalid("Les arguments doivent contenir {rom} (le fichier du jeu).".into()));
+    if !profiles::names_game(args) {
+        return Err(LaunchError::Invalid("Les arguments doivent contenir {rom} (le fichier du jeu) ou {dir} (son dossier).".into()));
     }
     for core in cores.values() {
         if core.contains(['/', '\\']) || core.contains("..") || !core.to_lowercase().ends_with(".dll") {
@@ -340,6 +340,17 @@ pub struct LaunchPlan {
     pub display: String,
     /// Lancé par une boutique (Steam…) : le processus rend la main aussitôt.
     pub detached: bool,
+    /// Profil de l'émulateur (préparatifs propres à XSEmu, KytyPS5…).
+    #[serde(skip)]
+    pub profile_id: String,
+    /// Console et fichier du jeu.
+    #[serde(skip)]
+    pub platform_id: String,
+    #[serde(skip)]
+    pub game_path: String,
+    /// Variables d'environnement ajoutées (XSEmu : fichier BCPack fourni par l'utilisateur).
+    #[serde(skip)]
+    pub env: Vec<(String, String)>,
 }
 
 pub fn plan(conn: &Connection, game_id: i64) -> Result<LaunchPlan> {
@@ -367,6 +378,10 @@ pub fn plan(conn: &Connection, game_id: i64) -> Result<LaunchPlan> {
             per_game: false,
             display,
             detached: l.detached,
+            profile_id: String::new(),
+            platform_id: platform,
+            game_path: rom,
+            env: Vec::new(),
         });
     }
     let per_game = game_emu.is_some();
@@ -393,12 +408,61 @@ pub fn plan(conn: &Connection, game_id: i64) -> Result<LaunchPlan> {
         }
     }
     let fullscreen = emu.fullscreen.then_some(profile.fullscreen);
-    let args = build_args(&emu.args, fullscreen, &rom, core_path.as_deref()).map_err(|e| match e {
+    let title_exe = game_title_exe(&emu, &rom)?;
+    let mut args = build_args(&emu.args, fullscreen, &rom, core_path.as_deref()).map_err(|e| match e {
         ArgsError::MissingRom => LaunchError::Invalid("Les arguments de l'émulateur ne contiennent pas {rom}.".into()),
         ArgsError::MissingCore => LaunchError::NoCore { emulator: emu.name.clone(), platform: platform.clone() },
     })?;
+    // `{titleexe}` : exécutable Xbox Series du jeu (VIctory), un argument entier
+    if let Some(exe) = &title_exe {
+        for a in args.iter_mut().filter(|a| *a == "{titleexe}") {
+            *a = exe.to_string_lossy().to_string();
+        }
+    }
+    // KytyPS5 : DLC rangés à côté du jeu (dossiers dont le `contentId` porte son identifiant)
+    if emu.profile_id == "kytyps5" {
+        if let Some(dir) = crate::scanner::folder_game::addcont_dir(Path::new(&rom)) {
+            args.splice(0..0, ["--addcont-dir".to_string(), dir.to_string_lossy().to_string()]);
+        }
+    }
+    let mut env = Vec::new();
+    if emu.profile_id == "xsemu" {
+        if let Some(bc) = crate::emulators::nextgen::bcpack_file() {
+            env.push(("XCL_BCPACK_TABLES".to_string(), bc.to_string_lossy().to_string()));
+        }
+    }
     let display = format!("\"{}\" {}", exe.display(), profiles::join_args(&args));
-    Ok(LaunchPlan { game_id, title, emulator_id: Some(emulator_id), emulator_name: emu.name, exe: exe.to_string_lossy().to_string(), args, per_game, display, detached: false })
+    Ok(LaunchPlan {
+        game_id,
+        title,
+        emulator_id: Some(emulator_id),
+        emulator_name: emu.name,
+        exe: exe.to_string_lossy().to_string(),
+        args,
+        per_game,
+        display,
+        detached: false,
+        profile_id: emu.profile_id,
+        platform_id: platform,
+        game_path: rom,
+        env,
+    })
+}
+
+/// Exécutable Xbox Series du jeu quand l'émulateur l'attend (`{titleexe}`), et refus clairs d'un
+/// format que l'émulateur ne lit pas.
+fn game_title_exe(emu: &Emulator, rom: &str) -> Result<Option<PathBuf>> {
+    let path = Path::new(rom);
+    let zar = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zar"));
+    if zar && emu.profile_id != "kytyps5" && emu.args.iter().any(|a| a == "{rom}") {
+        return Err(LaunchError::Invalid(format!("{} ne lit pas les archives .zar : choisissez KytyPS5 pour ce jeu, ou extrayez-le en dossier.", emu.name)));
+    }
+    if !emu.args.iter().any(|a| a == "{titleexe}") {
+        return Ok(None);
+    }
+    crate::scanner::folder_game::title_exe(path)
+        .map(Some)
+        .ok_or_else(|| LaunchError::Invalid(format!("{} attend l'exécutable du jeu, introuvable à côté de MicrosoftGame.config.", emu.name)))
 }
 
 #[cfg(test)]
@@ -485,6 +549,50 @@ mod tests {
         fs::write(&rom, b"x").unwrap();
         fs::remove_file(&exe).unwrap();
         assert!(matches!(plan(&conn, 1), Err(LaunchError::ExeMissing(_))));
+    }
+
+    /// Jeux en dossier : `{dir}`, `{titleexe}` (VIctory) et refus d'une archive .zar hors KytyPS5.
+    #[test]
+    fn plans_des_jeux_en_dossier() {
+        use crate::scanner::folder_game::tests::{ps5_game, xbox_game};
+        let tmp = tempfile::tempdir().unwrap();
+        let exe_of = |name: &str| {
+            let p = tmp.path().join("emus").join(name);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, b"MZ").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            p
+        };
+        let conn = db::open_in_memory().unwrap();
+        let xbox = xbox_game(&tmp.path().join("GTA"), "Scarlett");
+        let zar = tmp.path().join("Jeu [PPSA00001].zar");
+        fs::write(&zar, b"zar").unwrap();
+        let ps5 = ps5_game(&tmp.path().join("Astro"), r#"{"applicationCategoryType":0,"titleId":"PPSA00002"}"#);
+        conn.execute("INSERT INTO folders (id, path, added_at) VALUES (1, 'x', 'x')", []).unwrap();
+        for (id, platform, rom) in [(1, "xboxseries", &xbox), (2, "ps5", &zar), (3, "ps5", &ps5)] {
+            conn.execute("INSERT INTO games (id, platform_id, title, sort_title, added_at, id_method, id_confidence) VALUES (?1, ?2, 'Jeu', 'jeu', 'x', 'header', 1)", params![id, platform]).unwrap();
+            conn.execute("INSERT INTO game_files (game_id, folder_id, path, size, last_seen_at) VALUES (?1, 1, ?2, 1, 'x')", params![id, rom.to_string_lossy()]).unwrap();
+        }
+        let victory = add(&conn, exe_of("victory.exe").to_str().unwrap()).unwrap();
+        let xsemu = add(&conn, exe_of("XSEmu.exe").to_str().unwrap()).unwrap();
+        let sharp = add(&conn, exe_of("SharpEmu.exe").to_str().unwrap()).unwrap();
+        let kyty = add(&conn, exe_of("kyty_emulator.exe").to_str().unwrap()).unwrap();
+        set_game(&conn, 1, Some(victory.id)).unwrap();
+        assert_eq!(plan(&conn, 1).unwrap().args, vec!["play".to_string(), tmp.path().join("GTA").join("game_scarlett.exe").to_string_lossy().to_string()]);
+        set_game(&conn, 1, Some(xsemu.id)).unwrap();
+        let p = plan(&conn, 1).unwrap();
+        assert_eq!((p.args[0].as_str(), p.profile_id.as_str()), ("run", "xsemu"));
+        assert_eq!(std::path::PathBuf::from(&p.args[1]), tmp.path().join("GTA"));
+        set_game(&conn, 2, Some(sharp.id)).unwrap();
+        assert!(matches!(plan(&conn, 2), Err(LaunchError::Invalid(m)) if m.contains(".zar")));
+        set_game(&conn, 2, Some(kyty.id)).unwrap();
+        assert!(plan(&conn, 2).unwrap().args.ends_with(&[zar.to_string_lossy().to_string()]));
+        set_game(&conn, 3, Some(kyty.id)).unwrap();
+        assert!(plan(&conn, 3).unwrap().args.ends_with(&["--game".to_string(), ps5.to_string_lossy().to_string()]));
     }
 
     /// Linux : AppImage, lanceur Flatpak (lien de `exports/bin`) et programme du PATH sont acceptés ;

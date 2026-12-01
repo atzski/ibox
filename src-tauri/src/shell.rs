@@ -177,7 +177,7 @@ pub fn shell_hide(app: AppHandle) {
 
 /// Pages d'aide ouvertes dans le navigateur par l'assistant de configuration.
 /// Liste fermée : aucune adresse venant d'ailleurs n'est ouverte.
-const HELP_PAGES: [&str; 8] = [
+const HELP_PAGES: [&str; 9] = [
     "https://github.com/atzski/ibox/releases/latest",
     "https://discord.gg/xg6uQbYGZK",
     "https://retroachievements.org/settings",
@@ -186,6 +186,7 @@ const HELP_PAGES: [&str; 8] = [
     "https://steamcommunity.com/dev/apikey",
     "https://www.steamgriddb.com/profile/preferences/api",
     "https://store.steampowered.com/account/",
+    "https://developers.giphy.com/dashboard/",
 ];
 
 /// Outil de Windows désigné par son chemin complet (`%SystemRoot%\…`) : jamais un

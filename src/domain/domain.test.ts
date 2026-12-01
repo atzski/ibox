@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matchesQuery, relativeDay, sortKey, variantKey, versionTags } from "./text";
-import { PLATFORMS, platformsForExtension, getPlatform, folderHintsOf, isEmulatedPlatform } from "./platforms";
+import { PLATFORMS, platformsForExtension, getPlatform, folderHintsOf, isEmulatedPlatform, FOLDER_PLATFORMS } from "./platforms";
 import formats from "../../shared/platform-formats.json";
 import { DEMO_GAMES } from "./demoLibrary";
 import { countByPlatform, lastPlayed, recentlyAdded } from "@/services/library";
@@ -55,7 +55,8 @@ describe("registre des consoles", () => {
     for (const p of PLATFORMS) {
       // le PC et Android ne sont pas des consoles à fichiers : leurs jeux viennent des boutiques,
       // des applications installées et des ajouts
-      if (isEmulatedPlatform(p.id)) expect(p.extensions.length).toBeGreaterThan(0);
+      // PS4, PS5 et Xbox Series : jeux en dossier, reconnus par leur fichier de description
+      if (isEmulatedPlatform(p.id) && !FOLDER_PLATFORMS.includes(p.id)) expect(p.extensions.length).toBeGreaterThan(0);
       for (const e of p.extensions) expect(e).toMatch(/^\.[a-z0-9]+$/);
     }
   });

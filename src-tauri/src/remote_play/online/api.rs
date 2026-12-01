@@ -220,6 +220,12 @@ impl Api {
         Self::parse(self.call(Method::POST, "/v1/remote-play/invites/redeem", Some(&json!({ "token": token })))?)
     }
 
+    /// Appareils déclarés sur son propre compte (« Depuis mon PC », appairage sans code).
+    pub fn my_devices(&self) -> Result<Vec<Device>> {
+        let v = self.call(Method::GET, "/v1/remote-play/devices", None)?;
+        Self::parse(v["items"].clone())
+    }
+
     pub fn friend_devices(&self, friend: &str) -> Result<Vec<Device>> {
         let v = self.call(Method::GET, &format!("/v1/remote-play/friends/{}/devices", check_id(friend)?), None)?;
         Self::parse(v["items"].clone())

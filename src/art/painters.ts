@@ -105,7 +105,10 @@ export function makeCanvas(w: number, h: number): [PaintCanvas, Ctx] {
     c.width = cw;
     c.height = ch;
   } else c = new OffscreenCanvas(cw, ch);
-  // même API de dessin des deux côtés (OffscreenCanvasRenderingContext2D)
+  // même API de dessin des deux côtés (OffscreenCanvasRenderingContext2D). Pas de
+  // `willReadFrequently` : peints au processeur, les grands drawImage des jaquettes de la vitrine
+  // faisaient une tâche de ~100 ms sur l'accueil au repos (banc 1.0.45), et le vol de la jaquette,
+  // confié au navigateur, ne souffre plus des relectures.
   const ctx = c.getContext("2d") as Ctx | null;
   if (!ctx) throw new Error("Canvas 2D indisponible");
   if (paintScale !== 1) ctx.scale(c.width / w, c.height / h);

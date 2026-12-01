@@ -1,0 +1,63 @@
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Game } from "@/domain/types";
+import { CoverImage } from "@/components/game/CoverImage";
+import { caseFor } from "@/three/cases/caseSpecs";
+import { JacketStageContext, registerJacket } from "@/three/jacketStage";
+import { useJacket3D } from "@/three/lazy";
+import { AnimatedJacket } from "./AnimatedJacket";
+
+/**
+ * Jaquette d'une case Jeu. Sous la grille en cases, avec la 3D : le vrai boîtier du jeu, dessiné par
+ * la scène partagée (`three/scenes/JacketStage`) sur l'emplacement posé ici. Sinon (accueil en
+ * chaînes, sans 3D, mode allégé, personnalisation) : la jaquette animée à plat.
+ *
+ * `onLive` : le boîtier est à l'écran (la case ne garde plus d'image pour le vol 2D vers la fiche).
+ */
+export function GameJacket({ game, editing, onLive }: { game: Game; editing?: boolean; onLive?: (live: boolean) => void }) {
+  const stage = useContext(JacketStageContext);
+  const on = useJacket3D();
+  if (!stage || !on || editing) return <AnimatedJacket game={game} />;
+  return <Jacket3D game={game} onLive={onLive} />;
+}
+
+/**
+ * Emplacement du boîtier : la face avant à plat, au format du boîtier, à sa place de repos. Le
+ * boîtier 3D part exactement de là (de face), puis l'image s'efface en fondu pendant qu'il se met
+ * à vivre : pas de saut. Elle revient si la scène s'arrête.
+ */
+function Jacket3D({ game, onLive }: { game: Game; onLive?: (live: boolean) => void }) {
+  const spec = caseFor(game.platformId);
+  const aspect = spec.width / spec.height;
+  const slot = useRef<HTMLSpanElement>(null);
+  const [live, setLive] = useState(false);
+  const [gone, setGone] = useState(false);
+  const notify = useRef(onLive);
+  notify.current = onLive;
+
+  useLayoutEffect(() => {
+    const el = slot.current;
+    if (!el) return;
+    return registerJacket({ game, el, host: el.closest<HTMLElement>("button, [data-focusable]"), setLive });
+  }, [game]);
+  useEffect(() => {
+    notify.current?.(live);
+    if (!live) setGone(false);
+  }, [live]);
+  useEffect(() => () => notify.current?.(false), []);
+
+  return (
+    <span className="grid size-full place-items-center">
+      <span ref={slot} className="relative block" style={{ width: `min(70cqw, calc(78cqh * ${aspect}))`, aspectRatio: String(aspect) }}>
+        {!gone && (
+          <span
+            className="absolute inset-0 transition-opacity duration-300 ease-out"
+            style={{ opacity: live ? 0 : 1 }}
+            onTransitionEnd={() => live && setGone(true)}
+          >
+            <CoverImage game={game} className="size-full" rounded="rounded-[0.35rem]" sheen={false} thumb={480} />
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}

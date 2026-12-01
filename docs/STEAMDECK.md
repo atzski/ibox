@@ -678,7 +678,7 @@ dans un fichier privé (D4).
 - **Bouton « Télécharger pour Steam Deck »** (`site/download.js`) : il pointe vers
   `iBox_<version>_amd64.AppImage` de la dernière version publiée. Sans AppImage, il est grisé
   avec « Bientôt disponible ». Les deux cas ont été vérifiés.
-- **Notes de version** : `docs/STEAMDECK-NOTES.md`, ajoutées par `release.ps1 -Linux` aux notes
+- **Notes de version** : `docs/STEAMDECK-NOTES.en.md` (anglais, publié en premier) et `docs/STEAMDECK-NOTES.md` (français), ajoutées par `release.ps1 -Linux` aux notes
   de la version GitHub, avec le nom réel du fichier à la place de `iBox_VERSION_amd64.AppImage`.
   Elles ne vont pas dans « Quoi de neuf » (`changelog.ts`), que les utilisateurs Windows voient
   aussi. **À relire avant chaque version Linux** : le texte actuel présente la première version.

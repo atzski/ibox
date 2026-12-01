@@ -370,6 +370,25 @@ pub fn find_saves(rom: &Path, platform: &str, serial: Option<&str>, emulator_pro
                 }
             }
         }
+        // PS5 et PS4 en dossier : KytyPS5 range les sauvegardes dans `_SaveData/<titleId>` de son
+        // dossier (iBox le lance depuis ce dossier)
+        "ps5" | "ps4" if !serial.is_empty() => {
+            if let Some(d) = exe_dir.filter(|_| emulator_profile == Some("kytyps5")) {
+                push(&mut out, d.join("_SaveData").join(serial), "KytyPS5");
+            }
+        }
+        // Xbox Series : XSEmu `%LOCALAPPDATA%\XCL\<titre>\saves` ; VIctory et Foxhound
+        // `%LOCALAPPDATA%\victory\data\<TitleId>`
+        "xboxseries" => {
+            if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+                if let Some(dir) = crate::emulators::nextgen::xcl_title_dir(rom) {
+                    push(&mut out, dir.join("saves"), "XSEmu");
+                }
+                if !serial.is_empty() {
+                    push(&mut out, local.join("victory").join("data").join(serial), "VIctory");
+                }
+            }
+        }
         // PlayStation : carte mémoire propre au jeu (DuckStation)
         "ps1" if !serial.is_empty() => {
             if let Some(d) = docs.as_ref() {

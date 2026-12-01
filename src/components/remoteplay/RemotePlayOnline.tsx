@@ -15,8 +15,10 @@ import {
   needsConfirmation,
   onlineApi,
   pathLabel,
+  remoteBackend,
   trustLabel,
   useRemotePlayOnline,
+  type GuestBackend,
   type GuestJoin,
   type IncomingInvite,
   type OnlineStatus,
@@ -36,6 +38,7 @@ import { sound } from "@/services/sound";
 import { isLinux } from "@/services/platform";
 import { NativeGuestSession } from "@/services/nativeGuest";
 import { useScenePause } from "@/services/scenePause";
+import { tr } from "@/i18n";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : typeof e === "string" ? e : String((e as { message?: string })?.message ?? e));
 const fmt = (v: number | null | undefined, digits = 1, unit = "") => (v === null || v === undefined || Number.isNaN(v) ? "—" : `${v.toFixed(digits)}${unit}`);
@@ -571,7 +574,13 @@ function quality(stats: GuestStats | null): { label: string; color: string } {
  * Une barre discrète apparaît quand la souris bouge ; Échap, Select + Start maintenus
  * ou la touche Guide ouvrent le menu de session (reprendre, clavier, statistiques, quitter).
  */
-function GuestView({ join, onLeave }: { join: GuestJoin; onLeave: () => void }) {
+/**
+ * Vue de l'invité pendant une session. `backend` : par où passent la réponse et les candidats
+ * (Remote Play par iNetbox, ou Depuis mon PC sur le réseau local) ; `endedReason` : fin annoncée
+ * par le PC (Depuis mon PC seulement, `undefined` tant que la partie continue).
+ */
+export function GuestView({ join, onLeave, backend = remoteBackend, endedReason }: { join: GuestJoin; onLeave: () => void; backend?: GuestBackend; endedReason?: string | null }) {
+  const mypc = backend.kind === "mypc";
   const video = useRef<HTMLVideoElement>(null);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef(false);
@@ -606,7 +615,7 @@ function GuestView({ join, onLeave }: { join: GuestJoin; onLeave: () => void }) 
       }, 20_000);
       n.onConnection = (now) => {
         if (now) window.clearTimeout(failTimer);
-        void onlineApi.guestState(now).catch(() => undefined);
+        void backend.guestState(now).catch(() => undefined);
       };
       // le son démarre au premier geste (lecture sonore bloquée sans geste)
       unmute = () => n.unmute();
@@ -614,7 +623,7 @@ function GuestView({ join, onLeave }: { join: GuestJoin; onLeave: () => void }) 
       window.addEventListener("keydown", unmute, true);
       void n
         .accept(join.offer)
-        .then((answer) => onlineApi.answer(answer))
+        .then((answer) => backend.answer(answer))
         .catch((e) => setError(errText(e)));
       s = n;
     } else {
@@ -624,13 +633,13 @@ function GuestView({ join, onLeave }: { join: GuestJoin; onLeave: () => void }) 
         const now = w.pc.connectionState === "connected";
         if (now !== connected) {
           connected = now;
-          void onlineApi.guestState(now).catch(() => undefined);
+          void backend.guestState(now).catch(() => undefined);
         }
         if (w.pc.connectionState === "failed") setError("Connexion impossible : un pare-feu ou le routeur de l'un de vous bloque la connexion directe (iBox n'utilise aucun relais).");
       });
       void w
-        .accept(join.offer, 2500, (c) => void onlineApi.candidates([c]).catch(() => undefined))
-        .then((answer) => onlineApi.answer(answer))
+        .accept(join.offer, 2500, (c) => void backend.candidates([c]).catch(() => undefined))
+        .then((answer) => backend.answer(answer))
         .catch((e) => setError(errText(e)));
       s = w;
     }
@@ -681,7 +690,7 @@ function GuestView({ join, onLeave }: { join: GuestJoin; onLeave: () => void }) 
     setControlling(true);
   };
 
-  const ended = status?.role === "guest" && (status.stage === "ended" || status.stage === "failed");
+  const ended = mypc ? endedReason !== undefined : status?.role === "guest" && (status.stage === "ended" || status.stage === "failed");
   // fin décidée par l'hôte (message « bye » ou canal fermé) : retour direct à iBox
   const leaveRef = useRef(onLeave);
   leaveRef.current = onLeave;
@@ -690,13 +699,13 @@ function GuestView({ join, onLeave }: { join: GuestJoin; onLeave: () => void }) 
     const s = session.current;
     if (s) s.onHostGone = () => setHostGone(true);
   }, [join]);
-  const finished = (status?.role === "guest" && status.stage === "ended") || hostGone;
+  const finished = (mypc ? endedReason !== undefined : status?.role === "guest" && status.stage === "ended") || hostGone;
   useEffect(() => {
     if (!finished) return;
     const name = join.hostName;
     const t = window.setTimeout(() => {
       leaveRef.current();
-      notify({ title: "Remote Play", body: `${name} a terminé la session.`, icon: "close", tone: "info" });
+      notify(mypc ? { title: tr("Depuis mon PC"), body: tr(`Partie terminée sur ${name}.`), icon: "close", tone: "info" } : { title: "Remote Play", body: `${name} a terminé la session.`, icon: "close", tone: "info" });
     }, 900);
     return () => window.clearTimeout(t);
   }, [finished, join.hostName]);
@@ -857,9 +866,15 @@ function GuestView({ join, onLeave }: { join: GuestJoin; onLeave: () => void }) 
         <div className={`flex items-center gap-3 rounded-full bg-black/55 py-1.5 pr-1.5 pl-4 shadow-2xl ring-1 ring-[#fff]/10 backdrop-blur-xl ${chrome && !menu ? "pointer-events-auto" : ""}`}>
           <span className="size-2 rounded-full" style={{ background: q.color, boxShadow: `0 0 10px ${q.color}` }} />
           <span className="text-[0.88rem] font-bold">
-            Session de <span data-no-i18n>{join.hostName}</span>
+            {mypc ? (
+              <span data-no-i18n>{join.hostName}</span>
+            ) : (
+              <>
+                Session de <span data-no-i18n>{join.hostName}</span>
+              </>
+            )}
           </span>
-          <span className="text-[0.78rem] font-semibold opacity-65">{play ? "Joueur" : "Spectateur"}</span>
+          {!mypc && <span className="text-[0.78rem] font-semibold opacity-65">{play ? "Joueur" : "Spectateur"}</span>}
           <span className="hidden items-center gap-1.5 text-[0.75rem] font-semibold opacity-65 md:inline-flex">
             {controlling ? "Maintenir Échap" : "Échap"} ou {glyphs} : menu
           </span>
@@ -875,7 +890,7 @@ function GuestView({ join, onLeave }: { join: GuestJoin; onLeave: () => void }) 
 
       {(error || ended) && !menu && !leaving && (
         <div role="alert" className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-2xl bg-black/70 px-4 py-3 shadow-2xl ring-1 ring-[#F0504A]/40 backdrop-blur-xl">
-          <span className="max-w-[36rem] text-[0.9rem] font-semibold text-[#FFB4B4]">{error ?? status?.error ?? "Session terminée."}</span>
+          <span className="max-w-[36rem] text-[0.9rem] font-semibold text-[#FFB4B4]">{error ?? (mypc ? endedReason : status?.error) ?? "Session terminée."}</span>
           <Button variant="primary" icon="back" onClick={quit}>
             Retour à iBox
           </Button>
@@ -905,26 +920,35 @@ function GuestView({ join, onLeave }: { join: GuestJoin; onLeave: () => void }) 
                 <Icon name="gamepad" size="1.5em" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-[0.75rem] font-bold opacity-55">Remote Play</p>
+                <p className="text-[0.75rem] font-bold opacity-55">{mypc ? "Depuis mon PC" : "Remote Play"}</p>
                 <p className="truncate text-[1.25rem] font-extrabold">
-                  Session de <span data-no-i18n>{join.hostName}</span>
+                  {mypc ? (
+                    <span data-no-i18n>{join.hostName}</span>
+                  ) : (
+                    <>
+                      Session de <span data-no-i18n>{join.hostName}</span>
+                    </>
+                  )}
                 </p>
                 <p className="mt-0.5 flex items-center gap-2 text-[0.82rem] font-semibold opacity-75">
                   <span className="size-2 rounded-full" style={{ background: q.color }} />
-                  {q.label} · {play ? "Joueur" : "Spectateur"}
+                  {q.label}
+                  {!mypc && <> · {play ? "Joueur" : "Spectateur"}</>}
                   {latencyMs !== null && <span data-no-i18n> · {Math.round(latencyMs)} ms</span>}
                 </p>
               </div>
               <ExperimentalBadge />
             </div>
 
-            <div className="mt-4 flex items-center justify-between rounded-2xl bg-[#fff]/6 px-4 py-2.5 text-[0.82rem]">
-              <span className="font-semibold opacity-70">Code de sécurité</span>
-              <span className="flex items-center gap-2">
-                <b className="font-mono text-[0.95rem] tracking-[0.2em]">{join.safetyCode}</b>
-                <span className="text-[0.72rem] opacity-60">{trustLabel(join.trust)}</span>
-              </span>
-            </div>
+            {!mypc && (
+              <div className="mt-4 flex items-center justify-between rounded-2xl bg-[#fff]/6 px-4 py-2.5 text-[0.82rem]">
+                <span className="font-semibold opacity-70">Code de sécurité</span>
+                <span className="flex items-center gap-2">
+                  <b className="font-mono text-[0.95rem] tracking-[0.2em]">{join.safetyCode}</b>
+                  <span className="text-[0.72rem] opacity-60">{trustLabel(join.trust)}</span>
+                </span>
+              </div>
+            )}
             {play && (
               <p className="mt-2 px-1 text-[0.78rem] font-semibold opacity-60">
                 {pad ? (
@@ -977,7 +1001,7 @@ function GuestView({ join, onLeave }: { join: GuestJoin; onLeave: () => void }) 
                 onClick={quit}
                 className="ibox-focusable mt-1 flex w-full items-center justify-center gap-2 rounded-full bg-[#F0504A]/15 px-5 py-3 font-bold text-[#FF9A95] ring-1 ring-[#F0504A]/30 transition hover:bg-[#F0504A]/28 [--ring-radius:999px]"
               >
-                <Icon name="power" size="1.1em" /> Quitter la session
+                <Icon name="power" size="1.1em" /> {mypc ? "Revenir aux jeux du PC" : "Quitter la session"}
               </button>
             </div>
             <p className="mt-4 flex items-center justify-center gap-1.5 text-[0.72rem] font-semibold opacity-50">
@@ -1045,7 +1069,7 @@ function HostCard({ status }: { status: OnlineStatus }) {
         className="fixed right-4 bottom-4 z-[70] flex items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-[0.8rem] font-bold text-ink shadow-xl ring-1 ring-black/5"
       >
         <span className={`h-2.5 w-2.5 rounded-full ${status.stage === "live" ? "animate-pulse bg-[#E5484D]" : "bg-[#F5A524]"}`} />
-        <span>Remote Play</span>
+        <span>{status.kind === "mypc" ? "Depuis mon PC" : "Remote Play"}</span>
         <span data-no-i18n className="max-w-[8rem] truncate font-semibold text-ink-soft">
           {status.peerName}
         </span>
@@ -1056,7 +1080,7 @@ function HostCard({ status }: { status: OnlineStatus }) {
     <div role="status" className="fixed right-4 bottom-4 z-[70] w-[22rem] space-y-2 rounded-2xl bg-white/95 p-3 text-ink shadow-xl ring-1 ring-black/5">
       <div className="flex items-center gap-2">
         <ExperimentalBadge />
-        <span className="font-bold">Remote Play</span>
+        <span className="font-bold">{status.kind === "mypc" ? "Depuis mon PC" : "Remote Play"}</span>
         <span data-no-i18n className="truncate text-ink-soft">
           {status.peerName}
         </span>
@@ -1106,11 +1130,11 @@ function HostCard({ status }: { status: OnlineStatus }) {
           ))}
         </ul>
       )}
-      {!done && guests > 0 && (
+      {!done && guests > 0 && status.kind !== "mypc" && (
         <p className="text-[0.75rem] font-semibold text-ink-soft">{`${guests + 1} joueurs sur 6 au plus`}</p>
       )}
       <div className="flex flex-wrap gap-2">
-        {!done && guests < MAX_PARTY_GUESTS && (
+        {!done && guests < MAX_PARTY_GUESTS && status.kind !== "mypc" && (
           <Button icon="plus" onClick={() => setAdding(true)}>
             Inviter un ami de plus
           </Button>

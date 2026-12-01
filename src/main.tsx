@@ -41,6 +41,8 @@ const isToast = windowLabel === "toast";
 const isOverlay = windowLabel === "overlay";
 // Remote Play : bandeau de l'hôte, toujours visible pendant un partage.
 const isIndicator = windowLabel === "remote-play-indicator";
+// Depuis mon PC : cache noir sur l'écran du PC pendant une partie (exclu de la capture).
+const isMyPcScreen = windowLabel === "mypc-screen";
 // Music in the Box (Alt+C, réveillé par son plugin) : panneau de musique par-dessus la partie.
 const isMusic = windowLabel === "music";
 // les fenêtres d’overlay restent ouvertes en arrière-plan : elles relisent les réglages
@@ -63,7 +65,7 @@ if (isSecond) {
 }
 const initialize = async () => {
   await loadPlatform();
-  if (!isToast && !isOverlay && !isIndicator && !isMusic) await restorePortableSettings().catch((error) => console.error("Sauvegarde iBox", error));
+  if (!isToast && !isOverlay && !isIndicator && !isMusic && !isMyPcScreen) await restorePortableSettings().catch((error) => console.error("Sauvegarde iBox", error));
   const settings = useSettings.getState();
   if (!settings.language) settings.set("language", defaultLang());
   startTranslation(useSettings.getState().language ?? defaultLang());
@@ -73,6 +75,8 @@ if (isSecond) {
   void import("./components/second/SecondScreen").then(({ SecondScreen }) => root.render(<SecondScreen />));
 } else if (isIndicator) {
   void initialize().then(() => import("./components/remoteplay/RemotePlayIndicator")).then(({ RemotePlayIndicator }) => root.render(<RemotePlayIndicator />));
+} else if (isMyPcScreen) {
+  void initialize().then(() => import("./components/mypc/MyPcScreen")).then(({ MyPcScreen }) => root.render(<MyPcScreen />));
 } else if (isMusic) {
   void initialize().then(() => import("./components/music/MusicWindow")).then(({ MusicWindow }) => root.render(<MusicWindow />));
 } else if (isOverlay) {

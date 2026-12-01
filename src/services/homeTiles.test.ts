@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellOf, firstPage, nextPage, channelTiles, defaultLayout, dropChannel, moveChannel, nudgeChannel, insertTile, migrateBlocks, moveTileTo, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, scaleOf, scaleTile, spanOf, type HomeLayout, type Tile } from "./homeTiles";
+import { cellOf, firstPage, nextPage, channelTiles, defaultLayout, dropChannel, moveChannel, nudgeChannel, insertTile, migrateBlocks, moveTileTo, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, resizeTileTo, stretchCell, topLimit, freeSizable, scaleOf, scaleTile, scaleDecorTiles, decorScale, spanOf, type HomeLayout, type Tile } from "./homeTiles";
 import { DEFAULT_BLOCKS } from "./homeLayout";
 
 const cols = [
@@ -338,6 +338,17 @@ describe("case Média : taille de l'image", () => {
     expect(scaleTile(layout, "g", "l").tiles[1]).toBe(layout.tiles[1]);
   });
 
+  it("fenêtre Modifier le média : la taille va sur les cases de la décoration", () => {
+    const grand = scaleTile(layout, "m", "l");
+    expect(decorScale(grand, 4, "s")).toBe("l");
+    const petit = scaleDecorTiles(grand, 4, "s");
+    expect(petit.tiles[0].config?.scale).toBe("s");
+    expect(petit.tiles[1]).toBe(grand.tiles[1]);
+    expect(scaleDecorTiles(petit, 4, "s")).toBe(petit);
+    expect(scaleDecorTiles(petit, 9, "l")).toBe(petit);
+    expect(decorScale(undefined, 4, "s")).toBe("s");
+  });
+
   it("disposition d'avant : la taille de la décoration, sinon moyenne", () => {
     expect(scaleOf(media, "s")).toBe("s");
     expect(scaleOf(media)).toBe("m");
@@ -363,5 +374,71 @@ describe("« Ajouter un jeu » : liste par pages", () => {
     expect(nextPage(60, 450)).toBe(120);
     expect(nextPage(420, 450)).toBe(450);
     expect(nextPage(450, 450)).toBe(450);
+  });
+});
+
+describe("taille libre (bords tirés)", () => {
+  const lim = { minW: 2, minH: 2, maxH: 6 };
+  const start = { x: 4, y: 2, w: 3, h: 3 };
+
+  it("tirer un bord garde le bord opposé en place, dans les bornes et la grille", () => {
+    expect(stretchCell(start, { r: true }, 2, 0, lim)).toEqual({ x: 4, y: 2, w: 5, h: 3 });
+    expect(stretchCell(start, { r: true }, 20, 0, lim)).toEqual({ x: 4, y: 2, w: 8, h: 3 });
+    expect(stretchCell(start, { l: true }, -2, 0, lim)).toEqual({ x: 2, y: 2, w: 5, h: 3 });
+    expect(stretchCell(start, { l: true }, -9, 0, lim)).toEqual({ x: 0, y: 2, w: 7, h: 3 });
+    expect(stretchCell(start, { l: true }, 5, 0, lim)).toEqual({ x: 5, y: 2, w: 2, h: 3 });
+    expect(stretchCell(start, { b: true }, 0, 9, lim)).toEqual({ x: 4, y: 2, w: 3, h: 6 });
+    expect(stretchCell(start, { t: true }, 0, -9, lim)).toEqual({ x: 4, y: 0, w: 3, h: 5 });
+    expect(stretchCell(start, { r: true, b: true }, 1, -4, lim)).toEqual({ x: 4, y: 2, w: 4, h: 2 });
+  });
+
+  it("ni case Média ni jaquette ; logo d'un jeu, collection et rangées oui", () => {
+    expect(freeSizable({ type: "image" })).toBe(false);
+    expect(freeSizable({ type: "game" })).toBe(false);
+    expect(freeSizable({ type: "game", config: { visual: "jacket" } })).toBe(false);
+    expect(freeSizable({ type: "game", config: { visual: "logo" } })).toBe(true);
+    expect(freeSizable({ type: "collection" })).toBe(true);
+    expect(freeSizable({ type: "recent" })).toBe(true);
+    expect(spanOf({ type: "game", size: "M", w: 7, h: 7 })).toEqual([3, 4]);
+    expect(spanOf({ type: "recent", size: "XL", w: 7, h: 4 })).toEqual([7, 4]);
+  });
+
+  it("la case grandit sur place, ce qu'elle touche s'écarte, sans chevauchement", () => {
+    const layout = normalizeLayout({ version: 1, hiddenCollections: [], tiles: [
+      { id: "a", type: "spacer", size: "S", x: 0, y: 0 },
+      { id: "b", type: "spacer", size: "S", x: 2, y: 0 },
+    ] }, []);
+    const next = resizeTileTo(layout, "a", { x: 0, y: 0, w: 4, h: 3 });
+    const a = next.tiles.find((t) => t.id === "a")!;
+    const b = next.tiles.find((t) => t.id === "b")!;
+    expect(cellOf(a)).toEqual({ x: 0, y: 0, w: 4, h: 3 });
+    expect(cellOf(b).y).toBeGreaterThanOrEqual(3);
+    // même place : même disposition
+    expect(resizeTileTo(next, "a", { x: 0, y: 0, w: 4, h: 3 })).toBe(next);
+    // une taille toute faite efface la taille libre
+    const preset = resizeTile(next, "a", "L");
+    expect(preset.tiles.find((t) => t.id === "a")).not.toHaveProperty("w");
+  });
+
+  it("la taille libre est gardée (bornée) à la relecture, oubliée pour une jaquette", () => {
+    const layout = normalizeLayout({ version: 1, hiddenCollections: [], tiles: [
+      { id: "r", type: "recent", size: "XL", w: 99, h: 1, x: 0, y: 0 },
+      { id: "g", type: "game", size: "M", w: 5, h: 5, config: { gameId: "x" }, x: 0, y: 3 },
+    ] }, []);
+    expect(cellOf(layout.tiles.find((t) => t.id === "r")!)).toMatchObject({ w: 12, h: 3 });
+    expect(layout.tiles.find((t) => t.id === "g")).not.toHaveProperty("w");
+  });
+});
+
+describe("bord haut tiré vers le haut", () => {
+  it("s'arrête sous la case du dessus, dans ses colonnes seulement", () => {
+    const tiles: Tile[] = [
+      { id: "haut", type: "spacer", size: "S", x: 0, y: 0, w: 4, h: 3 },
+      { id: "voisin", type: "spacer", size: "S", x: 8, y: 0, w: 2, h: 5 },
+      { id: "moi", type: "collection", size: "M", x: 2, y: 6, config: { collectionId: 1 } },
+    ];
+    expect(topLimit(tiles, "moi")).toBe(3);
+    const lim = { minW: 2, minH: 3, maxH: 8 };
+    expect(stretchCell(cellOf(tiles[2]), { t: true }, 0, -9, lim, 3)).toEqual({ x: 2, y: 3, w: 6, h: 6 });
   });
 });

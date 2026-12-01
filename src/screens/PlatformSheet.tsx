@@ -23,6 +23,8 @@ import { usePlatform } from "@/services/platform";
 import { StatusPill } from "@/components/platforms/StatusPill";
 import { consoleStatus } from "@/components/platforms/status";
 import type { Game } from "@/domain/types";
+import { CloudBlock, CollectionExtras, FromConsole, NotOnThisSystem, hasNextgenBlocks } from "@/components/platforms/NextgenSections";
+import { MyPcPanel } from "@/components/mypc/MyPcPanel";
 
 /** Photographies sous licence à attribuer (les autres sont dans le domaine public). */
 const PHOTO_CREDIT: Record<string, string> = {
@@ -31,9 +33,11 @@ const PHOTO_CREDIT: Record<string, string> = {
   dreamcast: "Evan-Amos · CC BY-SA 3.0",
   jaguar: "Evan-Amos · CC BY-SA 3.0",
   arcade: "Beeblebrox · CC BY-SA 3.0",
+  xboxseries: "Der. Bellemer · CC BY 4.0",
+  switch2: "Crisco 1492 · CC BY-SA 4.0",
 };
 
-const KIND_LABEL = { home: "Console de salon", handheld: "Console portable", hybrid: "Console hybride", arcade: "Arcade" } as const;
+const KIND_LABEL = { home: "Console de salon", handheld: "Console portable", hybrid: "Console hybride", arcade: "Arcade", computer: "Ordinateur" } as const;
 
 /**
  * iBox Platforms — fiche d'une console. À gauche, la console exposée (la photo
@@ -67,6 +71,7 @@ function Sheet({ info, android }: { info: ConsoleInfo; android?: AndroidState })
   const [requirements, setRequirements] = useState<Requirement[]>([]);
   const logo = usePlatformArt(info.id, "platform_logo");
   const platform = getPlatform(info.id);
+  const linuxDesktop = usePlatform((p) => p.os === "linux" && !p.android);
 
   useScreenChrome({
     title: info.name,
@@ -88,7 +93,12 @@ function Sheet({ info, android }: { info: ConsoleInfo; android?: AndroidState })
   const installedKey = overview?.installed.map((i) => i.packageId + i.version).join(",") ?? "";
   useEffect(loadRequirements, [loadRequirements, installedKey]);
 
-  const status = android ? android.status : consoleStatus(info, { platformMap, emulators, overview, progress, requirements });
+  // Xbox Series sous Linux : aucun émulateur possible, la console reste à découvrir (pas d'installation proposée)
+  const status = android
+    ? android.status
+    : info.id === "xboxseries" && linuxDesktop
+      ? "discovery"
+      : consoleStatus(info, { platformMap, emulators, overview, progress, requirements });
   const credit = PHOTO_CREDIT[info.id];
 
   return (
@@ -144,7 +154,7 @@ function Sheet({ info, android }: { info: ConsoleInfo; android?: AndroidState })
           {consoleHistory(info, lang)}
         </p>
 
-        {android ? <AndroidHeroAction info={info} status={status} /> : <HeroAction info={info} status={status} />}
+        {info.id === "pc" ? <PcHeroAction /> : android ? <AndroidHeroAction info={info} status={status} /> : <HeroAction info={info} status={status} />}
 
         <Section title="Le matériel">
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2.5">
@@ -169,8 +179,23 @@ function Sheet({ info, android }: { info: ConsoleInfo; android?: AndroidState })
                 : "iBox installe l'émulateur ; les jeux s'installent et se lancent ensuite depuis celui-ci. Cette console n'a pas encore de bibliothèque dans iBox."}
             </p>
           )}
-          {android ? (
+          {info.id === "pc" ? (
+            // PC : pas d'émulateur ; jouer ici, ou depuis ses autres appareils
+            <MyPcPanel />
+          ) : android && hasNextgenBlocks(info.id) ? (
+            // PS5 et Xbox Series : émulateurs pour PC seulement
+            <p className="max-w-[36rem] text-[0.92rem] leading-relaxed font-semibold text-ink-soft">Cette console n'est pas proposée sur Android : ses émulateurs n'existent que pour PC.</p>
+          ) : android ? (
             <AndroidEmulatorPanel info={info} detail={android.detail} error={android.error} reload={android.reload} />
+          ) : hasNextgenBlocks(info.id) ? (
+            <>
+              {/* trois façons d'y jouer : sur ce PC, depuis sa console, dans le cloud */}
+              <h3 className="mb-2 text-[0.98rem] font-extrabold text-ink">Sur ce PC</h3>
+              <NotOnThisSystem info={info} />
+              {!(info.id === "xboxseries" && linuxDesktop) && <EmulatorPanel info={info} requirements={requirements} onRequirementsChange={loadRequirements} />}
+              <FromConsole info={info} />
+              <CloudBlock info={info} />
+            </>
           ) : (
             <EmulatorPanel info={info} requirements={requirements} onRequirementsChange={loadRequirements} />
           )}
@@ -230,6 +255,30 @@ function HeroAction({ info, status }: { info: ConsoleInfo; status: ConsoleStatus
           Émulateur et prérequis
         </Button>
       )}
+    </div>
+  );
+}
+
+/** PC : la collection de ce PC, et l'accès à « Depuis mon PC ». */
+function PcHeroAction() {
+  const go = useNav((s) => s.go);
+  const games = useLibrary((s) => s.games);
+  const count = games.filter((g) => g.platformId === "pc" && !g.isDemo).length;
+  const reach = () => {
+    const section = document.getElementById("play-today");
+    section?.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.setTimeout(() => section?.querySelector<HTMLElement>("[data-focusable]:not([disabled])")?.focus({ preventScroll: true }), 350);
+  };
+  return (
+    <div className="mt-6 flex flex-wrap items-center gap-3">
+      {count > 0 && (
+        <Button variant="primary" size="lg" icon="shelf" autoFocusScreen onClick={() => go({ name: "library", platformId: "pc" })}>
+          Voir la collection
+        </Button>
+      )}
+      <Button variant={count > 0 ? "ghost" : "primary"} size={count > 0 ? "md" : "lg"} icon="gamepad" autoFocusScreen={count === 0} onClick={reach}>
+        Depuis mon PC
+      </Button>
     </div>
   );
 }
@@ -310,6 +359,7 @@ function Collection({ info }: { info: ConsoleInfo }) {
           </div>
         </>
       )}
+      <CollectionExtras info={info} />
       <div className="mt-4 flex flex-wrap gap-2.5">
         {mine.length > 0 && (
           <Button icon="shelf" onClick={() => go({ name: "library", platformId: info.id })}>

@@ -238,7 +238,9 @@ fn make_executable(p: &Path) -> Result<(), InstallError> {
 
 /// Fichier téléchargé au format AppImage (Linux).
 pub fn is_appimage(file_name: &str) -> bool {
-    file_name.to_lowercase().ends_with(".appimage")
+    let n = file_name.to_lowercase();
+    // chiaki-ng publie « chiaki-ng.AppImage_x86_64 »
+    n.ends_with(".appimage") || n.ends_with(".appimage_x86_64")
 }
 
 /// Vrai programme Linux (en-tête ELF).
@@ -677,6 +679,113 @@ mod tests {
             assert_eq!(fs::metadata(&exe).unwrap().permissions().mode() & 0o111, 0o111);
         }
         assert!(is_appimage("mGBA-0.10.5-appimage-x64.appimage") && !is_appimage("cemu.zip"));
+    }
+
+    /// Essai réel des émulateurs PS5 / Xbox Series (réseau, ~250 Mo) :
+    /// `cargo test --lib emulators::install::tests::vrai_nextgen -- --ignored --nocapture`.
+    /// Pour chacun : dernière version officielle téléchargée (nom du fichier, empreinte), extraction,
+    /// exécutable trouvé ; puis lancement réel sur un jeu synthétique (aucun contenu protégé) pour
+    /// vérifier que l'échec est attrapé et expliqué (`launch::diagnose`). Aucun vrai jeu ici.
+    #[test]
+    #[ignore]
+    fn vrai_nextgen() {
+        use crate::launcher::profiles;
+        use crate::scanner::folder_game::tests::{ps5_game, xbox_game};
+        let ids: Vec<String> = std::env::var("IBOX_PKGS")
+            .unwrap_or_else(|_| "kytyps5,sharpemu,xsemu,victory-nvidia,foxhound".into())
+            .split(',')
+            .map(str::to_string)
+            .collect();
+        let root = std::env::var("IBOX_EMU_ROOT").map(PathBuf::from).unwrap_or_else(|_| tempfile::tempdir().unwrap().keep());
+        let games = tempfile::tempdir().unwrap();
+        let ps5 = ps5_game(&games.path().join("Jeu synthétique [PPSA99901]"), r#"{"applicationCategoryType":0,"titleId":"PPSA99901","localizedParameters":{"en-US":{"titleName":"Synthetic"}}}"#);
+        let xbox = xbox_game(&games.path().join("Jeu Xbox synthétique"), "Scarlett");
+        let http = download::client().unwrap();
+        let mut failures = Vec::new();
+        for id in ids {
+            let pkg = catalog::for_this_system(catalog::package(&id).unwrap());
+            if !pkg.automatic {
+                println!("— {id} : pas proposé sur ce système");
+                continue;
+            }
+            let resolved = match download::resolve(&http, &pkg) {
+                Ok(r) => r,
+                Err(e) => {
+                    failures.push(format!("{id} : version introuvable ({e})"));
+                    continue;
+                }
+            };
+            println!("{id} : {} · {} · {:?} octets · SHA-256 publié : {}", resolved.version, resolved.file_name, resolved.size, resolved.sha256.is_some());
+            let inst = match install_resolved(&http, &pkg, &resolved, &root, &AtomicBool::new(false), &mut |_| {}) {
+                Ok(i) => i,
+                Err(e) => {
+                    failures.push(format!("{id} : installation ({e:?})"));
+                    continue;
+                }
+            };
+            println!("  installé : {} (vérifié : {})", inst.exe, inst.verified);
+            assert!(Path::new(&inst.exe).is_file(), "{id}");
+            // lancement réel sur le jeu synthétique, comme le ferait iBox
+            let profile = profiles::profile(pkg.profile_id);
+            let rom = if pkg.platforms.contains(&"xboxseries") { &xbox } else { &ps5 };
+            let template: Vec<String> = profile.args.iter().map(|a| a.to_string()).collect();
+            let args: Vec<String> = profiles::build_args(&template, None, &rom.to_string_lossy(), None)
+                .unwrap()
+                .into_iter()
+                .map(|a| if a == "{titleexe}" { rom.parent().unwrap().join("game_scarlett.exe").to_string_lossy().to_string() } else { a })
+                .collect();
+            let exe = PathBuf::from(&inst.exe);
+            let mut child = match std::process::Command::new(&exe)
+                .args(&args)
+                .current_dir(exe.parent().unwrap())
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+            {
+                Ok(c) => c,
+                Err(e) => {
+                    failures.push(format!("{id} : lancement impossible ({e})"));
+                    continue;
+                }
+            };
+            let started = std::time::Instant::now();
+            // sortie d'erreur lue à part : un processus enfant de l'émulateur peut la garder ouverte
+            let (tx, rx) = std::sync::mpsc::channel();
+            if let Some(mut e) = child.stderr.take() {
+                std::thread::spawn(move || {
+                    use std::io::Read;
+                    let mut t = String::new();
+                    let _ = (&mut e).take(64 * 1024).read_to_string(&mut t);
+                    let _ = tx.send(t);
+                });
+            }
+            // un jeu synthétique ne doit jamais tourner : au-delà de 20 s, l'arbre entier est arrêté
+            let mut still_open = false;
+            let status = loop {
+                if let Ok(Some(s)) = child.try_wait() {
+                    break Some(s);
+                }
+                if started.elapsed() > std::time::Duration::from_secs(20) {
+                    still_open = true;
+                    #[cfg(windows)]
+                    let _ = std::process::Command::new("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).output();
+                    let _ = child.kill();
+                    break child.wait().ok();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            };
+            let tail = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap_or_default();
+            if still_open {
+                println!("  jeu synthétique : toujours ouvert après 20 s (l'émulateur attend ; arrêté par l'essai)");
+                continue;
+            }
+            let seconds = started.elapsed().as_secs();
+            let code = status.and_then(|s| s.code());
+            let message = crate::launcher::launch::diagnose(seconds, code, &tail, pkg.name);
+            println!("  jeu synthétique : sortie {code:?} en {seconds} s → {}", message.as_deref().unwrap_or("(aucun message : arrêté par l'essai ou sortie normale)"));
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
     }
 
     /// Essai réel (réseau) : `cargo test --lib emulators::install::tests::vrai -- --ignored --nocapture`

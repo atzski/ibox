@@ -13,6 +13,7 @@
 #![cfg_attr(mobile, allow(unused_imports))]
 
 pub mod assets;
+pub mod compat;
 pub mod db;
 pub mod device;
 pub mod android_chip;
@@ -151,6 +152,8 @@ pub fn run() {
             app.manage(emulators::commands::EmulatorsState::default());
             app.manage(shell::Behavior::default());
             app.manage(remote_play::RemotePlay::open(app.handle()));
+            app.manage(remote_play::mypc::MyPc::open(app.handle()));
+            remote_play::mypc::start_if_enabled(app.handle());
             app.manage(smartconfig::commands::SmartConfigState::default());
             // parties lancées hors d'iBox, applications plein écran : l'interface se met en veille
             #[cfg(not(target_os = "android"))]
@@ -231,6 +234,11 @@ pub fn run() {
             emulators::commands::emulator_open,
             emulators::commands::emulators_open_url,
             emulators::commands::emulator_requirements,
+            emulators::commands::nextgen_gpu,
+            emulators::commands::emulator_release,
+            compat::compat_lists,
+            emulators::commands::xbox_device,
+            emulators::commands::xbox_set_device,
             emulators::commands::emulator_requirement_folder,
             emulators::commands::emulator_bios_import,
             launch_cmd::emulator_set_origin,
@@ -299,6 +307,25 @@ pub fn run() {
             remote_play::guest::remote_play_webcodecs_report,
             remote_play::guest::remote_play_native_guest_dev_offer,
             remote_play::guest::remote_play_native_guest_dev_answer,
+            remote_play::mypc::mypc_config,
+            remote_play::mypc::mypc_set_config,
+            remote_play::mypc::mypc_revoke,
+            remote_play::mypc::mypc_pair_prompt,
+            remote_play::mypc::mypc_pair_decide,
+            remote_play::mypc::mypc_discover,
+            remote_play::mypc::mypc_connect,
+            remote_play::mypc::mypc_pair_account,
+            remote_play::mypc::mypc_pair_begin,
+            remote_play::mypc::mypc_pair_confirm,
+            remote_play::mypc::mypc_games,
+            remote_play::mypc::mypc_cover,
+            remote_play::mypc::mypc_play,
+            remote_play::mypc::mypc_answer,
+            remote_play::mypc::mypc_candidates,
+            remote_play::mypc::mypc_stop,
+            remote_play::mypc::mypc_disconnect,
+            remote_play::mypc::mypc_wake,
+            remote_play::mypc::mypc_forget,
             remote_play::guest::remote_play_native_guest_dev_sample,
             remote_play::remote_play_host_stop,
             remote_play::online::remote_play_invite,
@@ -449,6 +476,7 @@ pub fn run() {
             lib_cmd::library_list,
             lib_cmd::library_scan,
             lib_cmd::library_scan_cancel,
+            lib_cmd::library_unreadable,
             lib_cmd::iso_queue,
             lib_cmd::iso_assign,
             lib_cmd::iso_restore_ignored,

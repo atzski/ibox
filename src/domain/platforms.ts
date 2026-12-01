@@ -405,6 +405,50 @@ export const PLATFORMS: Platform[] = [
     emulatorHints: ["rpcs3"],
     layout: { coverAspect: 135 / 170, gridCardWidth: 12 },
   },
+  // — PS4, PS5 et Xbox Series X|S (1.0.45) : jeux en dossier, boîtiers Blu-ray (≈ 135 × 171 mm,
+  // jaquette visible ≈ 130 × 170 mm, gabarit d'impression des jaquettes PS4/PS5/Xbox One) —
+  {
+    id: "ps4",
+    name: "PlayStation 4",
+    shortName: "PS4",
+    manufacturer: "Sony",
+    year: 2013,
+    theme: { primary: "#7FA3E6", soft: "#EAF0FB", deep: "#1F4FA8", gradient: ["#1B2334", "#10151F"], mood: "dark", motion: "calm" },
+    glyph: "tower-stripes",
+    caseKind: "ps4",
+    media: "disc",
+    extensions: extensionsOf("ps4"),
+    emulatorHints: ["shadps4", "sharpemu"],
+    layout: { coverAspect: 130 / 170, gridCardWidth: 12 },
+  },
+  {
+    id: "ps5",
+    name: "PlayStation 5",
+    shortName: "PS5",
+    manufacturer: "Sony",
+    year: 2020,
+    theme: { primary: "#8FA8F0", soft: "#EEF2FD", deep: "#2D4FB8", gradient: ["#F6F8FD", "#E3E9F8"], mood: "light", motion: "airy" },
+    glyph: "slim-tower",
+    caseKind: "ps5",
+    media: "disc",
+    extensions: extensionsOf("ps5"),
+    emulatorHints: ["kytyps5", "sharpemu"],
+    layout: { coverAspect: 130 / 170, gridCardWidth: 12 },
+  },
+  {
+    id: "xboxseries",
+    name: "Xbox Series X|S",
+    shortName: "Xbox Series",
+    manufacturer: "Microsoft",
+    year: 2020,
+    theme: { primary: "#7BD46A", soft: "#ECF8E8", deep: "#107C10", gradient: ["#18211A", "#0F140F"], mood: "dark", motion: "calm" },
+    glyph: "tower-stripes",
+    caseKind: "xbox-series",
+    media: "disc",
+    extensions: extensionsOf("xboxseries"),
+    emulatorHints: ["xsemu"],
+    layout: { coverAspect: 130 / 170, gridCardWidth: 12 },
+  },
   {
     id: "nes",
     name: "Nintendo Entertainment System",
@@ -548,6 +592,9 @@ export const PLATFORMS: Platform[] = [
 ];
 
 const BY_ID = new Map(PLATFORMS.map((p) => [p.id, p]));
+
+/** Consoles dont les jeux sont des dossiers (eboot.bin, MicrosoftGame.config) plutôt que des fichiers. */
+export const FOLDER_PLATFORMS: readonly PlatformId[] = ["ps4", "ps5", "xboxseries"];
 
 /** Consoles sans émulateur : jeux PC et applications Android, lancés directement. */
 export const isEmulatedPlatform = (id: PlatformId): boolean => id !== "pc" && id !== "android";

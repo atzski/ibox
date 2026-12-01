@@ -55,6 +55,8 @@ fn now_ms() -> u64 {
 pub struct Status {
     /// `host` ou `guest`.
     pub role: String,
+    /// Vide : Remote Play entre amis ; `mypc` : partie « Depuis mon PC » (réseau local, ses appareils).
+    pub kind: String,
     /// `inviting` (en attente de l'ami), `connecting`, `live`, `ended`, `failed`.
     pub stage: String,
     pub peer_id: String,
@@ -181,6 +183,14 @@ fn context(app: &AppHandle) -> Result<Ctx, String> {
     };
     let pins = app.path().app_data_dir().map_err(|e| e.to_string())?.join("remote-play-peers.json");
     Ok(Ctx { api, me, key, device, pins })
+}
+
+/// « Depuis mon PC » : clés des appareils actifs du compte iNetbox connecté. Déclare d'abord la
+/// clé de cet appareil (même déclaration que Remote Play), pour être reconnu des autres.
+pub(crate) fn own_device_keys(app: &AppHandle) -> Result<Vec<String>, String> {
+    let ctx = context(app)?;
+    let list = ctx.api.my_devices().map_err(|e| e.message)?;
+    Ok(list.into_iter().filter(|d| d.revoked_at.is_none()).map(|d| d.public_key).collect())
 }
 
 fn players_of(s: &OnlineState) -> Vec<PlayerView> {
@@ -380,6 +390,72 @@ fn hide_indicator_if_idle(app: &AppHandle) {
     if !any_hosting(app) {
         hide_indicator(app);
     }
+}
+
+/// « Depuis mon PC » (`mypc::host`) : une session d'hôte du réseau local prend la même place
+/// qu'une session Remote Play (une seule à la fois, même indicateur, même arrêt d'urgence).
+#[cfg(windows)]
+pub(crate) fn claim_local_host(app: &AppHandle, status: Status, cancel: Arc<AtomicBool>) -> Result<(), String> {
+    let state = rp(app);
+    {
+        let mut s = state.online.lock().map_err(|_| "état indisponible")?;
+        let busy = s.cancel.is_some() && s.status.as_ref().is_some_and(|st| !matches!(st.stage.as_str(), "ended" | "failed"));
+        let hosting = state.host.lock().map(|h| h.is_some()).unwrap_or(true) || s.extra.iter().any(|e| e.host.is_some());
+        if busy || hosting {
+            return Err("Une session de jeu à distance est déjà en cours sur ce PC.".into());
+        }
+        s.cancel = Some(cancel);
+        s.guest = None;
+        s.extra.clear();
+    }
+    set_status(app, status);
+    Ok(())
+}
+
+#[cfg(windows)]
+pub(crate) fn attach_local_host(app: &AppHandle, host: Arc<Host>) {
+    let previous = rp(app).host.lock().ok().and_then(|mut h| h.replace(host));
+    if let Some(p) = previous {
+        p.stop();
+    }
+    show_indicator(app);
+}
+
+#[cfg(windows)]
+pub(crate) fn mark_local_host_live(app: &AppHandle) {
+    update_status(app, |s| {
+        if s.stage == "connecting" {
+            s.stage = "live".into();
+        }
+    });
+}
+
+/// Fin d'une session « Depuis mon PC » : hôte arrêté, indicateur retiré, état final affiché.
+#[cfg(windows)]
+pub(crate) fn release_local_host(app: &AppHandle, host: Option<&Arc<Host>>, cancel: &Arc<AtomicBool>, outcome: Result<String, String>) {
+    if let Some(h) = host {
+        stop_host(app, h);
+    }
+    hide_indicator_if_idle(app);
+    if let Ok(mut s) = rp(app).online.lock() {
+        if s.cancel.as_ref().is_some_and(|c| Arc::ptr_eq(c, cancel)) {
+            s.cancel = None;
+        }
+    }
+    update_status(app, |s| match outcome {
+        // un arrêt d'urgence a déjà affiché son message : on le garde
+        Ok(_) if s.stage == "failed" => {}
+        Ok(msg) => {
+            s.stage = "ended".into();
+            s.error = (!msg.is_empty()).then_some(msg);
+        }
+        Err(e) => {
+            if s.stage != "failed" {
+                s.stage = "failed".into();
+                s.error = Some(e);
+            }
+        }
+    });
 }
 
 #[cfg(windows)]

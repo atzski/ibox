@@ -17,6 +17,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { SceneLoadingArt } from "../SceneLoading";
 import { damp } from "../springs";
 import { cameFromShelf, flightPending, rememberViewerPose, setFlightTarget, setViewerReady } from "../handoff";
+import { markCoverCaseReady, useCoverFlight } from "@/components/game/CoverFlight";
 
 interface ViewerProps {
   game: Game;
@@ -215,6 +216,15 @@ export function InspectViewer(props: ViewerProps) {
   const markLive = useCallback(() => setLive(true), []);
   // boîtier qui arrive en vol depuis l'étagère 3D : il occupe déjà la place, pas d'attente dessous
   const [flownIn] = useState(() => flightPending(props.game.id));
+  // jaquette posée par-dessus (vol depuis une grille, components/game/CoverFlight) : pas d'attente
+  // dessous non plus ; elle se fond dans le boîtier une fois ses premières images dessinées
+  // (textures envoyées à la carte graphique), pas avant : sinon ce travail figeait son fondu
+  const [coverIn] = useState(() => useCoverFlight.getState().gameId === props.game.id);
+  useEffect(() => {
+    if (!live) return;
+    let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => markCoverCaseReady(props.game.id)); });
+    return () => cancelAnimationFrame(id);
+  }, [live, props.game.id]);
   // profil graphique (définition, plafond d'images) et veille de l'interface, comme l'étagère ;
   // le boîtier garde son balancement d'attente : pas de mise au repos ici
   const graphics = useGraphics();
@@ -322,7 +332,7 @@ export function InspectViewer(props: ViewerProps) {
       {/* l'attente reste jusqu'à la première image du boîtier (shaders compilés) : avant, elle
           disparaissait au montage du canevas et la fiche restait vide un moment */}
       <AnimatePresence>
-        {!live && !flownIn && (
+        {!live && !flownIn && !coverIn && (
           <motion.div
             key="attente"
             aria-hidden

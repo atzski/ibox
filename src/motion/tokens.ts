@@ -55,3 +55,19 @@ export function stagger(index: number, step = 0.04, max = 8): number {
 export const CASCADE = {
   show: { transition: { staggerChildren: 0.04, delayChildren: 0.06 } },
 } as const;
+
+/**
+ * Transformation écrite en entier (`transform: "translate(…) scale(…)"`) : motion la confie au
+ * navigateur (animation native, calculée par la carte graphique), alors que `x`, `y` et `scale`
+ * séparés retombent sur le fil principal dès qu'un élément de la page fait une animation de mise
+ * en page. Utilisée pour le glissement Accueil ↔ Consoles. Même forme à chaque étape : le
+ * navigateur interpole fonction par fonction. Une sortie part toujours d'une valeur explicite
+ * (`[tf(), …]`) : depuis `"none"`, motion partirait de `scale(0)`.
+ *
+ * Pas pour les écrans entiers : une échelle animée par le navigateur fait rastériser toute la
+ * couche à la nouvelle échelle, ~190 ms de gel au retour sur une grille de jaquettes (mesuré,
+ * `App.tsx` garde donc `x` et `scale`).
+ */
+export function tf(x = 0, y = 0, scale = 1): string {
+  return `translate(${x}px, ${y}px) scale(${scale})`;
+}

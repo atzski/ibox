@@ -9,6 +9,7 @@
 pub mod archive;
 pub mod filename;
 pub mod fingerprint;
+pub mod folder_game;
 pub mod formats;
 pub mod headers;
 pub mod identify;
@@ -71,7 +72,7 @@ impl IdMethod {
 /// le fichier est ignoré au lieu d'être rangé, au hasard, dans une console.
 pub fn plausible(entry: &walk::Entry) -> bool {
     let path = &entry.main.path;
-    if is_extracted_main(path) {
+    if is_extracted_main(path) || folder_game::is_marker(path) {
         return true;
     }
     let Some(ext) = formats::extension_of(path) else {
@@ -156,6 +157,42 @@ pub fn plausible_content(src: &mut dyn headers::Source, ext: &str) -> bool {
 /// Garde les jeux plausibles. Une feuille refusée (.cue cassée, .mds d'un disque
 /// PS2…) ne masque pas ses fichiers : chacun est alors examiné seul.
 pub fn accept(entries: Vec<walk::Entry>) -> Vec<walk::Entry> {
+    merge_updates(accept_each(entries))
+}
+
+/// Un jeu PS5/PS4 et sa mise à jour (même identifiant, dossiers voisins) ne forment qu'un jeu :
+/// le dossier de version la plus haute est lancé (copie fusionnée ou mise à jour complète), les
+/// autres lui sont rattachés.
+fn merge_updates(entries: Vec<walk::Entry>) -> Vec<walk::Entry> {
+    use std::collections::HashMap;
+    let mut groups: HashMap<(String, &'static str), Vec<(walk::Entry, Option<String>)>> = HashMap::new();
+    let mut out = Vec::new();
+    for entry in entries {
+        let info = folder_game::game_dir(&entry.main.path).and_then(|_| folder_game::identify(&entry.main.path));
+        match info {
+            Some(i) if matches!(i.platform_id, "ps5" | "ps4") && i.serial.is_some() => {
+                groups.entry((i.serial.clone().unwrap_or_default(), i.platform_id)).or_default().push((entry, i.version));
+            }
+            _ => out.push(entry),
+        }
+    }
+    for (_, mut list) in groups {
+        list.sort_by(|a, b| {
+            folder_game::compare_versions(b.1.as_deref().unwrap_or(""), a.1.as_deref().unwrap_or("")).then_with(|| a.0.main.path.cmp(&b.0.main.path))
+        });
+        let mut iter = list.into_iter();
+        let Some((mut main, _)) = iter.next() else { continue };
+        for (other, _) in iter {
+            main.parts.push(other.main);
+            main.parts.extend(other.parts);
+        }
+        out.push(main);
+    }
+    out.sort_by(|a, b| a.main.path.cmp(&b.main.path));
+    out
+}
+
+fn accept_each(entries: Vec<walk::Entry>) -> Vec<walk::Entry> {
     let mut out = Vec::new();
     for entry in entries {
         if plausible(&entry) {
@@ -190,6 +227,10 @@ fn read_magic(path: &Path, len: usize) -> Option<Vec<u8>> {
 
 /// Lit l'en-tête d'un fichier sur disque (lecture seule).
 pub fn read_header(path: &Path) -> Option<headers::HeaderInfo> {
+    // jeux en dossier : identifiés par `folder_game::identify`
+    if folder_game::is_marker(path) {
+        return None;
+    }
     if is_extracted_main(path) {
         let npdm = path.with_file_name("main.npdm");
         let file = File::open(&npdm).ok()?;

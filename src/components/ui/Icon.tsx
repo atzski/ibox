@@ -17,6 +17,13 @@ const PATHS = {
       <path d="m15.6 15.6 4.6 4.6" />
     </>
   ),
+  // point d'exclamation (recommandation par jeu) : trait vertical, point rond
+  alert: (
+    <>
+      <path d="M12 5.2v8.6" />
+      <circle cx="12" cy="18.3" r="0.6" fill="currentColor" />
+    </>
+  ),
   star: (
     <>
       <path className="ibox-facet" d="M12 3.6 9.4 8.9l-5.8.8 4.2 4.1-1 5.8L12 16.9z" />

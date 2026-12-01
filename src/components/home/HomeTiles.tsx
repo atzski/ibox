@@ -6,10 +6,13 @@
  */
 import { logUiError } from "@/services/crashLog";
 import { useConsoleMode } from "@/services/interactionMode";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { rootRem, useBoxSize } from "@/app/useBoxSize";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useSpring, useTransform, useVelocity } from "motion/react";
 import { createPortal } from "react-dom";
 import { AnimatedJacket } from "./AnimatedJacket";
+import { GameJacket } from "./Jacket3D";
+import { flyJacket } from "@/three/jacketStage";
 import { SPRING, TWEEN } from "@/motion/tokens";
 import { useSettings } from "@/services/settings";
 import { useCollections, useCollectionStyles } from "@/services/extras";
@@ -31,7 +34,8 @@ import type { Game } from "@/domain/types";
 import { CollectionTile, ImagePicker, editCollection, editDecor, type DecorPick } from "@/components/extras/CollectionsRow";
 import { HomeBackgroundPicker } from "./HomeBackgroundPicker";
 import {
-  GAME_PAGE, IMAGE_SCALES, MAX_IMAGE, SINGLE, firstPage, nextPage, scaleOf, scaleTile, type ImageScale, cellOf, defaultLayout, defaultSize, gridRows, insertTile, moveTileTo, newTileId, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, sizesOf, spanOf, updateTile,
+  GAME_PAGE, IMAGE_SCALES, MAX_IMAGE, SINGLE, firstPage, nextPage, scaleOf, scaleTile, scaleDecorTiles, DECOR_SCALE_EVENT, type ImageScale, cellOf, defaultLayout, defaultSize, gridRows, insertTile, moveTileTo, newTileId, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, sizesOf, spanOf, updateTile,
+  freeLimits, resizeTileTo, showsJacket, stretchCell, topLimit, withoutFree, type Cell, type Edges, type FreeLimits,
   type CollectionRef, type GameVisual, type HomeLayout, type Tile, type TileSize, type TileType,
 } from "@/services/homeTiles";
 
@@ -82,41 +86,47 @@ export function useHomeLayout(): { layout: HomeLayout; ready: boolean; save: (l:
 
 // ——— cases simples ———
 
-/** Rangée de jaquettes (Ajoutés récemment, Favoris) : le titre en icône, les jeux sans texte. */
+/**
+ * Rangée de jaquettes (Ajoutés récemment, Favoris) : le titre en icône, les jeux sans texte. Les
+ * jaquettes prennent la hauteur de la case (taille libre comprise) : plus grandes dans une case
+ * plus haute, et sur plusieurs lignes dès qu'il y a la place, la rangée défilant toujours en largeur.
+ */
 export function RowTile({ icon, label, games, empty, fill }: { icon: IconName; label: string; games: Game[]; empty?: ReactNode; fill?: number }) {
-  // `fill` : au moins ce nombre de jaquettes, et autant que la rangée en montre sans défiler (écran
+  // `fill` : au moins ce nombre de jaquettes, et autant que la case en montre sans défiler (écran
   // large) ; sans lui, toute la liste défile
-  const row = useRef<HTMLDivElement>(null);
-  const [fits, setFits] = useState(0);
-  useEffect(() => {
-    const el = row.current;
-    if (!fill || !el) return;
-    const measure = () => {
-      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      // jaquette de 8,4rem, écart de 1rem, marges de 0,75rem de chaque côté
-      setFits(Math.floor((el.clientWidth - 1.5 * rem + rem) / (9.4 * rem)));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [fill, games.length > 0]);
-  const shown = fill ? games.slice(0, Math.max(fill, fits)) : games;
+  const [area, box] = useBoxSize<HTMLDivElement>();
+  const rem = rootRem();
+  const gap = rem;
+  // hauteur d'une jaquette pour une largeur : la plus haute des boîtes montrées
+  const tall = games.slice(0, 24).reduce((m, g) => Math.max(m, 1 / requirePlatform(g.platformId).layout.coverAspect), 1.4);
+  const base = 8.4 * rem;
+  // marges de la rangée (anneau de focus, ombre, petit saut au survol) retirées de la hauteur
+  const inner = box.h - 1.9 * rem;
+  const lines = box.h ? Math.max(1, Math.floor((inner + gap) / (base * tall + gap))) : 1;
+  const width = box.h ? Math.max(base, Math.min(12.5 * rem, (inner - (lines - 1) * gap) / lines / tall)) : base;
+  const perLine = box.w ? Math.max(1, Math.floor((box.w - 1.5 * rem + gap) / (width + gap))) : 0;
+  const shown = fill ? games.slice(0, Math.max(fill, perLine * lines)) : games;
   return (
     <section aria-label={label} className="flex h-full flex-col rounded-tile bg-white px-5 pt-3.5 pb-4 shadow-[var(--shadow-slab)]">
-      <h2 className="mb-2.5 flex items-center gap-2 font-display text-[1.2rem] font-semibold text-ink">
+      <h2 className="mb-2.5 flex shrink-0 items-center gap-2 font-display text-[1.2rem] font-semibold text-ink">
         <Icon name={icon} size="1.1em" />
-        {label}
+        <span className="truncate">{label}</span>
       </h2>
-      {games.length ? (
-        // la rangée défile en largeur, donc rogne : marges assez larges pour l'anneau de focus et
-        // l'ombre des jaquettes (coupés net à gauche et en bas), compensées pour ne rien déplacer
-        <div ref={row} data-nav-group={`row-${label}`} className="-mx-2 -mb-2 flex min-h-0 flex-1 items-end gap-4 overflow-x-auto overflow-y-hidden px-3 pt-2 pb-3 [scrollbar-width:none]">
-          {shown.map((g) => <GameCard key={g.id} game={g} width="8.4rem" showMeta={false} />)}
-        </div>
-      ) : (
-        <div className="grid flex-1 place-items-center text-[0.95rem] font-semibold text-ink-soft">{empty}</div>
-      )}
+      <div ref={area} className="min-h-0 flex-1">
+        {games.length ? (
+          // la rangée défile en largeur, donc rogne : marges assez larges pour l'anneau de focus et
+          // l'ombre des jaquettes (coupés net à gauche et en bas), compensées pour ne rien déplacer
+          <div
+            data-nav-group={`row-${label}`}
+            className={`-mx-2 -mb-2 h-[calc(100%+0.5rem)] gap-4 overflow-x-auto overflow-y-hidden px-3 pt-2 pb-3 [scrollbar-width:none] ${lines > 1 ? "grid auto-cols-max grid-flow-col content-center items-end" : "flex items-end"}`}
+            style={lines > 1 ? { gridTemplateRows: `repeat(${lines}, auto)` } : undefined}
+          >
+            {shown.map((g) => <GameCard key={g.id} game={g} width={`${Math.round(width)}px`} showMeta={false} />)}
+          </div>
+        ) : (
+          <div className="grid h-full place-items-center px-2 text-center text-[0.95rem] font-semibold text-ink-soft">{empty}</div>
+        )}
+      </div>
     </section>
   );
 }
@@ -125,45 +135,58 @@ export function RowTile({ icon, label, games, empty, fill }: { icon: IconName; l
 export function GameTile({ tile, editing }: { tile: Tile; editing?: boolean }) {
   const game = useLibrary((s) => s.games.find((g) => g.id === tile.config?.gameId));
   const go = useNav((s) => s.go);
+  const [live3D, setLive3D] = useState(false);
   if (!game) return <div className="grid h-full place-items-center rounded-tile border-2 border-dashed border-ink/15 text-ink-faint"><Icon name="front" size="2em" /></div>;
   const visual = tile.config?.visual ?? "cover";
   // jaquette : rien d'autre qu'elle, au centre et animée (l'ancienne « Jaquette seule » aussi)
-  const jacket = visual === "cover" || visual === "jacket";
+  const jacket = showsJacket(visual);
   const showName = !jacket && tile.config?.showName !== false;
   return (
     <button
       data-focusable={editing ? undefined : true}
       tabIndex={editing ? -1 : undefined}
-      // jaquette : elle s'envole jusqu'au boîtier à l'ouverture de la fiche (components/game/CoverFlight)
-      data-cover-flight={jacket ? game.id : undefined}
-      onClick={() => { sound.play("enter"); go({ name: "game", gameId: game.id }); }}
+      // jaquette à plat : elle s'envole jusqu'au boîtier de la fiche (components/game/CoverFlight) ;
+      // boîtier 3D : c'est lui qui s'envole (three/jacketStage)
+      data-cover-flight={jacket && !live3D ? game.id : undefined}
+      onClick={() => {
+        sound.play("enter");
+        if (live3D) flyJacket(game.id);
+        go({ name: "game", gameId: game.id });
+      }}
       aria-label={game.title}
       className="ibox-focusable ibox-lift group flex h-full w-full flex-col items-center justify-center gap-2 rounded-tile [--ring-radius:var(--radius-tile)]"
     >
       <span className="grid min-h-0 w-full flex-1 place-items-center [container-type:size]">
-        <GameVisualView game={game} visual={visual} image={tile.config?.image} />
+        {jacket ? <GameJacket game={game} editing={editing} onLive={setLive3D} /> : <GameVisualView game={game} visual={visual} image={tile.config?.image} fill={isFree(tile)} />}
       </span>
       {showName && <span className="font-game max-w-full truncate px-1 text-[1rem] text-ink">{game.title}</span>}
     </button>
   );
 }
 
-function GameVisualView({ game, visual, image }: { game: Game; visual: GameVisual; image?: string }) {
+/**
+ * Logo, illustration ou image d'une case Jeu. Aux tailles toutes faites : une tuile carrée. En
+ * taille libre (`fill`) : la tuile prend toute la case, quelle que soit sa forme (bandeau, colonne).
+ */
+function GameVisualView({ game, visual, image, fill }: { game: Game; visual: GameVisual; image?: string; fill?: boolean }) {
   const theme = requirePlatform(game.platformId).theme;
   const logo = useMediaUrl(game, "logo");
   const hero = useMediaUrl(game, "hero");
   // bonbon : la couleur de la console, cerclée de prune comme les touches
-  const candy = "aspect-square w-[min(100cqw,100cqh)] rounded-[22%] shadow-[inset_0_0_0_var(--key-stroke-plus)_var(--key-line),0_4px_0_var(--key-line)] overflow-hidden grid place-items-center";
-  if (visual === "image" && image) return <TileImage image={image} candy={candy} soft={theme.soft} />;
+  const shape = fill ? "size-full rounded-[clamp(1rem,14cqmin,2.2rem)]" : "aspect-square w-[min(100cqw,100cqh)] rounded-[22%]";
+  // images posées en absolu dans la plaque : une hauteur en % dans une grille auto n'est pas fiable
+  // (l'image débordait de la plaque dans une case de taille libre)
+  const candy = `${shape} relative shadow-[inset_0_0_0_var(--key-stroke-plus)_var(--key-line),0_4px_0_var(--key-line)] overflow-hidden grid place-items-center`;
+  if (visual === "image" && image) return <TileImage image={image} candy={candy} soft={theme.soft} fill={fill} />;
   if (visual === "logo")
     return (
       <span className={candy} style={{ background: theme.primary }}>
-        {logo ? <img src={logo} alt="" draggable={false} className="size-[80%] object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.35)]" /> : <span className="font-game px-3 text-center text-[1.1rem] text-white">{game.title}</span>}
+        {logo ? <img src={logo} alt="" draggable={false} className="absolute top-[11%] left-[10%] h-[78%] w-[80%] object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.35)]" /> : <span className="font-game line-clamp-3 px-3 text-center text-white" style={{ fontSize: "clamp(0.95rem, 11cqmin, 2rem)" }}>{game.title}</span>}
       </span>
     );
   if (visual === "hero" && hero)
-    return <span className={candy}><img src={hero} alt="" draggable={false} className="size-full object-cover" /></span>;
-  // jaquette : seule, centrée, animée (figures au hasard)
+    return <span className={candy}><img src={hero} alt="" draggable={false} className="absolute inset-0 size-full object-cover" /></span>;
+  // jaquette : seule, centrée, animée (figures au hasard), ou vrai boîtier 3D (`GameJacket`)
   return <AnimatedJacket game={game} />;
 }
 
@@ -172,25 +195,32 @@ function GameVisualView({ game, visual, image }: { game: Game; visual: GameVisua
  * sans plaque dessous, comme une décoration, un petit sprite agrandi net. Opaque (photo) : sur
  * le bonbon arrondi aux couleurs de la console, comme avant.
  */
-function TileImage({ image, candy, soft }: { image: string; candy: string; soft: string }) {
+function TileImage({ image, candy, soft, fill }: { image: string; candy: string; soft: string; fill?: boolean }) {
   const info = useCutout(image);
+  const box = fill ? "size-full" : "aspect-square w-[min(100cqw,100cqh)]";
   // rien tant que l'analyse n'a pas répondu (quelques ms) : pas de plaque qui apparaît puis disparaît
-  if (!info) return <span className="aspect-square w-[min(100cqw,100cqh)]" />;
+  if (!info) return <span className={box} />;
   if (info.cutout)
     return (
-      <span className="grid aspect-square w-[min(100cqw,100cqh)] place-items-center">
+      <span className={`relative ${box}`}>
         <img src={image} alt="" draggable={false} style={{ imageRendering: info.pixel ? "pixelated" : undefined }}
-          className="size-[92%] object-contain drop-shadow-[0_6px_10px_rgba(10,20,40,0.28)]" />
+          className="absolute top-[4%] left-[4%] size-[92%] object-contain drop-shadow-[0_6px_10px_rgba(10,20,40,0.28)]" />
       </span>
     );
-  return <span className={candy} style={{ background: soft }}><img src={image} alt="" draggable={false} className="size-[78%] object-contain" /></span>;
+  // photo : posée sur la plaque ; en taille libre elle remplit la plaque (comme une illustration)
+  return (
+    <span className={candy} style={{ background: soft }}>
+      <img src={image} alt="" draggable={false} className={fill ? "absolute inset-0 size-full object-cover" : "absolute top-[11%] left-[11%] size-[78%] object-contain"} />
+    </span>
+  );
 }
 
 export function TitleTile({ text }: { text?: string }) {
   return (
-    <h2 className="flex h-full items-center gap-3 px-2 font-display text-[1.7rem] font-semibold text-ink">
-      <span aria-hidden className="size-4 rotate-45 rounded-[5px] bg-[var(--brand)] shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line)]" />
-      {text || "Titre"}
+    // le texte suit la largeur de la case (taille libre) : jamais plus de deux lignes, jamais hors de la case
+    <h2 className="flex h-full min-w-0 items-center gap-3 px-2 font-display font-semibold text-ink [container-type:inline-size]">
+      <span aria-hidden className="size-4 shrink-0 rotate-45 rounded-[5px] bg-[var(--brand)] shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line)]" />
+      <span className="line-clamp-2 min-w-0 leading-[1.15] [overflow-wrap:anywhere]" style={{ fontSize: "clamp(1.05rem, 8.5cqw, 1.7rem)" }}>{text || "Titre"}</span>
     </h2>
   );
 }
@@ -236,7 +266,7 @@ export function promoteDecorTiles(layout: HomeLayout): HomeLayout {
   return changed ? { ...layout, tiles } : layout;
 }
 
-export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, landing, sizes = true, first }: {
+export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, landing, sizes = true, free = false, first }: {
   editing: boolean;
   onEditingChange: (v: boolean) => void;
   nudge: (layout: HomeLayout, id: string, dir: Dir) => HomeLayout;
@@ -245,6 +275,8 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
   landing?: (id: string, grid: HTMLElement) => { left: number; top: number; width: number; height: number } | null;
   /** la disposition a-t-elle des tailles (Petit, Moyen, Grand) ? */
   sizes?: boolean;
+  /** taille libre : poignées sur les bords des cases, Maj + flèches pour une case saisie (grille en cases) */
+  free?: boolean;
   /** première case choisie à l'ouverture */
   first?: (layout: HomeLayout) => string | null;
 }) {
@@ -266,11 +298,24 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
   const [confirmReset, setConfirmReset] = useState(false);
   const current = draft ?? layout;
 
+  /** style de la case Ma collection à l'ouverture : « Annuler » le remet */
+  const styleAtStart = useRef(useSettings.getState().collectionStyle);
   // entrée et sortie du mode personnalisation
   useEffect(() => {
-    if (editing && !draft) { const start = promoteDecorTiles(layout); setDraft(start); setHistory([]); setSelected(first ? first(start) : start.tiles[0]?.id ?? null); }
-    if (!editing && draft) { setDraft(null); setGrabbed(null); setDragId(null); closeDialogs(); }
+    if (editing && !draft) { styleAtStart.current = useSettings.getState().collectionStyle; const start = promoteDecorTiles(layout); setDraft(start); setHistory([]); setSelected(first ? first(start) : start.tiles[0]?.id ?? null); }
+    if (!editing && draft) { setDraft(null); setGrabbed(null); setDragId(null); closeDialogs(); rz.current = null; setResizing(null); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+  // taille choisie dans « Modifier le média » pendant la personnalisation : le brouillon la prend
+  // aussi (sinon « Terminé » remettait l'ancienne taille de la case)
+  useEffect(() => {
+    if (!editing) return;
+    const on = (e: Event) => {
+      const { id, scale } = (e as CustomEvent<{ id: number; scale: ImageScale }>).detail;
+      setDraft((d) => (d ? scaleDecorTiles(d, id, scale) : d));
+    };
+    window.addEventListener(DECOR_SCALE_EVENT, on);
+    return () => window.removeEventListener(DECOR_SCALE_EVENT, on);
   }, [editing]);
   const closeDialogs = () => { setAdding(false); setGameEditor(null); setTitleEditor(null); setConfirmReset(false); };
   const finish = (keep: boolean, why = keep ? "done" : "cancel") => {
@@ -278,6 +323,7 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
     // une sortie pendant qu'une fenêtre est ouverte est notée avec sa cause et sa pile
     if (adding || gameEditor || titleEditor) logUiError("home-edit:exit-with-dialog", new Error(why));
     if (keep && draft) { save(draft); savedPulse(); }
+    else if (!keep && useSettings.getState().collectionStyle !== styleAtStart.current) useSettings.getState().set("collectionStyle", styleAtStart.current);
     sound.play(keep ? "save" : "back");
     // aucune fenêtre ne survit à la personnalisation (elle restait ouverte, puis se refermait
     // toute seule ou bloquait « Ajouter » à la personnalisation suivante)
@@ -291,6 +337,9 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
   // fenêtre fermait alors toute la personnalisation et laissait la fenêtre ouverte dans le vide
   // (logs/crash.log : home-edit:exit-with-dialog, « back »).
   useBack(() => {
+    // bord tiré en cours : Retour annule ce geste seulement (la case reprend sa taille)
+    const r = rz.current;
+    if (r) { rz.current = null; setDraft(r.base); setResizing(null); sound.play("back"); return "quiet"; }
     if (grabbed) { setGrabbed(null); sound.play("select"); return "quiet"; }
     finish(true, "back");
     return true;
@@ -342,6 +391,22 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
   const onTileKey = (e: React.KeyboardEvent, tile: Tile) => {
     if (!draft) return;
     const dir = ({ ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" } as const)[e.key as "ArrowLeft"];
+    // case saisie, Maj + flèches : elle s'agrandit (droite, bas) ou rapetisse (gauche, haut) d'une case
+    if (grabbed === tile.id && dir && e.shiftKey && free) {
+      e.preventDefault();
+      e.stopPropagation();
+      const lim = freeLimits(tile);
+      const d = dir as Dir;
+      const across = d === "left" || d === "right";
+      const step = d === "right" || d === "down" ? 1 : -1;
+      const cell = lim && stretchCell(cellOf(tile), across ? { r: true } : { b: true }, across ? step : 0, across ? 0 : step, lim);
+      const next = cell ? resizeTileTo(current, tile.id, cell) : current;
+      if (next === current) { sound.play("tap"); return; }
+      change(next);
+      sound.play("move");
+      focusTile(tile.id);
+      return;
+    }
     if (grabbed === tile.id && dir) { e.preventDefault(); e.stopPropagation(); moveGrabbed(tile.id, dir); return; }
     const choices = sizesOf(tile.type);
     const k = choices.indexOf(tile.size);
@@ -377,6 +442,101 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
   const tilt = useSpring(useTransform(useVelocity(sx), [-2400, 0, 2400], [-9, 0, 9], { clamp: true }), { stiffness: 260, damping: 22 });
   const pointerY = useRef(0);
   const gridRef = useRef<HTMLDivElement>(null);
+
+  // taille libre : on tire un bord (ou un coin) d'une case. Un cadre suit le pointeur au pixel près
+  // (ressort court), la case et ses voisines suivent sur la grille, case par case, sur leurs ressorts
+  const [resizing, setResizing] = useState<{ id: string; w: number; h: number } | null>(null);
+  const rz = useRef<{
+    id: string; edges: Edges; px: number; py: number; start: Cell; box: { left: number; top: number; width: number; height: number };
+    base: HomeLayout; m: GridMetrics; lim: FreeLimits; key: string; cx: number; cy: number; minTop: number;
+  } | null>(null);
+  const fx = useMotionValue(0);
+  const fy = useMotionValue(0);
+  const fw = useMotionValue(0);
+  const fh = useMotionValue(0);
+  const FRAME = { stiffness: 1100, damping: 62, mass: 0.4 };
+  const sfx = useSpring(fx, FRAME);
+  const sfy = useSpring(fy, FRAME);
+  const sfw = useSpring(fw, FRAME);
+  const sfh = useSpring(fh, FRAME);
+  /** Le cadre et la case suivent le pointeur (`cx`, `cy`), mesuré dans la grille : le défilement ne le décale pas. */
+  const resizeTo = (cx: number, cy: number) => {
+    const r = rz.current;
+    const grid = gridRef.current;
+    if (!r || !grid) return;
+    r.cx = cx;
+    r.cy = cy;
+    const g = grid.getBoundingClientRect();
+    const dx = cx - g.left - r.px;
+    const dy = cy - g.top - r.py;
+    const { stepX, stepY, gapX, gapY, left: inL, right: inR, top: inT } = r.m;
+    const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+    const minW = r.lim.minW * stepX - gapX, minH = r.lim.minH * stepY - gapY, maxH = r.lim.maxH * stepY - gapY;
+    let { left, top, width, height } = r.box;
+    if (r.edges.r) width = clamp(r.box.width + dx, minW, inR - left);
+    if (r.edges.l) { const right = left + width; width = clamp(r.box.width - dx, minW, right - inL); left = right - width; }
+    if (r.edges.b) height = clamp(r.box.height + dy, minH, maxH);
+    if (r.edges.t) { const bottom = top + height; height = clamp(r.box.height - dy, minH, Math.min(maxH, bottom - inT - r.minTop * stepY)); top = bottom - height; }
+    fx.set(g.left + left);
+    fy.set(g.top + top);
+    fw.set(width);
+    fh.set(height);
+    const cell = stretchCell(r.start, r.edges, dx / stepX, dy / stepY, r.lim, r.minTop);
+    const key = `${cell.x},${cell.y},${cell.w},${cell.h}`;
+    if (key === r.key) return;
+    r.key = key;
+    setResizing({ id: r.id, w: cell.w, h: cell.h });
+    const next = resizeTileTo(r.base, r.id, cell);
+    setDraft((d) => (d && next !== d ? next : d));
+    sound.play("tap");
+  };
+  const startResize = (e: React.PointerEvent, tile: Tile, edges: Edges) => {
+    const grid = gridRef.current;
+    const lim = freeLimits(tile);
+    const box = grid?.querySelector<HTMLElement>(`[data-tile-box="${tile.id}"]`);
+    if (!editing || !draft || !grid || !lim || !box || e.button !== 0 || dragRef.current || rz.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const g = grid.getBoundingClientRect();
+    const b = { left: box.offsetLeft, top: box.offsetTop, width: box.offsetWidth, height: box.offsetHeight };
+    const start = cellOf(draft.tiles.find((t) => t.id === tile.id) ?? tile);
+    rz.current = { id: tile.id, edges, px: e.clientX - g.left, py: e.clientY - g.top, start, box: b, base: draft, m: gridMetrics(grid), lim, key: `${start.x},${start.y},${start.w},${start.h}`, cx: e.clientX, cy: e.clientY, minTop: topLimit(draft.tiles, tile.id) };
+    for (const [v, s, n] of [[fx, sfx, g.left + b.left], [fy, sfy, g.top + b.top], [fw, sfw, b.width], [fh, sfh, b.height]] as const) { v.jump(n); s.jump(n); }
+    pointerY.current = e.clientY;
+    setResizing({ id: tile.id, w: start.w, h: start.h });
+    setSelected(tile.id);
+    setGrabbed(null);
+    sound.play("open");
+  };
+  useEffect(() => {
+    if (!resizing) return;
+    const move = (e: PointerEvent) => { if (!rz.current) return; pointerY.current = e.clientY; resizeTo(e.clientX, e.clientY); };
+    const up = () => {
+      const r = rz.current;
+      if (!r) return;
+      rz.current = null;
+      // « Défaire » ne retient qu'une vraie nouvelle taille (un bord pris puis relâché ne compte pas)
+      const changed = r.key !== `${r.start.x},${r.start.y},${r.start.w},${r.start.h}`;
+      if (changed) setHistory((h) => [...h.slice(-49), r.base]);
+      sound.play(changed ? "select" : "tap");
+      // le cadre se pose sur la place définitive de la case (mesurée une fois la grille reposée), puis s'efface
+      window.setTimeout(() => {
+        const grid = gridRef.current;
+        const land = grid ? boxLanding(r.id, grid) : null;
+        if (land) { fx.set(land.left); fy.set(land.top); fw.set(land.width); fh.set(land.height); }
+        window.setTimeout(() => setResizing((s) => (s?.id === r.id && !rz.current ? null : s)), reduced || !land ? 0 : 260);
+      }, reduced ? 0 : 60);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!resizing]);
   const startDrag = (id: string) => {
     const p = press.current;
     if (!draft || dragRef.current || !p) return;
@@ -407,8 +567,9 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
     press.current = p;
   };
   // près du haut ou du bas de l'écran, l'accueil défile tout seul pendant qu'on tient une case
+  const resizingId = resizing?.id ?? null;
   useEffect(() => {
-    if (!dragId) return;
+    if (!dragId && !resizingId) return;
     const scroller = (() => {
       let el = gridRef.current?.parentElement ?? null;
       while (el && !(el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY !== "visible")) el = el.parentElement;
@@ -420,11 +581,18 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
       const speed = y < edge ? -(edge - y) / 6 : y > h - edge ? (y - (h - edge)) / 6 : 0;
       // plus de défilement une fois la case lâchée (pendant qu'elle se pose)
       if (speed && scroller && dragRef.current) scroller.scrollTop += speed;
+      // bord tiré près du bas ou du haut : l'accueil défile et la case suit le pointeur immobile
+      if (speed && scroller && rz.current) {
+        const before = scroller.scrollTop;
+        scroller.scrollTop += speed;
+        if (scroller.scrollTop !== before) resizeTo(rz.current.cx, rz.current.cy);
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [dragId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragId, resizingId]);
   /** La case portée prend la place que vise la disposition (`aim`), depuis la disposition de départ. */
   const lastAim = useRef(0);
   const aim = (x: number, y: number, force = false) => {
@@ -507,7 +675,7 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
 
   /** Outils de la case choisie (tailles si la disposition en a, Modifier, Retirer). */
   const tools = (tile: Tile): ReactNode =>
-    editing && selected === tile.id && !dragId ? (
+    editing && selected === tile.id && !dragId && !resizing ? (
       <TileTools
         tile={tile}
         onSize={sizes && tile.type !== "image" ? (z) => { change(resizeTile(current, tile.id, z)); sound.play("select"); } : undefined}
@@ -517,6 +685,12 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
         onModify={modifiable(tile) ? () => modify(tile) : undefined}
         onRemove={() => { change(removeTile(current, tile.id)); setGrabbed(null); sound.play("off"); }}
       />
+    ) : null;
+
+  /** Poignées des bords de la case (taille libre) : sur la case choisie, et au survol des autres. */
+  const handles = (tile: Tile): ReactNode =>
+    editing && free && !dragId && freeLimits(tile) && (!resizing || resizing.id === tile.id) ? (
+      <ResizeHandles chosen={selected === tile.id} active={resizing?.id === tile.id} onStart={(e, edges) => startResize(e, tile, edges)} />
     ) : null;
 
   const openAdd = () => { sound.play("open"); setAdding(true); };
@@ -580,6 +754,33 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
         </AnimatePresence>,
         document.body,
       )}
+      {/* taille libre : le cadre qui suit le bord tiré, avec la taille visée en cases */}
+      {createPortal(
+        <AnimatePresence>
+          {resizing && (
+            <motion.div
+              key="resize-frame"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1, transition: { duration: 0.12 } }}
+              exit={{ opacity: 0, transition: { duration: 0.22, ease: [0.4, 0, 0.2, 1] } }}
+              style={{ x: sfx, y: sfy, width: sfw, height: sfh }}
+              className="pointer-events-none fixed top-0 left-0 z-[300] grid place-items-center rounded-tile border-[3px] border-[var(--brand)] bg-[color-mix(in_srgb,var(--brand)_9%,transparent)] shadow-[0_18px_34px_-16px_color-mix(in_srgb,var(--key-line)_55%,transparent)]"
+            >
+              <motion.span
+                key={`${resizing.w}x${resizing.h}`}
+                initial={reduced ? false : { scale: 0.86, opacity: 0.6 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={SPRING.snappy}
+                data-no-i18n
+                className="rounded-full bg-[var(--brand)] px-3.5 py-1 font-display text-[1.05rem] font-semibold text-white tabular-nums shadow-[0_3px_0_color-mix(in_srgb,var(--key-line)_35%,transparent)]"
+              >
+                {resizing.w} × {resizing.h}
+              </motion.span>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
       {adding && (
         <AddTileDialog
           present={new Set(current.tiles.map((t) => t.type))}
@@ -633,7 +834,7 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
     grabbedHere: grabbed === tile.id,
     dragging: dragId === tile.id,
     landed: landed === tile.id,
-    moving: !!dragId,
+    moving: !!dragId || !!resizing,
     onPointerDown: (e: React.PointerEvent) => onPointerDown(e, tile.id),
     onClick: () => {
       if (justDragged.current) { justDragged.current = false; return; }
@@ -643,10 +844,10 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
     },
     onFocus: () => { if (selected !== tile.id) { setSelected(tile.id); setGrabbed(null); } },
     onKeyDown: (e: React.KeyboardEvent) => onTileKey(e, tile),
-    label: `${NOM[tile.type]}${tile.type === "image" ? `, ${TAILLE[SCALE_SIZE[imageScale(tile)]].toLowerCase()}` : sizes ? `, ${TAILLE[tile.size].toLowerCase()}` : ""}${grabbed === tile.id ? ", saisie : flèches pour déplacer" : ""}`,
+    label: `${NOM[tile.type]}${tile.type === "image" ? `, ${TAILLE[SCALE_SIZE[imageScale(tile)]].toLowerCase()}` : sizes ? `, ${isFree(tile) ? "sur mesure" : TAILLE[tile.size].toLowerCase()}` : ""}${grabbed === tile.id ? (free && freeLimits(tile) ? ", saisie : flèches pour déplacer, Maj et flèches pour agrandir" : ", saisie : flèches pour déplacer") : ""}`,
   });
 
-  return { current, draft, draftRef, dragId, grabbed, gridRef, bar, overlays, tools, tileState, openAdd, finish, reduced };
+  return { current, draft, draftRef, dragId, grabbed, resizing, gridRef, bar, overlays, tools, handles, tileState, openAdd, finish, reduced };
 }
 
 export type HomeEditor = ReturnType<typeof useHomeEditor>;
@@ -664,6 +865,49 @@ function HomeBackgroundKey() {
       <Button variant="ghost" icon="image" onClick={() => { sound.play("open"); setOpen(true); }}>Fond</Button>
       {open && <HomeBackgroundPicker onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+/** La case a-t-elle une taille libre (tirée par ses bords) ? */
+const isFree = (t: Tile) => t.w !== undefined && t.h !== undefined && !!freeLimits(t);
+
+/** Pas de la grille en pixels (colonne + écart, rangée + écart) et bords de sa zone utile, mesurés dans la grille. */
+interface GridMetrics { stepX: number; stepY: number; gapX: number; gapY: number; left: number; right: number; top: number }
+function gridMetrics(grid: HTMLElement): GridMetrics {
+  const cs = getComputedStyle(grid);
+  const padL = parseFloat(cs.paddingLeft), padR = parseFloat(cs.paddingRight), padT = parseFloat(cs.paddingTop);
+  const gapX = parseFloat(cs.columnGap) || 0, gapY = parseFloat(cs.rowGap) || 0;
+  const colW = (grid.clientWidth - padL - padR - 11 * gapX) / 12;
+  const rowH = parseFloat(getComputedStyle(document.documentElement).fontSize) * 5;
+  return { stepX: colW + gapX, stepY: rowH + gapY, gapX, gapY, left: padL, right: grid.clientWidth - padR, top: padT };
+}
+
+/** Poignées : un trait au milieu de chaque bord, un point à chaque coin (un coin tire deux bords). */
+const HANDLES: { edges: Edges; at: string; pill: string }[] = [
+  { edges: { t: true }, at: "top-0 left-1/2 h-7 w-16 -translate-x-1/2 -translate-y-1/2 cursor-ns-resize", pill: "h-2.5 w-11" },
+  { edges: { b: true }, at: "bottom-0 left-1/2 h-7 w-16 -translate-x-1/2 translate-y-1/2 cursor-ns-resize", pill: "h-2.5 w-11" },
+  { edges: { l: true }, at: "left-0 top-1/2 h-14 w-7 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize", pill: "h-11 w-2.5" },
+  { edges: { r: true }, at: "right-0 top-1/2 h-14 w-7 translate-x-1/2 -translate-y-1/2 cursor-ew-resize", pill: "h-11 w-2.5" },
+  { edges: { t: true, l: true }, at: "top-0 left-0 size-7 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize", pill: "size-3.5" },
+  { edges: { t: true, r: true }, at: "top-0 right-0 size-7 translate-x-1/2 -translate-y-1/2 cursor-nesw-resize", pill: "size-3.5" },
+  { edges: { b: true, l: true }, at: "bottom-0 left-0 size-7 -translate-x-1/2 translate-y-1/2 cursor-nesw-resize", pill: "size-3.5" },
+  { edges: { b: true, r: true }, at: "bottom-0 right-0 size-7 translate-x-1/2 translate-y-1/2 cursor-nwse-resize", pill: "size-3.5" },
+];
+
+/**
+ * Poignées de la taille libre, posées sur les bords de la case : des touches blanches cerclées de
+ * prune comme le reste, qui grossissent et prennent la couleur d'action sous le pointeur. Visibles
+ * sur la case choisie, et au survol des autres.
+ */
+function ResizeHandles({ chosen, active, onStart }: { chosen: boolean; active: boolean; onStart: (e: React.PointerEvent, edges: Edges) => void }) {
+  return (
+    <div aria-hidden className={`pointer-events-none absolute inset-0 z-[9] transition-opacity duration-200 ${chosen || active ? "opacity-100" : "opacity-0 group-hover/tile:opacity-100"}`}>
+      {HANDLES.map((h, i) => (
+        <span key={i} onPointerDown={(e) => onStart(e, h.edges)} className={`group/handle pointer-events-auto absolute grid touch-none place-items-center ${h.at}`}>
+          <span className={`block rounded-full bg-white shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line),0_3px_0_color-mix(in_srgb,var(--key-line)_35%,transparent)] transition-[scale,background-color] duration-200 ease-[var(--ease-spring)] group-hover/handle:scale-125 group-hover/handle:bg-[var(--brand)] group-active/handle:scale-110 ${h.pill}`} />
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -746,18 +990,13 @@ export function HomeGrid({ renderTile, editing, onEditingChange }: {
       });
       return over ? moveTileTo(base, id, cellOf(over).x, cellOf(over).y) : null;
     }
-    const cs = getComputedStyle(grid);
-    const padL = parseFloat(cs.paddingLeft), padT = parseFloat(cs.paddingTop);
-    const colGap = parseFloat(cs.columnGap) || 0, rowGap = parseFloat(cs.rowGap) || 0;
-    const inner = grid.clientWidth - padL - parseFloat(cs.paddingRight);
-    const colW = (inner - 11 * colGap) / 12;
-    const rowH = parseFloat(getComputedStyle(document.documentElement).fontSize) * 5;
-    const left = x - offX - g.left - padL;
-    const top = y - offY - g.top - padT;
-    return moveTileTo(base, id, left / (colW + colGap), top / (rowH + rowGap));
+    const m = gridMetrics(grid);
+    return moveTileTo(base, id, (x - offX - g.left - m.left) / m.stepX, (y - offY - g.top - m.top) / m.stepY);
   };
-  const editor = useHomeEditor({ editing, onEditingChange, nudge: nudgeTile, aim: aimGrid });
-  const { current, dragId, grabbed, reduced } = editor;
+  const editor = useHomeEditor({ editing, onEditingChange, nudge: nudgeTile, aim: aimGrid, free: !consoleMode });
+  const { current, dragId, grabbed, resizing, reduced } = editor;
+  // pendant qu'on porte ou agrandit une case : de la place en bas pour l'y poser, la grille en filigrane
+  const handling = !!(dragId || grabbed || resizing);
   // mode Console : les cases à la suite, dans l'ordre de lecture de la grille (deux par rangée)
   const rows = useMemo(() => (consoleMode ? packRows(current.tiles, 12, 2) : []), [current.tiles, consoleMode]);
   // Bureau : la grille, avec de la place en bas pendant qu'on porte une case (pour l'y poser)
@@ -774,19 +1013,19 @@ export function HomeGrid({ renderTile, editing, onEditingChange }: {
         ref={editor.gridRef}
         data-nav-group="home-tiles"
         className={`relative gap-6 px-[3rem] pt-3 pb-6 ${consoleMode ? "flex flex-wrap content-start" : "grid grid-cols-12"} ${editing ? "touch-none select-none" : ""}`}
-        style={consoleMode ? undefined : { gridTemplateRows: `repeat(${Math.max(1, usedRows + (dragId || grabbed ? 4 : 0))}, 5rem)` }}
+        style={consoleMode ? undefined : { gridTemplateRows: `repeat(${Math.max(1, usedRows + (handling ? 4 : 0))}, 5rem)` }}
       >
         {/* pendant qu'on porte une case : la grille apparaît en filigrane, pour viser une place */}
         {!consoleMode && editing && (
           <motion.div
             aria-hidden
             initial={false}
-            animate={{ opacity: dragId || grabbed ? 1 : 0 }}
+            animate={{ opacity: handling ? 1 : 0 }}
             transition={{ duration: 0.25 }}
             className="pointer-events-none grid grid-cols-12 gap-6"
-            style={{ gridColumn: "1 / -1", gridRow: "1 / -1", gridTemplateRows: `repeat(${Math.max(1, usedRows + (dragId || grabbed ? 4 : 0))}, 5rem)` }}
+            style={{ gridColumn: "1 / -1", gridRow: "1 / -1", gridTemplateRows: `repeat(${Math.max(1, usedRows + (handling ? 4 : 0))}, 5rem)` }}
           >
-            {Array.from({ length: 12 * Math.max(1, usedRows + (dragId || grabbed ? 4 : 0)) }, (_, i) => (
+            {Array.from({ length: 12 * Math.max(1, usedRows + (handling ? 4 : 0)) }, (_, i) => (
               <span key={i} className="rounded-[1rem] border-2 border-dashed border-[color-mix(in_srgb,var(--ibox-ink)_10%,transparent)]" />
             ))}
           </motion.div>
@@ -809,7 +1048,7 @@ export function HomeGrid({ renderTile, editing, onEditingChange }: {
             })
         ).map(({ tile, place }) => {
               const content = renderTile(tile) ?? builtIn(tile, editing);
-              const held = editor.tileState(tile).held;
+              const { held, chosen } = editor.tileState(tile);
               const order = current.tiles.indexOf(tile);
               return (
                 <motion.div
@@ -820,15 +1059,16 @@ export function HomeGrid({ renderTile, editing, onEditingChange }: {
                   initial={{ opacity: 0, scale: 0.82 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.8, transition: { duration: 0.2, ease: "easeIn" } }}
-                  transition={{ layout: dragId ? TILE_MOVE_FAST : TILE_MOVE, scale: TILE_MOVE, opacity: { duration: 0.22 } }}
-                  style={{ ...place, zIndex: held ? 5 : undefined }}
+                  transition={{ layout: dragId || resizing ? TILE_MOVE_FAST : TILE_MOVE, scale: TILE_MOVE, opacity: { duration: 0.22 } }}
+                  style={{ ...place, zIndex: held ? 5 : chosen ? 4 : undefined }}
                   data-tile-box={tile.id}
-                  className="relative min-w-0 shrink-0"
+                  className="group/tile relative min-w-0 shrink-0"
                 >
                   {/* en personnalisation, chaque case flotte doucement, chacune à son rythme */}
-                  <div className={`h-full ${editing && !held && !reduced ? "ibox-tile-float" : ""}`} style={editing ? { animationDelay: `${(order % 7) * -0.41}s` } : undefined}>
+                  <div className={`h-full ${editing && !held && !reduced && resizing?.id !== tile.id ? "ibox-tile-float" : ""}`} style={editing ? { animationDelay: `${(order % 7) * -0.41}s` } : undefined}>
                   <EditableTile editor={editor} tile={tile} active={editing}>{(editing || tile.type !== "spacer") && content}</EditableTile>
                   {editor.tools(tile)}
+                  {editor.handles(tile)}
                   </div>
                 </motion.div>
               );
@@ -865,21 +1105,73 @@ function TileTools({ tile, onSize, scale, onScale, onModify, onRemove }: {
   tile: Tile; onSize?: (z: TileSize) => void; scale?: ImageScale; onScale?: (s: ImageScale) => void; onModify?: () => void; onRemove: () => void;
 }) {
   const sizes = onSize ? sizesOf(tile.type) : [];
+  // toujours sur une ligne : dans le coin de la case si elle y tient, sinon en bulle sous la case
+  // (dans une petite case, la barre s'empilait en colonne par-dessus les cases voisines)
+  const bar = useRef<HTMLDivElement>(null);
+  const [outside, setOutside] = useState(false);
+  const [shift, setShift] = useState(0);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    const host = el?.parentElement;
+    if (!el || !host) return;
+    const fit = () => {
+      const out = el.offsetWidth > host.clientWidth - 20 || host.clientHeight < 7 * rootRem();
+      setOutside(out);
+      // en bulle : centrée sous la case, mais jamais hors de l'écran (case au bord de la grille)
+      const h = host.getBoundingClientRect();
+      const half = el.offsetWidth / 2;
+      const centre = h.left + h.width / 2;
+      const margin = 16;
+      setShift(out ? Math.max(margin + half - centre, Math.min(0, window.innerWidth - margin - half - centre)) : 0);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <div data-nav-group={`tools-${tile.id}`} className="absolute top-2.5 right-2.5 z-10 flex max-w-[calc(100%-1.25rem)] flex-wrap justify-end gap-1.5">
+    <div
+      ref={bar}
+      data-nav-group={`tools-${tile.id}`}
+      className={`absolute z-20 flex flex-nowrap gap-1.5 ${outside
+        ? "top-[calc(100%+0.6rem)] left-1/2 -translate-x-1/2 rounded-full bg-white p-1.5 shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line-soft),0_12px_24px_-10px_color-mix(in_srgb,var(--key-line)_55%,transparent)]"
+        : "top-2.5 right-2.5"}`}
+      style={outside && shift ? { marginLeft: shift } : undefined}
+    >
       {onScale && IMAGE_SCALES.map((s) => (
         <button key={s} data-focusable aria-pressed={scale === s} aria-label={`Taille de l'image : ${TAILLE[SCALE_SIZE[s]].toLowerCase()}`} onClick={() => onScale(s)} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">
           {TAILLE[SCALE_SIZE[s]]}
         </button>
       ))}
+      {tile.type === "showcase" && <CollectionStyleKeys />}
       {sizes.length > 1 && sizes.map((z) => (
-        <button key={z} data-focusable aria-pressed={tile.size === z} onClick={() => onSize?.(z)} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">
+        <button key={z} data-focusable aria-pressed={tile.size === z && !isFree(tile)} onClick={() => onSize?.(z)} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">
           {TAILLE[z]}
         </button>
       ))}
       {onModify && <button data-focusable onClick={onModify} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">Modifier</button>}
       <ToolKey icon="x" label="Retirer de l'accueil" danger onClick={onRemove} />
     </div>
+  );
+}
+
+/**
+ * Case Ma collection : son style (vitrine 3D ou étagères de jaquettes qui défilent), le même
+ * réglage que Réglages › Accueil, choisi ici sans quitter la personnalisation.
+ */
+function CollectionStyleKeys() {
+  const style = useSettings((s) => s.collectionStyle ?? "vitrine");
+  const pick = (v: "vitrine" | "shelves") => {
+    if (v === style) return;
+    useSettings.getState().set("collectionStyle", v);
+    sound.play("select");
+  };
+  return (
+    <>
+      <button data-focusable aria-pressed={style === "vitrine"} onClick={() => pick("vitrine")} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">Vitrine 3D</button>
+      <button data-focusable aria-pressed={style === "shelves"} onClick={() => pick("shelves")} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">Étagères</button>
+      <span aria-hidden className="mx-0.5 w-px self-stretch bg-[color-mix(in_srgb,var(--key-line)_25%,transparent)]" />
+    </>
   );
 }
 
@@ -1020,7 +1312,13 @@ function GameTileEditor({ tile, onClose, onSave }: { tile: Tile | null; onClose:
           </div>
           <Choices label="Son image" value={c.visual === "jacket" ? "cover" : c.visual ?? "cover"} options={VISUELS.map((x) => ({ value: x.v, label: x.label }))}
             onChange={(v) => (v === "image" ? setPicking(true) : set({ visual: v }))} />
-          <Choices label="Taille" value={draft.size} options={sizesOf("game").map((z) => ({ value: z, label: TAILLE[z] }))} onChange={(z) => setDraft((d) => ({ ...d, size: z }))} />
+          {/* taille libre (tirée par les bords) : « Sur mesure », jusqu'à ce qu'on choisisse une taille toute faite */}
+          <Choices<TileSize | "free">
+            label="Taille"
+            value={isFree(draft) ? "free" : draft.size}
+            options={[...sizesOf("game").map((z) => ({ value: z as TileSize | "free", label: TAILLE[z] })), ...(isFree(draft) ? [{ value: "free" as const, label: "Sur mesure" }] : [])]}
+            onChange={(z) => z !== "free" && setDraft((d) => withoutFree({ ...d, size: z }))}
+          />
           {c.visual !== "jacket" && (c.visual ?? "cover") !== "cover" && <Choices label="Son nom" value={c.showName === false ? "non" : "oui"} options={[{ value: "oui", label: "Affiché" }, { value: "non", label: "Caché" }]} onChange={(v) => set({ showName: v === "oui" })} />}
           <div className={MODAL_ACTIONS}>
             <Button variant="ghost" onClick={onClose}>Annuler</Button>

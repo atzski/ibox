@@ -607,27 +607,40 @@ fn pbp(src: &mut dyn Source, head: &[u8]) -> Option<HeaderInfo> {
     Some(info)
 }
 
-/// PARAM.SFO : table clé → valeur des jeux Sony (TITLE, DISC_ID…).
-fn apply_sfo(info: &mut HeaderInfo, data: &[u8]) {
+/// PARAM.SFO (PSP, PS3, PS4) : paires clé → texte, valeurs entières écartées. Lecture bornée :
+/// un fichier tronqué ou hostile donne simplement moins d'entrées.
+pub fn sfo_entries(data: &[u8]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
     if data.len() < 20 || &data[..4] != b"\0PSF" {
-        return;
+        return out;
     }
     let keys = le32(data, 8) as usize;
     let values = le32(data, 12) as usize;
     let count = le32(data, 16) as usize;
-    for i in 0..count.min(64) {
+    for i in 0..count.min(128) {
         let e = 20 + i * 16;
         if e + 16 > data.len() {
             break;
         }
-        let key_at = keys + le16(data, e) as usize;
+        // 0x0404 : entier sur 32 bits (PARENTAL_LEVEL…), sans intérêt ici
+        if le16(data, e + 2) == 0x0404 {
+            continue;
+        }
+        let key_at = keys.saturating_add(le16(data, e) as usize);
         let len = le32(data, e + 4) as usize;
-        let value_at = values + le32(data, e + 12) as usize;
+        let value_at = values.saturating_add(le32(data, e + 12) as usize);
         let key = cstr(data.get(key_at..).unwrap_or_default());
-        let Some(raw) = data.get(value_at..value_at + len) else {
+        let Some(raw) = data.get(value_at..value_at.saturating_add(len)) else {
             continue;
         };
-        let value = cstr(raw);
+        out.push((key, cstr(raw)));
+    }
+    out
+}
+
+/// PARAM.SFO : table clé → valeur des jeux Sony (TITLE, DISC_ID…).
+fn apply_sfo(info: &mut HeaderInfo, data: &[u8]) {
+    for (key, value) in sfo_entries(data) {
         match key.as_str() {
             "TITLE" if !value.is_empty() => info.title = Some(value),
             "DISC_ID" if !value.is_empty() => {

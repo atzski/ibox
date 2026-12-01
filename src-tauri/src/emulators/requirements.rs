@@ -112,7 +112,25 @@ pub const LINKS: &[&str] = &[
     "https://github.com/flyinghead/flycast/wiki",
     "https://dotnet.microsoft.com/download/dotnet/8.0",
     "https://docs.libretro.com/library/fbneo/",
+    // PS5 et Xbox Series (1.0.45)
+    super::nextgen::KYTY_README,
+    super::nextgen::XSEMU_REQUIREMENTS,
+    super::nextgen::GAMING_SERVICES,
+    super::nextgen::AGILITY_SDK,
+    "https://www.xbox.com/play",
+    "https://kytyps5.github.io/",
+    "https://sharpemu.app/compatibility/",
 ];
+
+/// Prérequis d'une console, avec ceux de la PS5 et de la Xbox Series (carte graphique : lent,
+/// à appeler hors du fil principal). `xsemu_dir` : XSEmu géré par iBox.
+pub fn for_platform_full(platform: &str, retroarch_dir: Option<&Path>, xsemu_dir: Option<&Path>) -> Vec<Requirement> {
+    match platform {
+        "ps5" => super::nextgen::ps5_requirements(super::nextgen::gpu()),
+        "xboxseries" => super::nextgen::xbox_requirements(super::nextgen::gpu(), xsemu_dir),
+        _ => for_platform(platform, retroarch_dir),
+    }
+}
 
 /// Prérequis d'une console, selon l'émulateur recommandé (`retroarch_dir` : RetroArch géré par iBox).
 pub fn for_platform(platform: &str, retroarch_dir: Option<&Path>) -> Vec<Requirement> {
@@ -152,8 +170,26 @@ pub fn for_platform(platform: &str, retroarch_dir: Option<&Path>) -> Vec<Require
     }
 }
 
+/// Fichier BCPack de XSEmu : taille d'une table, pas plus de 64 Mo.
+const BCPACK_MAX: u64 = 64 * 1024 * 1024;
+
 /// Copie un BIOS choisi par l'utilisateur dans le dossier de l'émulateur.
 pub fn import(requirement: &str, file: &Path, retroarch_dir: Option<&Path>) -> Result<PathBuf, String> {
+    if requirement == "bcpack" {
+        // fichier facultatif de XSEmu : un seul, gardé dans le dossier d'iBox chez XCL
+        let meta = fs::metadata(file).map_err(|_| "fichier introuvable".to_string())?;
+        if !meta.is_file() || meta.len() < 1024 || meta.len() > BCPACK_MAX {
+            return Err("ce fichier n'a pas la taille d'une table BCPack".into());
+        }
+        let dir = super::nextgen::bcpack_dir().ok_or("dossier de XSEmu introuvable")?;
+        if let Some(existing) = super::nextgen::bcpack_file() {
+            return if fs::read(&existing).ok() == fs::read(file).ok() { Ok(existing) } else { Err("un fichier BCPack est déjà en place : retirez-le d'abord de son dossier".into()) };
+        }
+        fs::create_dir_all(&dir).map_err(|e| super::download::disk_message(&e))?;
+        let target = dir.join(file.file_name().ok_or("nom de fichier invalide")?);
+        fs::copy(file, &target).map_err(|e| super::download::disk_message(&e))?;
+        return Ok(target);
+    }
     let (rule, dir) = match requirement {
         "ps1-bios" => (&PS1, duckstation_bios()),
         "ps2-bios" => (&PS2, pcsx2_bios()),

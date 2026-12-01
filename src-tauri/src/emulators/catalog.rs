@@ -16,6 +16,10 @@ pub enum Archive {
     SevenZ,
     /// `.tar.xz` (versions Linux).
     TarXz,
+    /// `.tar.gz` (versions Linux de KytyPS5 et SharpEmu).
+    TarGz,
+    /// Programme publié seul, sans archive (VIctory-NVIDIA : `victory.exe`).
+    Exe,
 }
 
 /// Fichier attendu dans une release GitHub (comparaison sans casse).
@@ -99,6 +103,12 @@ pub struct Package {
     /// Version spécialisée pour certains jeux (identifiants de titre) : proposée
     /// sur leur fiche, jamais associée d'office à la console.
     pub games: &'static [&'static str],
+    /// Programme Windows seulement (code x64 du jeu lancé sur le PC) : jamais proposé sous Linux
+    /// ni sur Android.
+    pub windows_only: bool,
+    /// Application compagne (jouer depuis sa console : chiaki-ng, Greenlight) : ouverte seule,
+    /// jamais émulateur d'une console ni d'un jeu.
+    pub companion: bool,
 }
 
 const MB: u64 = 1024 * 1024;
@@ -132,6 +142,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "duckstation",
@@ -151,6 +163,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "pcsx2",
@@ -170,6 +184,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "dolphin",
@@ -189,6 +205,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "cemu",
@@ -208,6 +226,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "melonds",
@@ -227,6 +247,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "azahar",
@@ -246,6 +268,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "eden",
@@ -271,6 +295,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "lichii",
@@ -291,6 +317,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "fritchii",
@@ -314,6 +342,8 @@ pub const PACKAGES: &[Package] = &[
         // The Legend of Zelda: Ocarina of Time (Switch 2), OotProgramId de Fritchii
         // (src/core/hle/kernel/svc/svc_nx2_oot_poll.cpp)
         games: &["0400486024DEC000"],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "mgba",
@@ -333,6 +363,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "sameboy",
@@ -352,6 +384,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "mesen",
@@ -371,6 +405,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "rmg",
@@ -390,6 +426,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "rpcs3",
@@ -409,6 +447,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "xemu",
@@ -428,6 +468,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "xenia",
@@ -447,6 +489,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "vita3k",
@@ -466,6 +510,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "shadps4",
@@ -485,6 +531,163 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
+    },
+    // — PS5 et Xbox Series X|S (1.0.45, dépôts vérifiés le 2026-11-30, docs/NEXTGEN.md) —
+    Package {
+        id: "kytyps5",
+        name: "KytyPS5",
+        profile_id: "kytyps5",
+        // version datée publiée plusieurs fois par jour ; macOS écarté
+        source: gh("KytyPS5/KytyPS5", "KytyPS5-", "-Windows-x64.zip", &[]),
+        archive: Archive::Zip,
+        // l'émulateur lui-même : le lanceur (kyty_launcher) se met à jour seul, iBox ne l'ouvre pas
+        exe: &["kyty_emulator.exe"],
+        platforms: &["ps5"],
+        homepage: "https://github.com/KytyPS5/KytyPS5",
+        docs: "https://github.com/KytyPS5/KytyPS5#readme",
+        compatibility: Some("https://kytyps5.github.io/"),
+        license: "GPL-2.0",
+        maturity: Maturity::Experimental,
+        max_download: 120 * MB,
+        markers: &[],
+        requires: None,
+        automatic: true,
+        games: &[],
+        windows_only: false,
+        companion: false,
+    },
+    Package {
+        id: "sharpemu",
+        name: "SharpEmu",
+        profile_id: "sharpemu",
+        source: gh("sharpemu/sharpemu", "sharpemu-", "-win-x64.zip", &[]),
+        archive: Archive::Zip,
+        exe: &["SharpEmu.exe"],
+        platforms: &["ps5", "ps4"],
+        homepage: "https://sharpemu.app/",
+        docs: "https://github.com/sharpemu/sharpemu#readme",
+        compatibility: Some("https://sharpemu.app/compatibility/"),
+        license: "GPL-2.0",
+        maturity: Maturity::Experimental,
+        max_download: 250 * MB,
+        markers: &[],
+        requires: None,
+        automatic: true,
+        games: &[],
+        windows_only: false,
+        companion: false,
+    },
+    Package {
+        id: "xsemu",
+        name: "XSEmu",
+        profile_id: "xsemu",
+        // « Core » seulement : le lanceur graphique (XSEmuLauncher, 62 Mo) ne sert pas à iBox
+        source: gh("zortos293/XSEmu", "XSEmuCore-windows.zip", "XSEmuCore-windows.zip", &[]),
+        archive: Archive::Zip,
+        exe: &["XSEmu.exe"],
+        platforms: &["xboxseries"],
+        homepage: "https://github.com/zortos293/XSEmu",
+        docs: "https://github.com/zortos293/XSEmu#requirements",
+        compatibility: None,
+        license: "GPL-3.0",
+        maturity: Maturity::Experimental,
+        max_download: 100 * MB,
+        markers: &[],
+        requires: None,
+        automatic: true,
+        games: &[],
+        windows_only: true,
+        companion: false,
+    },
+    Package {
+        id: "victory-nvidia",
+        name: "VIctory-NVIDIA",
+        profile_id: "victory",
+        // programme publié seul (victory.exe), sans archive
+        source: gh("trustno1-coder/VIctory-NVIDIA", "victory.exe", "victory.exe", &[]),
+        archive: Archive::Exe,
+        exe: &["victory.exe"],
+        platforms: &["xboxseries"],
+        homepage: "https://github.com/trustno1-coder/VIctory-NVIDIA",
+        docs: "https://github.com/trustno1-coder/VIctory-NVIDIA#readme",
+        compatibility: None,
+        license: "GPL-3.0",
+        maturity: Maturity::Experimental,
+        max_download: 80 * MB,
+        markers: &[],
+        requires: None,
+        automatic: true,
+        // Grand Theft Auto VI : TitleId de MicrosoftGame.config (SCID …00007952987a de VIctory)
+        games: &["7952987A"],
+        windows_only: true,
+        companion: false,
+    },
+    Package {
+        id: "foxhound",
+        name: "Foxhound",
+        profile_id: "foxhound",
+        source: gh("readmet3xt-lab/foxhound", "foxhound-windows-x64.zip", "foxhound-windows-x64.zip", &[]),
+        archive: Archive::Zip,
+        exe: &["Foxhound.exe"],
+        platforms: &["xboxseries"],
+        homepage: "https://github.com/readmet3xt-lab/foxhound",
+        docs: "https://github.com/readmet3xt-lab/foxhound#readme",
+        compatibility: None,
+        license: "GPL-3.0",
+        maturity: Maturity::Experimental,
+        max_download: 60 * MB,
+        markers: &[],
+        requires: None,
+        automatic: true,
+        games: &["7952987A"],
+        windows_only: true,
+        companion: false,
+    },
+    // — Jouer depuis sa console : programmes séparés, ouverts seuls —
+    Package {
+        id: "chiaki-ng",
+        name: "chiaki-ng",
+        profile_id: "chiaki",
+        // version portable (l'installeur demanderait les droits d'administrateur)
+        source: gh("chiaki-ng/chiaki-ng", "chiaki-ng-win_x64-MSYS2-portable-", ".zip", &[]),
+        archive: Archive::Zip,
+        exe: &["chiaki.exe"],
+        platforms: &[],
+        homepage: "https://streetpea.github.io/chiaki-ng/",
+        docs: "https://streetpea.github.io/chiaki-ng/setup/",
+        compatibility: None,
+        license: "AGPL-3.0",
+        maturity: Maturity::Good,
+        max_download: 300 * MB,
+        markers: &[],
+        requires: None,
+        automatic: true,
+        games: &[],
+        windows_only: false,
+        companion: true,
+    },
+    Package {
+        id: "greenlight",
+        name: "Greenlight",
+        profile_id: "greenlight",
+        source: gh("unknownskl/greenlight", "Greenlight-", "-win.zip", &[]),
+        archive: Archive::Zip,
+        exe: &["Greenlight.exe"],
+        platforms: &[],
+        homepage: "https://github.com/unknownskl/greenlight",
+        docs: "https://github.com/unknownskl/greenlight#readme",
+        compatibility: None,
+        license: "MIT",
+        maturity: Maturity::Good,
+        max_download: 400 * MB,
+        markers: &[],
+        requires: None,
+        automatic: true,
+        games: &[],
+        windows_only: false,
+        companion: true,
     },
     Package {
         id: "flycast",
@@ -504,6 +707,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "stella",
@@ -523,6 +728,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "retroarch",
@@ -542,6 +749,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "core-genesis-plus-gx",
@@ -561,6 +770,8 @@ pub const PACKAGES: &[Package] = &[
         requires: Some("retroarch"),
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "core-beetle-saturn",
@@ -580,6 +791,8 @@ pub const PACKAGES: &[Package] = &[
         requires: Some("retroarch"),
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "core-fbneo",
@@ -599,6 +812,8 @@ pub const PACKAGES: &[Package] = &[
         requires: Some("retroarch"),
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     // Cœurs sans BIOS (0.1.72) : le BIOS de la console est remplacé par une
     // réimplémentation libre (HLE), rien à extraire d'une console.
@@ -620,6 +835,8 @@ pub const PACKAGES: &[Package] = &[
         requires: Some("retroarch"),
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "core-pcsx-rearmed",
@@ -639,6 +856,8 @@ pub const PACKAGES: &[Package] = &[
         requires: Some("retroarch"),
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "core-yabause",
@@ -658,6 +877,8 @@ pub const PACKAGES: &[Package] = &[
         requires: Some("retroarch"),
         automatic: true,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "bigpemu",
@@ -677,6 +898,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: false,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
     Package {
         id: "mame",
@@ -696,6 +919,8 @@ pub const PACKAGES: &[Package] = &[
         requires: None,
         automatic: false,
         games: &[],
+        windows_only: false,
+        companion: false,
     },
 ];
 
@@ -733,6 +958,12 @@ pub const LINUX: &[(&str, Source)] = &[
     // programme Linux officiel dans une archive (zip ou tar.xz), rendu exécutable à l'installation
     ("mesen", gh("SourMesen/Mesen2", "Mesen_", "_Linux_x64.zip", &[])),
     ("xenia", gh("xenia-canary/xenia-canary-releases", "xenia_canary_linux", ".xz", &[])),
+    // .tar.gz officiels (relevés le 2026-11-30)
+    ("kytyps5", gh("KytyPS5/KytyPS5", "KytyPS5-", "-Linux-x86_64.tar.gz", &[])),
+    ("sharpemu", gh("sharpemu/sharpemu", "sharpemu-", "-linux-x64.tar.gz", &[])),
+    // AppImages des applications compagnes (chiaki-ng nomme la sienne « .AppImage_x86_64 »)
+    ("chiaki-ng", gh("chiaki-ng/chiaki-ng", "chiaki-ng.AppImage_x86_64", "chiaki-ng.AppImage_x86_64", &[])),
+    ("greenlight", gh("unknownskl/greenlight", "Greenlight-", ".AppImage", &["arm64", "aarch64"])),
     // pas d'AppImage simple : application Flathub (boutique du Steam Deck), voir flatpak.rs
     ("dolphin", Source::Flathub { app: "org.DolphinEmu.dolphin-emu" }),
     ("retroarch", Source::Flathub { app: "org.libretro.RetroArch" }),
@@ -752,6 +983,12 @@ pub fn linux_source(id: &str) -> Option<Source> {
 /// installation automatique seulement s'il en a une.
 pub fn for_this_system(pkg: &Package) -> Package {
     let mut p = *pkg;
+    // XSEmu, VIctory-NVIDIA, Foxhound : programmes Windows, jamais installés ailleurs
+    if p.windows_only && !cfg!(windows) {
+        p.source = Source::Manual;
+        p.automatic = false;
+        return p;
+    }
     // cœurs libretro : même serveur officiel sous Linux (version .so), voir download.rs
     if !cfg!(windows) && !matches!(p.source, Source::LibretroCore { .. }) {
         match linux_source(p.id) {
@@ -842,10 +1079,78 @@ mod tests {
                 assert_eq!(prerelease, p.id == "fritchii", "{}", p.id);
             }
             for g in p.games {
-                assert!(g.len() == 16 && g.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_lowercase()), "{g}");
+                // Switch : identifiant de 16 chiffres hexadécimaux ; Xbox Series : TitleId de 8 ;
+                // PlayStation : PPSA01234 / CUSA01234
+                let hex = |n: usize| g.len() == n && g.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_lowercase());
+                assert!(hex(16) || hex(8) || crate::scanner::folder_game::valid_title_id(g), "{g}");
             }
         }
         assert_eq!(package("fritchii").unwrap().games, &["0400486024DEC000"]);
+        // Grand Theft Auto VI (Xbox Series) : VIctory-NVIDIA et Foxhound, jamais émulateurs de la console
+        for id in ["victory-nvidia", "foxhound"] {
+            let p = package(id).unwrap();
+            assert_eq!((p.games, p.windows_only, p.platforms), (&["7952987A"][..], true, &["xboxseries"][..]), "{id}");
+        }
+    }
+
+    /// Projets à ne jamais proposer (faux émulateurs, copies, miroirs : voir docs/NEXTGEN.md).
+    #[test]
+    fn depots_interdits_absents() {
+        let banned = ["rainer32303", "tankglalearn60", "shadps5", "anyps5", "marvisak", "scarlettport", "anyxboxx", "anybox"];
+        let sources = PACKAGES.iter().map(|p| p.source).chain(LINUX.iter().map(|(_, s)| *s));
+        for s in sources {
+            if let Source::GitHub { repo, .. } = s {
+                let r = repo.to_ascii_lowercase();
+                assert!(!banned.iter().any(|b| r.contains(b)), "{repo}");
+            }
+        }
+        for p in PACKAGES {
+            for u in [Some(p.homepage), Some(p.docs), p.compatibility].into_iter().flatten() {
+                assert!(u.starts_with("https://") && !banned.iter().any(|b| u.to_ascii_lowercase().contains(b)), "{u}");
+            }
+        }
+    }
+
+    #[test]
+    fn programmes_windows_seulement() {
+        let only: Vec<&str> = PACKAGES.iter().filter(|p| p.windows_only).map(|p| p.id).collect();
+        assert_eq!(only, ["xsemu", "victory-nvidia", "foxhound"]);
+        for id in &only {
+            assert!(linux_source(id).is_none(), "{id}");
+            let p = for_this_system(package(id).unwrap());
+            assert_eq!(p.automatic, cfg!(windows), "{id}");
+        }
+        // applications compagnes : jamais d'émulateur de console
+        for p in PACKAGES.iter().filter(|p| p.companion) {
+            assert!(p.platforms.is_empty() && p.games.is_empty(), "{}", p.id);
+        }
+    }
+
+    #[test]
+    fn fichiers_des_releases_ps5_et_xbox() {
+        let pick = |id: &str| match package(id).unwrap().source {
+            Source::GitHub { asset, .. } => asset,
+            _ => unreachable!(),
+        };
+        // noms relevés le 2026-11-30 dans la dernière release de chaque dépôt
+        assert!(pick("kytyps5").matches("KytyPS5-2026-11-30-8b857b3-Windows-x64.zip"));
+        assert!(!pick("kytyps5").matches("KytyPS5-2026-11-30-8b857b3-macOS-x86_64.zip"));
+        assert!(!pick("kytyps5").matches("KytyPS5-2026-11-30-8b857b3-Linux-x86_64.tar.gz"));
+        assert!(pick("sharpemu").matches("sharpemu-0.0.8-release.2-win-x64.zip"));
+        assert!(!pick("sharpemu").matches("sharpemu-0.0.8-release.2-linux-x64.tar.gz"));
+        assert!(pick("xsemu").matches("XSEmuCore-windows.zip"));
+        for other in ["XSEmuLauncher-windows.zip", "XSEmu.exe", "xsemu-manifest.json"] {
+            assert!(!pick("xsemu").matches(other), "{other}");
+        }
+        assert!(pick("victory-nvidia").matches("victory.exe"));
+        assert_eq!(package("victory-nvidia").unwrap().archive, Archive::Exe);
+        assert!(pick("foxhound").matches("foxhound-windows-x64.zip"));
+        assert!(pick("chiaki-ng").matches("chiaki-ng-win_x64-MSYS2-portable-1.10.1.zip"));
+        for other in ["chiaki-ng-win_arm64-MSYS2-portable-1.10.1.zip", "chiaki-ng-win_x64-MSYS2-installer.exe"] {
+            assert!(!pick("chiaki-ng").matches(other), "{other}");
+        }
+        assert!(pick("greenlight").matches("Greenlight-2.4.2-win.zip"));
+        assert!(!pick("greenlight").matches("Greenlight-Setup-2.4.2.exe"));
     }
 
     #[test]
@@ -878,6 +1183,11 @@ mod tests {
             // archives Linux officielles (relevées le 2026-11-18)
             ("mesen", "Mesen_2.1.1_Linux_x64.zip", &["Mesen_2.1.1_Linux_ARM64.zip", "Mesen_2.1.1_Windows.zip", "Mesen_2.1.1_macOS_x64_Intel.zip"]),
             ("xenia", "xenia_canary_linux.tar_.xz", &["xenia_canary_windows_.zip"]),
+            // relevés le 2026-11-30
+            ("kytyps5", "KytyPS5-2026-11-30-8b857b3-Linux-x86_64.tar.gz", &["KytyPS5-2026-11-30-8b857b3-Windows-x64.zip", "KytyPS5-2026-11-30-8b857b3-macOS-x86_64.zip"]),
+            ("sharpemu", "sharpemu-0.0.8-release.2-linux-x64.tar.gz", &["sharpemu-0.0.8-release.2-win-x64.zip"]),
+            ("chiaki-ng", "chiaki-ng.AppImage_x86_64", &["chiaki-ng.AppImage_arm64"]),
+            ("greenlight", "Greenlight-2.4.2.AppImage", &["greenlight-desktop_2.4.2_amd64.deb", "greenlight.flatpak"]),
         ];
         let flathub: &[(&str, &str)] = &[
             ("dolphin", "org.DolphinEmu.dolphin-emu"),

@@ -7,6 +7,7 @@ import { attachMemoryTrim } from "@/services/memoryTrim";
 import { attachSocial } from "@/services/social";
 import { attachRemotePlayOnline } from "@/services/remotePlayOnline";
 import { RemotePlayLayer } from "@/components/remoteplay/RemotePlayOnline";
+import { MyPcLayer } from "@/components/mypc/MyPcLayer";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ErrorBoundary, ScreenFallback } from "@/components/shell/ErrorBoundary";
 import { ProfileGate } from "@/components/start/ProfileGate";
@@ -58,6 +59,7 @@ import { ControlCenterHost } from "@/components/shell/ControlCenter";
 import { PlayerSheetHost } from "@/components/social/PlayerProfile";
 import { BackgroundJobs } from "@/components/library/MetaStatus";
 import { LaunchOverlay } from "@/components/library/LaunchOverlay";
+import { NextgenWarningHost } from "@/components/library/NextgenNotes";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { useEmulators } from "@/services/emulators";
 import { LibraryScreen } from "@/screens/LibraryScreen";
@@ -561,8 +563,10 @@ export function App() {
       <FolderBrowserHost />
       <PlayerJoinedOverlay />
       <LaunchOverlay />
+      <NextgenWarningHost />
       <SmartConfigFeedback />
       {remotePlay && <RemotePlayLayer />}
+      {remotePlay && <MyPcLayer />}
       <FlightLayer />
       <PackSwitch />
       <PerfOverlay />

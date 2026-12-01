@@ -1,4 +1,5 @@
 import { isTauri } from "./native";
+import { useSettings } from "./settings";
 import type { MediaRef } from "./metadata";
 
 /**
@@ -124,7 +125,8 @@ export const nativeLibrary = {
   /** Retire un jeu introuvable (base seulement, aucun fichier touché). */
   removeMissingGame: (id: number) => call<void>("library_remove_missing", { id }),
   listGames: () => call<GameRowDto[]>("library_list"),
-  scan: (folderIds?: number[]) => call<ScanSummary>("library_scan", { folderIds: folderIds ?? null }),
+  // langue de l'interface : nom des jeux PS5 (param.json en donne plusieurs)
+  scan: (folderIds?: number[]) => call<ScanSummary>("library_scan", { folderIds: folderIds ?? null, lang: useSettings.getState().language ?? "fr" }),
   cancelScan: () => call<void>("library_scan_cancel"),
   isoQueue: () => call<IsoQueueDto>("iso_queue"),
   /** Range des .iso en attente dans une console (null : « ce n'est pas un jeu ») ; renvoie les jeux créés. */

@@ -153,6 +153,11 @@ interface LauncherState {
   storeGame: StoreGame | null;
   error: string | null;
   lastEnded: Ended | null;
+  /** PS5, Xbox Series : avertissement à accepter avant le premier lancement (une fois par console). */
+  pendingWarning: { gameId: number; title: string; platformId: string } | null;
+  /** Avertissement accepté : console notée, lancement repris. */
+  acceptWarning: () => void;
+  cancelWarning: () => void;
 
   load: () => Promise<void>;
   /** Demande de lancement : animation éventuelle, puis démarrage natif. */
@@ -172,6 +177,17 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   storeGame: null,
   error: null,
   lastEnded: null,
+  pendingWarning: null,
+
+  acceptWarning: () => {
+    const w = get().pendingWarning;
+    if (!w) return;
+    const s = useSettings.getState();
+    s.set("nextgenWarned", [...new Set([...(s.nextgenWarned ?? []), w.platformId])]);
+    set({ pendingWarning: null });
+    void get().play(w.gameId, w.title);
+  },
+  cancelWarning: () => set({ pendingWarning: null }),
 
   load: async () => {
     if (!isTauri()) return;
@@ -185,6 +201,13 @@ export const useLauncher = create<LauncherState>((set, get) => ({
 
   play: async (gameId, title) => {
     if (get().phase === "animating" || get().phase === "starting" || get().phase === "running") return;
+    // premier jeu PS5 ou Xbox Series : l'avertissement passe d'abord (NextgenWarningHost)
+    const { useLibrary } = await import("./library");
+    const platformId = useLibrary.getState().games.find((g) => g.dbId === gameId)?.platformId;
+    if (platformId && ["ps5", "xboxseries"].includes(platformId) && !(useSettings.getState().nextgenWarned ?? []).includes(platformId)) {
+      set({ pendingWarning: { gameId, title, platformId } });
+      return;
+    }
     // Vérification préalable : une erreur s'affiche tout de suite, sans animation
     try {
       await launcherApi.plan(gameId);

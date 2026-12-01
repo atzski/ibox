@@ -17,6 +17,8 @@ export type Trust = "firstContact" | "newDevice" | "known" | "verified";
 
 export interface OnlineStatus {
   role: "host" | "guest";
+  /** Vide : Remote Play entre amis ; « mypc » : partie Depuis mon PC (ses propres appareils). */
+  kind?: string;
   stage: "inviting" | "connecting" | "live" | "ended" | "failed";
   peerId: string;
   peerName: string;
@@ -75,6 +77,14 @@ export interface GuestJoin {
   stunServers: string[];
 }
 
+/** Signalisation d'une vue invité : Remote Play (iNetbox) ou Depuis mon PC (réseau local). */
+export interface GuestBackend {
+  kind: "remote" | "mypc";
+  answer: (sdp: string) => Promise<void>;
+  candidates: (candidates: string[]) => Promise<void>;
+  guestState: (connected: boolean) => Promise<void>;
+}
+
 export const onlineApi = {
   invite: (friendId: string, friendName: string, profile: GuestProfile, source: SourceChoice, confirmed = false) =>
     invoke<OnlineStatus>("remote_play_invite", { args: { friendId, friendName, profile, source, confirmed } }),
@@ -89,6 +99,13 @@ export const onlineApi = {
   decline: (inviteId: string) => invoke<void>("remote_play_decline", { inviteId }),
   invites: () => invoke<IncomingInvite[]>("remote_play_invites"),
   setAccept: (accept: boolean) => invoke<boolean>("remote_play_set_accept", { accept }),
+};
+
+export const remoteBackend: GuestBackend = {
+  kind: "remote",
+  answer: onlineApi.answer,
+  candidates: onlineApi.candidates,
+  guestState: onlineApi.guestState,
 };
 
 /** Texte affiché pour la confiance dans l'appareil du pair. */

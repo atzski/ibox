@@ -314,6 +314,10 @@ pub fn plan(conn: &Connection, game_id: i64) -> std::result::Result<LaunchPlan, 
         per_game: false,
         display: format!("intent de lancement · {pkg}"),
         detached: false,
+        profile_id: String::new(),
+        platform_id: String::new(),
+        game_path: String::new(),
+        env: Vec::new(),
     })
 }
 
