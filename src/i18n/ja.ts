@@ -4987,4 +4987,9 @@ export const STRINGS: Record<string, string> = {
   "Ordre des favoris": "お気に入りの順番",
   "Vos favoris dans votre ordre": "お気に入りを好きな順番に",
   "Sur l’accueil, la case Favoris a une touche Changer l’ordre : placez vos favoris comme vous le voulez, les nouveaux s’ajoutent à la fin.": "ホームの「お気に入り」タイルに「並べ替え」ボタンが付きました。お気に入りを好きな順番に並べられ、新しいお気に入りは最後に追加されます。",
+  "Importer…": "読み込む…",
+  "Image ou GIF animé de votre PC": "PCの画像またはアニメーションGIF",
+  "Votre image ou un GIF animé : il s’anime sur la carte de la collection.": "自分の画像やアニメーションGIFも使えます。コレクションのカードで動きます。",
+  "Vos images pour les collections": "コレクションに自分の画像を",
+  "Dans la modification d’une collection, Logo et Fond ont une touche Importer… : votre propre image, ou un GIF animé qui s’anime sur la carte de la collection.": "コレクションの編集で、ロゴと背景に「読み込む…」ボタンが付きました。自分の画像や、コレクションのカードで動くアニメーションGIFを使えます。",
 };

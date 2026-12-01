@@ -5310,6 +5310,11 @@ export const STRINGS: Record<string, string> = {
   "Ordre des favoris": "Favorites order",
   "Vos favoris dans votre ordre": "Your favorites in your order",
   "Sur l’accueil, la case Favoris a une touche Changer l’ordre : placez vos favoris comme vous le voulez, les nouveaux s’ajoutent à la fin.": "On the home screen, the Favorites tile has a Change order button: arrange your favorites however you like, new ones are added at the end.",
+  "Importer…": "Import…",
+  "Image ou GIF animé de votre PC": "Image or animated GIF from your PC",
+  "Votre image ou un GIF animé : il s’anime sur la carte de la collection.": "Your own image or an animated GIF: it plays on the collection card.",
+  "Vos images pour les collections": "Your own images for collections",
+  "Dans la modification d’une collection, Logo et Fond ont une touche Importer… : votre propre image, ou un GIF animé qui s’anime sur la carte de la collection.": "When editing a collection, Logo and Background have an Import… button: your own image, or an animated GIF that plays on the collection card.",
 };
 
 /** Former name of the dictionary (scripts and tests). */

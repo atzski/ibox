@@ -4987,4 +4987,9 @@ export const STRINGS: Record<string, string> = {
   "Ordre des favoris": "Ordem dos favoritos",
   "Vos favoris dans votre ordre": "Seus favoritos na sua ordem",
   "Sur l’accueil, la case Favoris a une touche Changer l’ordre : placez vos favoris comme vous le voulez, les nouveaux s’ajoutent à la fin.": "No início, o bloco Favoritos tem um botão Mudar a ordem: organize seus favoritos como quiser, os novos entram no final.",
+  "Importer…": "Importar…",
+  "Image ou GIF animé de votre PC": "Imagem ou GIF animado do seu PC",
+  "Votre image ou un GIF animé : il s’anime sur la carte de la collection.": "Sua imagem ou um GIF animado: ele se anima no cartão da coleção.",
+  "Vos images pour les collections": "Suas imagens nas coleções",
+  "Dans la modification d’une collection, Logo et Fond ont une touche Importer… : votre propre image, ou un GIF animé qui s’anime sur la carte de la collection.": "Ao editar uma coleção, Logo e Fundo têm um botão Importar…: sua própria imagem, ou um GIF animado que se anima no cartão da coleção.",
 };

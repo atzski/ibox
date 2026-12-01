@@ -15,6 +15,7 @@ export const CHANGELOG: Release[] = [
     highlights: [
       { icon: "sparkle", title: "Netteté du fond de l’accueil", text: "Fond de l’accueil › une image, un jeu ou une console : choisissez sa netteté, de Très flou à Net, en cinq niveaux." },
       { icon: "grid", title: "Vos favoris dans votre ordre", text: "Sur l’accueil, la case Favoris a une touche Changer l’ordre : placez vos favoris comme vous le voulez, les nouveaux s’ajoutent à la fin." },
+      { icon: "copy", title: "Vos images pour les collections", text: "Dans la modification d’une collection, Logo et Fond ont une touche Importer… : votre propre image, ou un GIF animé qui s’anime sur la carte de la collection." },
     ],
   },
   {

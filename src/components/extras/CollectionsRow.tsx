@@ -309,9 +309,13 @@ function CollectionEditor({ collection, games, onClose }: { collection: Collecti
       for (const kind of ["icon", "logo", "hero"] as const) {
         const image = images[kind];
         if (!image) continue;
-        // image d'origine, sinon sa version allégée (fichiers très lourds)
-        try { await invoke("collection_art_set", { id, kind, url: image.url }); }
-        catch (err) { if (!image.thumb || image.thumb === image.url) throw err; await invoke("collection_art_set", { id, kind, url: image.thumb }); }
+        // fichier du PC : gardé tel quel (un GIF reste animé)
+        if (image.file) await invoke("collection_art_import", new Uint8Array(await image.file.arrayBuffer()), { headers: { "x-id": String(id), "x-kind": kind } });
+        else {
+          // image d'origine, sinon sa version allégée (fichiers très lourds)
+          try { await invoke("collection_art_set", { id, kind, url: image.url }); }
+          catch (err) { if (!image.thumb || image.thumb === image.url) throw err; await invoke("collection_art_set", { id, kind, url: image.thumb }); }
+        }
         next[`${kind}Stamp`] = Date.now();
       }
       setStyle(id, next);
@@ -448,6 +452,7 @@ function CollectionEditor({ collection, games, onClose }: { collection: Collecti
                     <span className="block h-9 w-24 rounded-md bg-[#2b3445] p-1"><GameLogo game={g} className="h-full w-full" /></span>
                   </Chip>
                 ))}
+                <ImportChip onPicked={(image) => { setImages((old) => ({ ...old, logo: image })); setSearching(null); }} />
                 <SearchChip open={searching === "logo"} onClick={() => setSearching(searching === "logo" ? null : "logo")} />
               </ChipRow>
               {searching === "logo" && <ArtSearch kind="logo" onPicked={(image) => { setImages((old) => ({ ...old, logo: image })); setSearching(null); }} />}
@@ -469,8 +474,10 @@ function CollectionEditor({ collection, games, onClose }: { collection: Collecti
                     <span className="block h-9 w-20 overflow-hidden rounded-md"><GameHero game={g} className="h-full w-full" /></span>
                   </Chip>
                 ))}
+                <ImportChip onPicked={(image) => { setImages((old) => ({ ...old, hero: image })); setSearching(null); }} />
                 <SearchChip open={searching === "hero"} onClick={() => setSearching(searching === "hero" ? null : "hero")} />
               </ChipRow>
+              <p className="mt-1.5 text-[0.78rem] font-semibold text-ink-soft">Votre image ou un GIF animé : il s’anime sur la carte de la collection.</p>
               {searching === "hero" && <ArtSearch kind="hero" onPicked={(image) => { setImages((old) => ({ ...old, hero: image })); setSearching(null); }} />}
               <SubRow label="Dégradé">
                 {(["none", "light", "medium", "strong"] as const).map((k) => (
@@ -551,6 +558,22 @@ function SubRow({ label, children }: { label: string; children: React.ReactNode 
       <span className="mr-1 text-[0.72rem] font-bold text-ink-soft">{label}</span>
       {children}
     </div>
+  );
+}
+/** Image ou GIF animé du PC (fond, logo) : gardé tel quel, animation comprise. */
+function ImportChip({ onPicked }: { onPicked: (image: Pic) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input ref={input} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (file) { sound.play("select"); onPicked({ url: "", thumb: URL.createObjectURL(file), file }); }
+      }} />
+      <Chip active={false} onClick={() => input.current?.click()} title="Image ou GIF animé de votre PC">
+        <Icon name="folder" size={16} /><span className="ml-1.5">Importer…</span>
+      </Chip>
+    </>
   );
 }
 function SearchChip({ open, onClick }: { open: boolean; onClick: () => void }) {
@@ -676,7 +699,8 @@ function CustomPreview({ id, kind, stamp }: { id: number; kind: "logo" | "hero" 
 }
 
 interface Found { id: number; name: string; year?: number | null }
-interface Pic { url: string; thumb: string }
+/** Image choisie : en ligne (`url`), ou fichier du PC (`file`, GIF animé compris), avec son aperçu. */
+interface Pic { url: string; thumb: string; file?: File }
 /** Recherche d'un logo (iiDB ou SteamGridDB) ou d'un fond (SteamGridDB) pour une collection ; à l'écran, jamais le nom du service. */
 function ArtSearch({ kind, onPicked }: { kind: "logo" | "hero"; onPicked: (image: Pic) => void }) {
   const [source, setSource] = useState<"iidb" | "sgdb">(kind === "logo" ? "iidb" : "sgdb");
