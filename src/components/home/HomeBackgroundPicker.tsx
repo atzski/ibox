@@ -34,7 +34,9 @@ export function HomeBackgroundPicker({ onClose }: { onClose: () => void }) {
   const set = useSettings((s) => s.set);
   const blur = useSettings((s) => s.homeBackgroundBlur ?? "light");
   // netteté : seulement pour une image (la vôtre, un jeu, une console), pas pour les motifs iBox
-  const image = current?.type === "file" || current?.type === "game" || current?.type === "platform";
+  // (un jeu sans grande illustration n'a pas d'image de fond : rien à rendre net ou flou)
+  const gameHasHero = useLibrary((s) => current?.type === "game" && s.realGames.some((g) => g.id === current.gameId && hasMedia(g, "hero")));
+  const image = current?.type === "file" || current?.type === "platform" || gameHasHero;
   const [tab, setTab] = useState<Tab>(current?.type === "game" || current?.type === "platform" || current?.type === "random" ? "games" : current?.type === "file" ? "file" : "presets");
 
   const choose = (bg: HomeBackground | null) => {

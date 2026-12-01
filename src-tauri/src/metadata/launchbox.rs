@@ -17,9 +17,9 @@ use std::collections::HashSet;
 use std::io::{Read, Seek};
 
 const MAX_AGE_DAYS: i64 = 30;
-/// changé quand la liste des consoles s'allonge : la base est relue tout de suite (sinon les
-/// nouvelles consoles attendaient la fin des 30 jours de la copie déjà gardée)
-const SOURCE_ID: &str = "launchbox-2";
+/// Quand la liste des consoles change, une migration efface cette ligne de `ref_sources` (voir
+/// 022_launchbox_xboxone.sql) : la base est relue tout de suite au lieu d'attendre 30 jours.
+const SOURCE_ID: &str = "launchbox";
 pub const METADATA_URL: &str = "https://gamesdb.launchbox-app.com/Metadata.zip";
 pub const IMAGE_HOST: &str = "images.launchbox-app.com";
 /// Taille maximale acceptée pour l'archive téléchargée.
@@ -49,8 +49,10 @@ const PLATFORMS: [(&str, &str); 23] = [
     ("xbox", "Microsoft Xbox"),
     ("xbox360", "Microsoft Xbox 360"),
     ("xboxseries", "Microsoft Xbox Series X/S"),
-    // jeux sortis aussi sur Xbox One : leur boîte est souvent la seule photographiée
-    ("xboxseries", "Microsoft Xbox One"),
+    // Xbox One : console à part (pas une console d'iBox), cherchée seulement quand un jeu
+    // Xbox Series n'a pas de boîte à lui (voir `box_images`) ; la boîte One d'un jeu sorti
+    // sur les deux est souvent la seule photographiée
+    ("xboxone", "Microsoft Xbox One"),
     // applications Android de la bibliothèque (src/android_apps)
     ("android", "Android"),
 ];
@@ -286,12 +288,24 @@ pub fn box_images(conn: &Connection, platform: &str, title: &str, pref: Region) 
     if key.len() < 2 {
         return Ok(None);
     }
-    let ids: Vec<i64> = conn
-        .prepare("SELECT db_id FROM ref_launchbox WHERE platform_id = ?1 AND title_key = ?2")?
-        .query_map(params![platform, key], |r| r.get(0))?
-        .collect::<std::result::Result<_, _>>()?;
-    // plusieurs fiches au même titre (remake, homonyme) : on ne devine pas
-    let [id] = ids[..] else { return Ok(None) };
+    // Xbox Series sans boîte à elle : celle du même jeu sur Xbox One
+    let mut id = None;
+    for p in std::iter::once(platform).chain((platform == "xboxseries").then_some("xboxone")) {
+        let ids: Vec<i64> = conn
+            .prepare("SELECT db_id FROM ref_launchbox WHERE platform_id = ?1 AND title_key = ?2")?
+            .query_map(params![p, key], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        match ids[..] {
+            [one] => {
+                id = Some(one);
+                break;
+            }
+            [] => continue,
+            // plusieurs fiches au même titre (remake, homonyme) : on ne devine pas
+            _ => return Ok(None),
+        }
+    }
+    let Some(id) = id else { return Ok(None) };
     let mut rows: Vec<(String, Option<String>, String)> = conn
         .prepare("SELECT kind, region, file FROM ref_launchbox_images WHERE db_id = ?1")?
         .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
@@ -340,8 +354,8 @@ mod tests {
             }
         }
         let idx = parse(Slow(XML.as_bytes()), || false).unwrap();
-        // console hors liste (Dreamcast) écartée ; Xbox One rangée avec les Xbox Series
-        assert_eq!(idx.games, vec![(900, "switch2", "Mario Kart World".to_string()), (902, "xboxseries", "Forza Horizon 5".to_string())]);
+        // console hors liste (Dreamcast) écartée ; Xbox One gardée à part
+        assert_eq!(idx.games, vec![(900, "switch2", "Mario Kart World".to_string()), (902, "xboxone", "Forza Horizon 5".to_string())]);
         assert_eq!(idx.images.len(), 3);
         assert!(idx.images.iter().filter(|(id, _, _, _)| *id == 900).all(|(_, k, _, _)| *k == "back"));
         assert!(idx.images.iter().any(|(id, k, _, _)| *id == 902 && *k == "spine"));
@@ -376,6 +390,13 @@ mod tests {
         let us = box_images(&conn, "switch2", "mario kart world", Region::NtscU).unwrap().unwrap();
         assert!(us[0].1.ends_with("abc-01.jpg"));
         assert!(box_images(&conn, "switch", "Mario Kart World", Region::Pal).unwrap().is_none());
+        // jeu Xbox Series sans boîte à lui : celle de la Xbox One ; jamais l'inverse
+        let forza = box_images(&conn, "xboxseries", "Forza Horizon 5", Region::Pal).unwrap().unwrap();
+        assert!(forza[0].1.ends_with("forza.jpg"));
+        conn.execute("INSERT INTO ref_launchbox VALUES (903, 'xboxseries', 'Forza Horizon 5', 'forza horizon 5')", []).unwrap();
+        conn.execute("INSERT INTO ref_launchbox_images VALUES (903, 'front', NULL, 'forza-xs.jpg')", []).unwrap();
+        let forza = box_images(&conn, "xboxseries", "Forza Horizon 5", Region::Pal).unwrap().unwrap();
+        assert_eq!(forza, vec![("front".to_string(), "https://images.launchbox-app.com/forza-xs.jpg".to_string())]);
         assert!(crate::metadata::steamgriddb::allowed_image_host(&pal[0].1));
         // même titre sur une autre console (ex. jeu PC ou Switch sans boîte connue) : proposé, console indiquée
         let other = candidates(&conn, "switch", "Mario Kart World", crate::metadata::MediaKind::Back, false, Region::Pal).unwrap();

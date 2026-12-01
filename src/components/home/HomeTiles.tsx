@@ -12,6 +12,7 @@ import { AnimatePresence, animate, motion, useMotionValue, useSpring, useTransfo
 import { createPortal } from "react-dom";
 import { AnimatedJacket } from "./AnimatedJacket";
 import { GameJacket } from "./Jacket3D";
+import { useScrollRow } from "./useScrollRow";
 import { flyJacket } from "@/three/jacketStage";
 import { SPRING, TWEEN } from "@/motion/tokens";
 import { useSettings } from "@/services/settings";
@@ -35,7 +36,7 @@ import { CollectionTile, ImagePicker, editCollection, editDecor, type DecorPick 
 import { HomeBackgroundPicker } from "./HomeBackgroundPicker";
 import {
   GAME_PAGE, IMAGE_SCALES, MAX_IMAGE, SINGLE, firstPage, nextPage, scaleOf, scaleTile, scaleDecorTiles, DECOR_SCALE_EVENT, type ImageScale, cellOf, defaultLayout, defaultSize, gridRows, insertTile, moveTileTo, newTileId, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, sizesOf, spanOf, updateTile,
-  freeLimits, resizeTileTo, showsJacket, stretchCell, topLimit, withoutFree, type Cell, type Edges, type FreeLimits,
+  freeLimits, homeRowHeight, resizeTileTo, showsJacket, stretchCell, topLimit, withoutFree, type Cell, type Edges, type FreeLimits,
   type CollectionRef, type GameVisual, type HomeLayout, type Tile, type TileSize, type TileType,
 } from "@/services/homeTiles";
 
@@ -95,13 +96,17 @@ export function RowTile({ icon, label, games, empty, fill, action }: { icon: Ico
   // `fill` : au moins ce nombre de jaquettes, et autant que la case en montre sans défiler (écran
   // large) ; sans lui, toute la liste défile
   const [area, box] = useBoxSize<HTMLDivElement>();
+  // la rangée elle-même : fondu sur les bords et molette au survol
+  const row = useRef<HTMLDivElement>(null);
+  useScrollRow(row, games.length > 0);
   const rem = rootRem();
   const gap = rem;
   // hauteur d'une jaquette pour une largeur : la plus haute des boîtes montrées
   const tall = games.slice(0, 24).reduce((m, g) => Math.max(m, 1 / requirePlatform(g.platformId).layout.coverAspect), 1.4);
-  const base = 8.4 * rem;
   // marges de la rangée (anneau de focus, ombre, petit saut au survol) retirées de la hauteur
   const inner = box.h - 1.9 * rem;
+  // une case moins haute (rangées à la mesure de l'écran) : les jaquettes rapetissent pour y tenir
+  const base = box.h ? Math.min(8.4 * rem, Math.max(4.5 * rem, inner / tall)) : 8.4 * rem;
   const lines = box.h ? Math.max(1, Math.floor((inner + gap) / (base * tall + gap))) : 1;
   const width = box.h ? Math.max(base, Math.min(12.5 * rem, (inner - (lines - 1) * gap) / lines / tall)) : base;
   const perLine = box.w ? Math.max(1, Math.floor((box.w - 1.5 * rem + gap) / (width + gap))) : 0;
@@ -120,6 +125,7 @@ export function RowTile({ icon, label, games, empty, fill, action }: { icon: Ico
           // la rangée défile en largeur, donc rogne : marges assez larges pour l'anneau de focus et
           // l'ombre des jaquettes (coupés net à gauche et en bas), compensées pour ne rien déplacer
           <div
+            ref={row}
             data-nav-group={`row-${label}`}
             className={`-mx-2 -mb-2 h-[calc(100%+0.5rem)] gap-4 overflow-x-auto overflow-y-hidden px-3 pt-2 pb-3 [scrollbar-width:none] ${lines > 1 ? "grid auto-cols-max grid-flow-col content-center items-end" : "flex items-end"}`}
             style={lines > 1 ? { gridTemplateRows: `repeat(${lines}, auto)` } : undefined}
@@ -881,7 +887,7 @@ function gridMetrics(grid: HTMLElement): GridMetrics {
   const padL = parseFloat(cs.paddingLeft), padR = parseFloat(cs.paddingRight), padT = parseFloat(cs.paddingTop);
   const gapX = parseFloat(cs.columnGap) || 0, gapY = parseFloat(cs.rowGap) || 0;
   const colW = (grid.clientWidth - padL - padR - 11 * gapX) / 12;
-  const rowH = parseFloat(getComputedStyle(document.documentElement).fontSize) * 5;
+  const rowH = parseFloat(cs.getPropertyValue("--home-row")) || parseFloat(getComputedStyle(document.documentElement).fontSize) * 5;
   return { stepX: colW + gapX, stepY: rowH + gapY, gapX, gapY, left: padL, right: grid.clientWidth - padR, top: padT };
 }
 
@@ -1004,6 +1010,28 @@ export function HomeGrid({ renderTile, editing, onEditingChange }: {
   const rows = useMemo(() => (consoleMode ? packRows(current.tiles, 12, 2) : []), [current.tiles, consoleMode]);
   // Bureau : la grille, avec de la place en bas pendant qu'on porte une case (pour l'y poser)
   const usedRows = gridRows(current.tiles);
+  // hauteur des rangées selon l'écran (`homeRowHeight`), posée en variable sur la grille
+  useLayoutEffect(() => {
+    const grid = editor.gridRef.current;
+    if (!grid) return;
+    const apply = () => {
+      const cs = getComputedStyle(grid);
+      const h = homeRowHeight({
+        width: grid.clientWidth,
+        padL: parseFloat(cs.paddingLeft) || 0,
+        padR: parseFloat(cs.paddingRight) || 0,
+        gapX: parseFloat(cs.columnGap) || 0,
+        viewportH: window.innerHeight,
+        rem: rootRem(),
+      });
+      if (h > 0) grid.style.setProperty("--home-row", `${h}px`);
+    };
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(grid);
+    window.addEventListener("resize", apply);
+    return () => { ro.disconnect(); window.removeEventListener("resize", apply); };
+  }, [editor.gridRef]);
 
   return (
     <>
@@ -1016,7 +1044,7 @@ export function HomeGrid({ renderTile, editing, onEditingChange }: {
         ref={editor.gridRef}
         data-nav-group="home-tiles"
         className={`relative gap-6 px-[3rem] pt-3 pb-6 ${consoleMode ? "flex flex-wrap content-start" : "grid grid-cols-12"} ${editing ? "touch-none select-none" : ""}`}
-        style={consoleMode ? undefined : { gridTemplateRows: `repeat(${Math.max(1, usedRows + (handling ? 4 : 0))}, 5rem)` }}
+        style={consoleMode ? undefined : { gridTemplateRows: `repeat(${Math.max(1, usedRows + (handling ? 4 : 0))}, var(--home-row, 5rem))` }}
       >
         {/* pendant qu'on porte une case : la grille apparaît en filigrane, pour viser une place */}
         {!consoleMode && editing && (
@@ -1026,7 +1054,7 @@ export function HomeGrid({ renderTile, editing, onEditingChange }: {
             animate={{ opacity: handling ? 1 : 0 }}
             transition={{ duration: 0.25 }}
             className="pointer-events-none grid grid-cols-12 gap-6"
-            style={{ gridColumn: "1 / -1", gridRow: "1 / -1", gridTemplateRows: `repeat(${Math.max(1, usedRows + (handling ? 4 : 0))}, 5rem)` }}
+            style={{ gridColumn: "1 / -1", gridRow: "1 / -1", gridTemplateRows: `repeat(${Math.max(1, usedRows + (handling ? 4 : 0))}, var(--home-row, 5rem))` }}
           >
             {Array.from({ length: 12 * Math.max(1, usedRows + (handling ? 4 : 0)) }, (_, i) => (
               <span key={i} className="rounded-[1rem] border-2 border-dashed border-[color-mix(in_srgb,var(--ibox-ink)_10%,transparent)]" />

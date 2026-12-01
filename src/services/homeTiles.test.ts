@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellOf, firstPage, nextPage, channelTiles, defaultLayout, dropChannel, moveChannel, nudgeChannel, insertTile, migrateBlocks, moveTileTo, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, resizeTileTo, stretchCell, topLimit, freeSizable, scaleOf, scaleTile, scaleDecorTiles, decorScale, spanOf, type HomeLayout, type Tile } from "./homeTiles";
+import { cellOf, firstPage, nextPage, channelTiles, defaultLayout, dropChannel, moveChannel, nudgeChannel, insertTile, migrateBlocks, moveTileTo, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, resizeTileTo, stretchCell, topLimit, freeSizable, scaleOf, scaleTile, scaleDecorTiles, decorScale, homeRowHeight, spanOf, type HomeLayout, type Tile } from "./homeTiles";
 import { DEFAULT_BLOCKS } from "./homeLayout";
 
 const cols = [
@@ -440,5 +440,20 @@ describe("bord haut tiré vers le haut", () => {
     expect(topLimit(tiles, "moi")).toBe(3);
     const lim = { minW: 2, minH: 3, maxH: 8 };
     expect(stretchCell(cellOf(tiles[2]), { t: true }, 0, -9, lim, 3)).toEqual({ x: 2, y: 3, w: 6, h: 6 });
+  });
+});
+
+describe("rangées de l'accueil à la mesure de l'écran", () => {
+  const rem = 18.904; // 1920×1080, taille de texte normale
+  const at = (width: number, viewportH: number, r = rem) => homeRowHeight({ width, padL: 3 * r, padR: 3 * r, gapX: 1.5 * r, viewportH, rem: r });
+  it("1920×1080 : les 5rem d'avant", () => {
+    expect(Math.abs(at(1920, 1080) - 5 * rem)).toBeLessThan(1.5);
+  });
+  it("texte agrandi (console portable, TV) : les rangées ne grandissent plus avec lui", () => {
+    expect(at(1280, 720, 22.3)).toBeLessThan(5 * 22.3 * 0.65);
+    expect(at(1280, 720, 22.3)).toBeGreaterThanOrEqual(3 * 22.3);
+  });
+  it("écran large mais pas plus haut : bornées par la hauteur", () => {
+    expect(at(2560, 1080)).toBeLessThanOrEqual(Math.round(1080 * 0.0875));
   });
 });

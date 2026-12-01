@@ -5315,6 +5315,12 @@ export const STRINGS: Record<string, string> = {
   "Votre image ou un GIF animé : il s’anime sur la carte de la collection.": "Your own image or an animated GIF: it plays on the collection card.",
   "Vos images pour les collections": "Your own images for collections",
   "Dans la modification d’une collection, Logo et Fond ont une touche Importer… : votre propre image, ou un GIF animé qui s’anime sur la carte de la collection.": "When editing a collection, Logo and Background have an Import… button: your own image, or an animated GIF that plays on the collection card.",
+  "Un accueil à la mesure de votre écran": "A home screen that fits your display",
+  "Sur une console portable, une TV ou avec un texte agrandi, les cases de l’accueil ne grandissent plus avec le texte : elles suivent la taille de l’écran, et on en voit environ deux fois plus. Sur un écran 1920×1080, rien ne change.": "On a handheld, a TV or with larger text, home tiles no longer grow with the text: they follow the size of the screen, so you see about twice as many. On a 1920×1080 display, nothing changes.",
+  "Rangées plus naturelles": "Smoother rows",
+  "Les rangées de l’accueil (consoles, Ajoutés récemment, Favoris) s’estompent sur les bords quand elles continuent, et la molette les fait défiler en douceur au survol. Au pavé tactile, la page défile comme avant.": "Home rows (consoles, Recently added, Favorites) fade out at the edges when there is more to see, and the mouse wheel scrolls them smoothly on hover. With a touchpad, the page scrolls as before.",
+  "Boîtes Xbox retrouvées": "Xbox boxes are back",
+  "Les jeux sortis sur Xbox Series et Xbox One retrouvent leur vraie boîte : celle de la Xbox One sert seulement quand la version Series n’en a pas. Réglages › Images n’affiche plus qu’une ligne LaunchBox.": "Games released on both Xbox Series and Xbox One get their real box again: the Xbox One box is used only when the Series version has none. Settings › Images now shows a single LaunchBox line.",
 };
 
 /** Former name of the dictionary (scripts and tests). */

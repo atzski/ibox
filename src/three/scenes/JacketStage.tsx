@@ -91,8 +91,11 @@ function hideCanvas(c: HTMLCanvasElement): void {
   c.style.opacity = "0";
   c.style.visibility = "hidden";
 }
-function showCanvas(c: HTMLCanvasElement): void {
+/** `fade` : premier dessin d'un boîtier (fondu enchaîné avec l'image de sa case) ; sinon, retour
+ *  d'un boîtier déjà vu (accueil remonté) : sa case est déjà vide, il revient tout de suite. */
+function showCanvas(c: HTMLCanvasElement, fade: boolean): void {
   if (c.style.visibility !== "hidden") return;
+  c.style.transition = fade ? "opacity 0.45s ease-out" : "none";
   c.style.visibility = "";
   c.style.opacity = "1";
 }
@@ -104,6 +107,10 @@ function ClearWhenStopped({ stopped }: { stopped: boolean }) {
     if (!stopped) return;
     gl.clear();
     hideCanvas(gl.domElement);
+    // calque ramené à un écran en haut de l'accueil : recalé par `Anchor` au retour des boîtiers,
+    // il ne peut pas allonger la page si le contenu raccourcit entre-temps
+    const wrap = gl.domElement.closest<HTMLElement>("[data-jacket-wrap]");
+    if (wrap) { wrap.style.top = ""; wrap.style.height = ""; }
   }, [stopped, gl]);
   return null;
 }
@@ -376,7 +383,7 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
 
     const onCanvas = r.bottom > c.top - r.height && r.top < c.bottom + r.height && r.right > c.left && r.left < c.right;
     o.visible = onCanvas;
-    if (onCanvas) showCanvas(gl.domElement);
+    if (onCanvas) showCanvas(gl.domElement, !s.shown);
     if (!s.shown && onCanvas) {
       s.shown = true;
       // l'image de la case s'efface une image plus tard, quand le boîtier est dessiné dessous

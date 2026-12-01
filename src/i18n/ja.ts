@@ -4992,4 +4992,10 @@ export const STRINGS: Record<string, string> = {
   "Votre image ou un GIF animé : il s’anime sur la carte de la collection.": "自分の画像やアニメーションGIFも使えます。コレクションのカードで動きます。",
   "Vos images pour les collections": "コレクションに自分の画像を",
   "Dans la modification d’une collection, Logo et Fond ont une touche Importer… : votre propre image, ou un GIF animé qui s’anime sur la carte de la collection.": "コレクションの編集で、ロゴと背景に「読み込む…」ボタンが付きました。自分の画像や、コレクションのカードで動くアニメーションGIFを使えます。",
+  "Un accueil à la mesure de votre écran": "画面に合わせたホーム",
+  "Sur une console portable, une TV ou avec un texte agrandi, les cases de l’accueil ne grandissent plus avec le texte : elles suivent la taille de l’écran, et on en voit environ deux fois plus. Sur un écran 1920×1080, rien ne change.": "携帯ゲーム機やテレビ、文字を大きくした場合でも、ホームのタイルが文字と一緒に大きくならず、画面の大きさに合わせて表示されます。一度に見えるタイルが約2倍になります。1920×1080の画面では変わりません。",
+  "Rangées plus naturelles": "より自然な列",
+  "Les rangées de l’accueil (consoles, Ajoutés récemment, Favoris) s’estompent sur les bords quand elles continuent, et la molette les fait défiler en douceur au survol. Au pavé tactile, la page défile comme avant.": "ホームの列（ゲーム機、最近追加、お気に入り）は、続きがあるとき端がふんわり消えます。マウスホイールを列の上で回すと、なめらかにスクロールします。タッチパッドでは今まで通りページがスクロールします。",
+  "Boîtes Xbox retrouvées": "Xboxのパッケージが復活",
+  "Les jeux sortis sur Xbox Series et Xbox One retrouvent leur vraie boîte : celle de la Xbox One sert seulement quand la version Series n’en a pas. Réglages › Images n’affiche plus qu’une ligne LaunchBox.": "Xbox Series と Xbox One の両方で発売されたゲームに、本物のパッケージが再び表示されます。Xbox One のパッケージは、Series 版にない場合にだけ使われます。設定 › 画像 の LaunchBox は1行だけになりました。",
 };

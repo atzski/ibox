@@ -19,6 +19,7 @@ export const wallpaperApi = {
     if (!isTauri()) return;
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("wallpaper_clear");
+    forgetWallpaper("wallpaper_read");
   },
 };
 
@@ -39,6 +40,7 @@ export const homeWallpaperApi = {
     if (!isTauri()) return;
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("home_wallpaper_clear");
+    forgetWallpaper("home_wallpaper_read");
   },
 };
 
@@ -73,6 +75,16 @@ export function rememberWallpaper(command: string, stamp: number, url: string): 
     const [k, u] = decoded.entries().next().value as [string, string];
     decoded.delete(k);
     setTimeout(() => URL.revokeObjectURL(u), 2000);
+  }
+}
+
+/** Fond retiré : son image décodée est libérée (elle restait en mémoire jusqu'au redémarrage). */
+export function forgetWallpaper(command: string): void {
+  for (const [k, u] of decoded) {
+    if (k.startsWith(`${command}|`)) {
+      decoded.delete(k);
+      setTimeout(() => URL.revokeObjectURL(u), 2000);
+    }
   }
 }
 

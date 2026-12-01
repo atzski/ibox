@@ -691,3 +691,17 @@ export const GAME_PAGE = 60;
 export const firstPage = (index: number): number => Math.max(GAME_PAGE, Math.ceil((index + 1) / GAME_PAGE) * GAME_PAGE);
 /** Page suivante, sans dépasser la liste. */
 export const nextPage = (limit: number, total: number): number => (limit >= total ? limit : Math.min(total, limit + GAME_PAGE));
+
+/**
+ * Hauteur d'une rangée de la grille de l'accueil (px), selon l'écran et non selon la taille du
+ * texte : sur un 1920×1080 elle vaut les 5rem d'avant (rien ne change), ailleurs la grille garde
+ * les mêmes proportions. Sur une console portable ou une TV, le texte agrandi faisait grandir les
+ * rangées sans élargir les colonnes : une rangée et demie à l'écran au lieu de trois.
+ * - largeur : 0,76 colonne (le rapport des 5rem d'un 1920×1080) ;
+ * - hauteur : au plus 8,75 % de l'écran (un écran large mais pas plus haut garde ses rangées) ;
+ * - jamais sous 3rem, pour que le texte des cases tienne.
+ */
+export function homeRowHeight(m: { width: number; padL: number; padR: number; gapX: number; viewportH: number; rem: number }): number {
+  const col = (m.width - m.padL - m.padR - 11 * m.gapX) / 12;
+  return Math.round(Math.max(3 * m.rem, Math.min(col * 0.76, m.viewportH * 0.0875)));
+}

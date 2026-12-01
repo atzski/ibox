@@ -4992,4 +4992,10 @@ export const STRINGS: Record<string, string> = {
   "Votre image ou un GIF animé : il s’anime sur la carte de la collection.": "Sua imagem ou um GIF animado: ele se anima no cartão da coleção.",
   "Vos images pour les collections": "Suas imagens nas coleções",
   "Dans la modification d’une collection, Logo et Fond ont une touche Importer… : votre propre image, ou un GIF animé qui s’anime sur la carte de la collection.": "Ao editar uma coleção, Logo e Fundo têm um botão Importar…: sua própria imagem, ou um GIF animado que se anima no cartão da coleção.",
+  "Un accueil à la mesure de votre écran": "Um início do tamanho da sua tela",
+  "Sur une console portable, une TV ou avec un texte agrandi, les cases de l’accueil ne grandissent plus avec le texte : elles suivent la taille de l’écran, et on en voit environ deux fois plus. Sur un écran 1920×1080, rien ne change.": "Em um portátil, uma TV ou com texto ampliado, os blocos do início não crescem mais com o texto: eles acompanham o tamanho da tela, e você vê cerca do dobro. Em uma tela 1920×1080, nada muda.",
+  "Rangées plus naturelles": "Fileiras mais naturais",
+  "Les rangées de l’accueil (consoles, Ajoutés récemment, Favoris) s’estompent sur les bords quand elles continuent, et la molette les fait défiler en douceur au survol. Au pavé tactile, la page défile comme avant.": "As fileiras do início (consoles, Adicionados recentemente, Favoritos) esmaecem nas bordas quando continuam, e a roda do mouse as rola suavemente ao passar por cima. Com o touchpad, a página rola como antes.",
+  "Boîtes Xbox retrouvées": "Caixas de Xbox de volta",
+  "Les jeux sortis sur Xbox Series et Xbox One retrouvent leur vraie boîte : celle de la Xbox One sert seulement quand la version Series n’en a pas. Réglages › Images n’affiche plus qu’une ligne LaunchBox.": "Jogos lançados no Xbox Series e no Xbox One voltam a ter a caixa real: a do Xbox One só é usada quando a versão Series não tem. Configurações › Imagens agora mostra uma única linha do LaunchBox.",
 };

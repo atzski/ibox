@@ -7,6 +7,7 @@ import { JacketStageLayer, ShelfView } from "@/three/lazy";
 import { JacketStageContext } from "@/three/jacketStage";
 import { rootRem, useBoxSize } from "@/app/useBoxSize";
 import { HomeGrid, RowTile } from "@/components/home/HomeTiles";
+import { useScrollRow } from "@/components/home/useScrollRow";
 import { ConsolesView } from "@/components/home/ConsolesView";
 import { ChannelHome } from "@/components/home/ChannelHome";
 import { CollectionShowcase } from "@/components/home/CollectionShowcase";
@@ -266,6 +267,8 @@ function ConsolesStrip() {
   // centrées, et la case défile en hauteur ; sinon une rangée qui défile en largeur
   const [box, size] = useBoxSize<HTMLDivElement>();
   const wrap = size.h > 23.5 * rootRem();
+  // rangée : fondu sur les bords et molette au survol (pas en plusieurs lignes, qui défilent en hauteur)
+  useScrollRow(box, !wrap);
   return (
     <div ref={box} data-nav-group="home-platforms" className={`h-full gap-5 px-1 [scrollbar-width:none] ${wrap ? "flex flex-wrap content-center items-center justify-center overflow-x-hidden overflow-y-auto py-2" : "flex items-center overflow-x-auto"}`}>
       <PlatformsTile onOpen={() => go({ name: "platforms" })} />

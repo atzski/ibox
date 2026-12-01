@@ -283,6 +283,14 @@ function CollectionEditor({ collection, games, onClose }: { collection: Collecti
   const [name, setName] = useState(collection?.name ?? "");
   const [color, setColor] = useState(collection?.color ?? COLLECTION_COLORS[list.length % COLLECTION_COLORS.length]);
   const [images, setImages] = useState<Partial<Record<"logo" | "hero" | "icon", Pic | null>>>({});
+  // aperçus des fichiers importés : libérés quand l'image est remplacée ou la fenêtre fermée
+  const previews = useRef(new Set<string>());
+  useEffect(() => {
+    const now = new Set(Object.values(images).flatMap((p) => (p?.file ? [p.thumb] : [])));
+    for (const u of previews.current) if (!now.has(u)) URL.revokeObjectURL(u);
+    previews.current = now;
+  }, [images]);
+  useEffect(() => () => { for (const u of previews.current) URL.revokeObjectURL(u); }, []);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const createdId = useRef<number>(undefined);

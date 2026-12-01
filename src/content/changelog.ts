@@ -10,6 +10,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.51",
+    date: "2026-12-01",
+    highlights: [
+      { icon: "grid", title: "Un accueil à la mesure de votre écran", text: "Sur une console portable, une TV ou avec un texte agrandi, les cases de l’accueil ne grandissent plus avec le texte : elles suivent la taille de l’écran, et on en voit environ deux fois plus. Sur un écran 1920×1080, rien ne change." },
+      { icon: "sparkle", title: "Rangées plus naturelles", text: "Les rangées de l’accueil (consoles, Ajoutés récemment, Favoris) s’estompent sur les bords quand elles continuent, et la molette les fait défiler en douceur au survol. Au pavé tactile, la page défile comme avant." },
+      { icon: "front", title: "Boîtes Xbox retrouvées", text: "Les jeux sortis sur Xbox Series et Xbox One retrouvent leur vraie boîte : celle de la Xbox One sert seulement quand la version Series n’en a pas. Réglages › Images n’affiche plus qu’une ligne LaunchBox." },
+    ],
+  },
+  {
     version: "1.0.50",
     date: "2026-12-01",
     highlights: [

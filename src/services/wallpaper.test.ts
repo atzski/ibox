@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cachedWallpaper, rememberWallpaper } from "./wallpaper";
+import { cachedWallpaper, forgetWallpaper, rememberWallpaper } from "./wallpaper";
 
 describe("fonds déjà lus (pas de flash sombre au retour sur l'accueil)", () => {
   const revoked: string[] = [];
@@ -31,5 +31,15 @@ describe("fonds déjà lus (pas de flash sombre au retour sur l'accueil)", () =>
     expect(revoked).toEqual([]);
     vi.advanceTimersByTime(2000);
     expect(revoked).toEqual(["blob:accueil"]);
+  });
+
+  it("un fond retiré est libéré, l'autre fond reste", () => {
+    rememberWallpaper("home_wallpaper_read", 3, "blob:retire");
+    rememberWallpaper("wallpaper_read", 8, "blob:garde");
+    forgetWallpaper("home_wallpaper_read");
+    expect(cachedWallpaper(3, "home_wallpaper_read")).toBeNull();
+    vi.advanceTimersByTime(2000);
+    expect(revoked).toContain("blob:retire");
+    expect(cachedWallpaper(8, "wallpaper_read")).toBe("blob:garde");
   });
 });

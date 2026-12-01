@@ -287,7 +287,8 @@ function GameBackdrop({ src, hero, stage, dark, reduced, level, vivid = false, s
       animate={{ opacity }}
       // fondu enchaîné : l'image suivante se pose par-dessus, celle-ci ne s'efface qu'ensuite
       // (les deux en même temps assombrissaient l'écran au milieu du fondu)
-      exit={{ opacity: 0, transition: { duration: reduced ? 0 : 0.5, delay: reduced ? 0 : 0.35, ease: EASE.out } }}
+      // (attente courte : en parcourant vite la bibliothèque, les images floues ne s'empilent pas)
+      exit={{ opacity: 0, transition: { duration: reduced ? 0 : 0.4, delay: reduced ? 0 : 0.2, ease: EASE.out } }}
       transition={{ duration: reduced ? 0 : 0.65, ease: EASE.out }}
     >
       <div className="h-full w-full" style={{ transform: hero ? (blur ? "scale(1.04)" : undefined) : "scale(1.25)" }}>
