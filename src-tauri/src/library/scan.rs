@@ -635,7 +635,7 @@ mod tests {
         let ghosts: Vec<_> = games(&conn).into_iter().filter(|g| g.serial.as_deref() == Some("PPSA99902")).collect();
         assert_eq!(ghosts.len(), 1);
         assert!(ghosts[0].favorite && ghosts[0].status == "present");
-        assert_eq!(std::path::PathBuf::from(&ghosts[0].file_path), ghost_update);
+        assert_eq!(canon(std::path::Path::new(&ghosts[0].file_path)), canon(&ghost_update));
         let _ = ghost;
         let s = run(&mut conn);
         assert_eq!((s.added, s.missing), (0, 0));
