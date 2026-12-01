@@ -245,6 +245,12 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
     last: null as JacketTrick | null,
     next: 1.5 + Math.random() * 5,
     seed: Math.random() * 10,
+    /**
+     * horloge propre au boîtier (s), qui ne revient jamais en arrière : celle de React Three Fiber
+     * repart de zéro à chaque arrêt et reprise de la scène (`setFrameloop`), et une figure datée
+     * avant se retrouvait « dans le passé » : son angle partait à toute vitesse pendant des minutes
+     */
+    clock: 0,
     /** retour de la fiche à guetter (montage, ou accueil revenu au premier plan) */
     comeBack: true,
   });
@@ -274,7 +280,7 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
 
   useEffect(() => () => j.setLive(false), [j]);
 
-  useFrame((state, rawDt) => {
+  useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 1 / 20);
     const o = outer.current;
     const b = body.current;
@@ -303,7 +309,8 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
     const facePitch = Math.atan2(wy, CAMERA_Z);
 
     // animation : intro (on part de face, exactement sur l'image de la case), flottement, balancement
-    const t = state.clock.elapsedTime + s.seed;
+    s.clock += dt;
+    const t = s.clock + s.seed;
     const hoverOn = !!j.host && (j.host.matches(":hover") || j.host.matches(":focus-visible"));
     s.hover = damp(s.hover, hoverOn ? 1 : 0, 9, dt);
     s.intro = Math.min(1, s.intro + dt / 0.9);
@@ -314,7 +321,7 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
     // figure au hasard, toutes les 4 à 9 s ; pas pendant un survol, ni en mouvement réduit
     let p = REST;
     if (!reduced) {
-      const now = state.clock.elapsedTime;
+      const now = s.clock;
       if (!s.trick && now >= s.next && s.intro >= 1 && !hoverOn && !document.hidden) {
         const kind = nextTrick(s.last, Math.random());
         s.last = kind;
@@ -322,7 +329,7 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
       }
       if (s.trick) {
         const q = (now - s.trick.t0) / TRICK_TIME[s.trick.kind];
-        if (q >= 1) {
+        if (q >= 1 || q < 0) {
           s.trick = null;
           s.next = now + 4 + Math.random() * 5;
         } else p = trickPose(s.trick.kind, q);

@@ -4962,4 +4962,7 @@ export const STRINGS: Record<string, string> = {
   "La scène des boîtiers 3D ne s’affiche qu’une fois un boîtier dessiné : le grand rectangle noir qui couvrait l’accueil au lancement disparaît.": "3Dケースのシーンは、ケースが描画されてから表示されます。起動時にホームを覆っていた大きな黒い四角はなくなりました。",
   "Une arrivée en douceur": "やさしい切り替え",
   "La jaquette à plat d’une case Jeu laisse place à son boîtier 3D en fondu enchaîné, au lieu d’un remplacement brusque.": "ゲームタイルの平らなジャケットが、急に切り替わるのではなく、クロスフェードで3Dケースに変わります。",
+  // — notes de la version 1.0.48 —
+  "Jaquettes 3D apaisées": "落ち着いた3Dケース",
+  "Le boîtier 3D d’une case Jeu ne tourbillonne plus sans fin après un retour sur l’accueil : ses petites figures reprennent leur rythme, de temps en temps.": "ホームに戻った後、ゲームタイルの3Dケースが止まらずに回り続けることはなくなりました。ちょっとした動きは、ときどき見せる本来のペースに戻ります。",
 };

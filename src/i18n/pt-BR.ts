@@ -4962,4 +4962,7 @@ export const STRINGS: Record<string, string> = {
   "La scène des boîtiers 3D ne s’affiche qu’une fois un boîtier dessiné : le grand rectangle noir qui couvrait l’accueil au lancement disparaît.": "A cena das caixas 3D só aparece depois que uma caixa é desenhada: o grande retângulo preto que cobria o início ao abrir sumiu.",
   "Une arrivée en douceur": "Uma entrada suave",
   "La jaquette à plat d’une case Jeu laisse place à son boîtier 3D en fondu enchaîné, au lieu d’un remplacement brusque.": "A capa plana de um bloco de jogo dá lugar à caixa 3D com uma transição suave, em vez de uma troca brusca.",
+  // — notes de la version 1.0.48 —
+  "Jaquettes 3D apaisées": "Caixas 3D mais calmas",
+  "Le boîtier 3D d’une case Jeu ne tourbillonne plus sans fin après un retour sur l’accueil : ses petites figures reprennent leur rythme, de temps en temps.": "A caixa 3D de um bloco de jogo não gira mais sem parar depois de voltar ao início: as pequenas acrobacias voltam ao ritmo de vez em quando.",
 };

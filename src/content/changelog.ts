@@ -10,6 +10,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.48",
+    date: "2026-12-01",
+    highlights: [
+      { icon: "shelf", title: "Jaquettes 3D apaisées", text: "Le boîtier 3D d’une case Jeu ne tourbillonne plus sans fin après un retour sur l’accueil : ses petites figures reprennent leur rythme, de temps en temps." },
+    ],
+  },
+  {
     version: "1.0.47",
     date: "2026-12-01",
     highlights: [

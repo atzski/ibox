@@ -5285,6 +5285,9 @@ export const STRINGS: Record<string, string> = {
   "La scène des boîtiers 3D ne s’affiche qu’une fois un boîtier dessiné : le grand rectangle noir qui couvrait l’accueil au lancement disparaît.": "The 3D case scene only appears once a case has been drawn: the large black rectangle that covered the home screen at launch is gone.",
   "Une arrivée en douceur": "A gentle entrance",
   "La jaquette à plat d’une case Jeu laisse place à son boîtier 3D en fondu enchaîné, au lieu d’un remplacement brusque.": "A Game tile's flat cover now crossfades into its 3D case instead of switching abruptly.",
+  // — notes de la version 1.0.48 —
+  "Jaquettes 3D apaisées": "Calmer 3D cases",
+  "Le boîtier 3D d’une case Jeu ne tourbillonne plus sans fin après un retour sur l’accueil : ses petites figures reprennent leur rythme, de temps en temps.": "A Game tile's 3D case no longer spins endlessly after you return to the home screen: its little tricks are back to their occasional pace.",
 };
 
 /** Former name of the dictionary (scripts and tests). */
