@@ -4965,4 +4965,6 @@ export const STRINGS: Record<string, string> = {
   // — notes de la version 1.0.48 —
   "Jaquettes 3D apaisées": "Caixas 3D mais calmas",
   "Le boîtier 3D d’une case Jeu ne tourbillonne plus sans fin après un retour sur l’accueil : ses petites figures reprennent leur rythme, de temps en temps.": "A caixa 3D de um bloco de jogo não gira mais sem parar depois de voltar ao início: as pequenas acrobacias voltam ao ritmo de vez em quando.",
+  "Rangées sans panneau": "Fileiras sem painel",
+  "Les rangées Ajoutés récemment et Favoris de l’accueil n’ont plus de panneau : leurs jaquettes flottent sur votre fond, comme les autres cases.": "As fileiras Adicionados recentemente e Favoritos do início não têm mais painel: as capas flutuam sobre o seu fundo, como os outros blocos.",
 };

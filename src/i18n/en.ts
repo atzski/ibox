@@ -5288,6 +5288,8 @@ export const STRINGS: Record<string, string> = {
   // — notes de la version 1.0.48 —
   "Jaquettes 3D apaisées": "Calmer 3D cases",
   "Le boîtier 3D d’une case Jeu ne tourbillonne plus sans fin après un retour sur l’accueil : ses petites figures reprennent leur rythme, de temps en temps.": "A Game tile's 3D case no longer spins endlessly after you return to the home screen: its little tricks are back to their occasional pace.",
+  "Rangées sans panneau": "Rows without a panel",
+  "Les rangées Ajoutés récemment et Favoris de l’accueil n’ont plus de panneau : leurs jaquettes flottent sur votre fond, comme les autres cases.": "The Recently added and Favorites rows on the home screen no longer have a panel: their covers float over your background, like the other tiles.",
 };
 
 /** Former name of the dictionary (scripts and tests). */

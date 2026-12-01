@@ -14,6 +14,7 @@ export const CHANGELOG: Release[] = [
     date: "2026-12-01",
     highlights: [
       { icon: "shelf", title: "Jaquettes 3D apaisées", text: "Le boîtier 3D d’une case Jeu ne tourbillonne plus sans fin après un retour sur l’accueil : ses petites figures reprennent leur rythme, de temps en temps." },
+      { icon: "grid", title: "Rangées sans panneau", text: "Les rangées Ajoutés récemment et Favoris de l’accueil n’ont plus de panneau : leurs jaquettes flottent sur votre fond, comme les autres cases." },
     ],
   },
   {

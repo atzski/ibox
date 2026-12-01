@@ -4965,4 +4965,6 @@ export const STRINGS: Record<string, string> = {
   // — notes de la version 1.0.48 —
   "Jaquettes 3D apaisées": "落ち着いた3Dケース",
   "Le boîtier 3D d’une case Jeu ne tourbillonne plus sans fin après un retour sur l’accueil : ses petites figures reprennent leur rythme, de temps en temps.": "ホームに戻った後、ゲームタイルの3Dケースが止まらずに回り続けることはなくなりました。ちょっとした動きは、ときどき見せる本来のペースに戻ります。",
+  "Rangées sans panneau": "パネルなしの列",
+  "Les rangées Ajoutés récemment et Favoris de l’accueil n’ont plus de panneau : leurs jaquettes flottent sur votre fond, comme les autres cases.": "ホームの「最近追加」と「お気に入り」の列からパネルがなくなりました。ほかのタイルと同じように、ジャケットが背景の上に浮かびます。",
 };

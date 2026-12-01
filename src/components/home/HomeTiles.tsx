@@ -107,8 +107,10 @@ export function RowTile({ icon, label, games, empty, fill }: { icon: IconName; l
   const perLine = box.w ? Math.max(1, Math.floor((box.w - 1.5 * rem + gap) / (width + gap))) : 0;
   const shown = fill ? games.slice(0, Math.max(fill, perLine * lines)) : games;
   return (
-    <section aria-label={label} className="flex h-full flex-col rounded-tile bg-white px-5 pt-3.5 pb-4 shadow-[var(--shadow-slab)]">
-      <h2 className="mb-2.5 flex shrink-0 items-center gap-2 font-display text-[1.2rem] font-semibold text-ink">
+    // sans panneau, comme les autres cases posées sur le fond (titre, consoles, jeu) : les jaquettes
+    // flottent sur l'image de l'accueil ; une ombre légère garde le titre lisible sur un fond clair
+    <section aria-label={label} className="flex h-full flex-col px-5 pt-3.5 pb-4">
+      <h2 className="mb-2.5 flex shrink-0 items-center gap-2 font-display text-[1.2rem] font-semibold text-ink [text-shadow:0_1px_3px_color-mix(in_srgb,var(--ibox-white)_55%,transparent)]">
         <Icon name={icon} size="1.1em" />
         <span className="truncate">{label}</span>
       </h2>
