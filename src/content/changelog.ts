@@ -10,6 +10,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.47",
+    date: "2026-12-01",
+    highlights: [
+      { icon: "shelf", title: "Jaquettes 3D sans saccade", text: "Les boîtiers 3D des cases Jeu glissent avec leurs cases, au pixel près, même quand l’accueil défile vite : plus de boîtier en retard ni décalé sur une autre case." },
+      { icon: "sparkle", title: "Plus d’écran noir au démarrage", text: "La scène des boîtiers 3D ne s’affiche qu’une fois un boîtier dessiné : le grand rectangle noir qui couvrait l’accueil au lancement disparaît." },
+      { icon: "front", title: "Une arrivée en douceur", text: "La jaquette à plat d’une case Jeu laisse place à son boîtier 3D en fondu enchaîné, au lieu d’un remplacement brusque." },
+    ],
+  },
+  {
     version: "1.0.46",
     date: "2026-12-01",
     highlights: [

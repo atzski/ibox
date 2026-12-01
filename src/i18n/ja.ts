@@ -4955,4 +4955,11 @@ export const STRINGS: Record<string, string> = {
   "Les bulles, anneaux et petits points ne s’affichent plus par-dessus votre image de fond : ils restent seulement sur le fond de couleurs.": "泡、輪、小さな点が背景画像の上に表示されなくなりました。色の背景のときだけ表示されます。",
   "Logos des nouvelles consoles": "新しいゲーム機のロゴ",
   "La PS4, la PS5 et la Xbox Series reçoivent leur logo iiDB tout seuls, sans relancer la synchronisation des illustrations.": "PS4、PS5、Xbox SeriesのiiDBロゴが、イラストの同期をやり直さなくても自動で取得されます。",
+  // — notes de la version 1.0.47 —
+  "Jaquettes 3D sans saccade": "なめらかな3Dケース",
+  "Les boîtiers 3D des cases Jeu glissent avec leurs cases, au pixel près, même quand l’accueil défile vite : plus de boîtier en retard ni décalé sur une autre case.": "ゲームタイルの3Dケースが、ホームを速くスクロールしてもタイルにぴったりついて動きます。ケースが遅れたり、別のタイルに重なったりすることはもうありません。",
+  "Plus d’écran noir au démarrage": "起動時の黒い画面を解消",
+  "La scène des boîtiers 3D ne s’affiche qu’une fois un boîtier dessiné : le grand rectangle noir qui couvrait l’accueil au lancement disparaît.": "3Dケースのシーンは、ケースが描画されてから表示されます。起動時にホームを覆っていた大きな黒い四角はなくなりました。",
+  "Une arrivée en douceur": "やさしい切り替え",
+  "La jaquette à plat d’une case Jeu laisse place à son boîtier 3D en fondu enchaîné, au lieu d’un remplacement brusque.": "ゲームタイルの平らなジャケットが、急に切り替わるのではなく、クロスフェードで3Dケースに変わります。",
 };

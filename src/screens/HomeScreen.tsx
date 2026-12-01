@@ -207,7 +207,7 @@ export function HomeScreen() {
     // jaquettes 3D des cases Jeu : une seule scène par-dessus la grille (sans gestes), même fondu en haut et en bas
     <JacketStageContext.Provider value>
     <div className="relative h-full">
-    <div ref={scroller} className="h-full overflow-x-hidden overflow-y-auto pb-8 [mask-image:linear-gradient(to_bottom,transparent_0,black_1.1rem,black_calc(100%-1.5rem),transparent)]">
+    <div ref={scroller} className="relative h-full overflow-x-hidden overflow-y-auto pb-8 [mask-image:linear-gradient(to_bottom,transparent_0,black_1.1rem,black_calc(100%-1.5rem),transparent)]">
       <WhatsNew />
       <CollectionsHost />
       {/* Accueil ↔ Consoles : la page glisse du côté de l'onglet choisi (Consoles est à droite) */}
@@ -232,10 +232,12 @@ export function HomeScreen() {
           )}
         </motion.div>
       </AnimatePresence>
-    </div>
-      <div aria-hidden className="pointer-events-none absolute inset-0 [mask-image:linear-gradient(to_bottom,transparent_0,black_1.1rem,black_calc(100%-1.5rem),transparent)]">
+      {/* boîtiers 3D des cases Jeu : dans la zone qui défile, ils glissent avec leurs cases
+          (hauteur et place tenues par la scène, `JacketStage` › `Anchor`) */}
+      <div data-jacket-wrap aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-20 h-full">
         <JacketStageLayer />
       </div>
+    </div>
     </div>
     </JacketStageContext.Provider>
   );

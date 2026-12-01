@@ -4955,4 +4955,11 @@ export const STRINGS: Record<string, string> = {
   "Les bulles, anneaux et petits points ne s’affichent plus par-dessus votre image de fond : ils restent seulement sur le fond de couleurs.": "Bolhas, anéis e pontinhos não aparecem mais sobre a sua imagem de fundo: ficam só no fundo de cores.",
   "Logos des nouvelles consoles": "Logos dos novos consoles",
   "La PS4, la PS5 et la Xbox Series reçoivent leur logo iiDB tout seuls, sans relancer la synchronisation des illustrations.": "PS4, PS5 e Xbox Series recebem o logo do iiDB automaticamente, sem precisar sincronizar as ilustrações de novo.",
+  // — notes de la version 1.0.47 —
+  "Jaquettes 3D sans saccade": "Caixas 3D sem travadas",
+  "Les boîtiers 3D des cases Jeu glissent avec leurs cases, au pixel près, même quand l’accueil défile vite : plus de boîtier en retard ni décalé sur une autre case.": "As caixas 3D dos blocos de jogo acompanham seus blocos, pixel por pixel, mesmo quando o início rola rápido: nada mais de caixa atrasada ou desenhada sobre outro bloco.",
+  "Plus d’écran noir au démarrage": "Chega de tela preta ao iniciar",
+  "La scène des boîtiers 3D ne s’affiche qu’une fois un boîtier dessiné : le grand rectangle noir qui couvrait l’accueil au lancement disparaît.": "A cena das caixas 3D só aparece depois que uma caixa é desenhada: o grande retângulo preto que cobria o início ao abrir sumiu.",
+  "Une arrivée en douceur": "Uma entrada suave",
+  "La jaquette à plat d’une case Jeu laisse place à son boîtier 3D en fondu enchaîné, au lieu d’un remplacement brusque.": "A capa plana de um bloco de jogo dá lugar à caixa 3D com uma transição suave, em vez de uma troca brusca.",
 };

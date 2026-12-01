@@ -9,7 +9,7 @@ import { nextTrick, type JacketTrick } from "@/components/home/AnimatedJacket";
 import { CaseModel } from "../cases/CaseModel";
 import { caseFor, type CaseSpec } from "../cases/caseSpecs";
 import { useCaseTextures } from "../useCaseTextures";
-import { cachedRect, tuneRenderer } from "../rendererTuning";
+import { tuneRenderer } from "../rendererTuning";
 import { FrameCap } from "../FrameCap";
 import { StudioLights } from "./StudioLights";
 import { damp } from "../springs";
@@ -43,10 +43,9 @@ export function JacketStage() {
   const asleep = useInterfaceSleep((s) => s.asleep);
   const paused = useScenePause((s) => s.paused);
   const onScreen = useJacketStage((s) => s.onScreen > 0);
-  const scrolling = useJacketStage((s) => s.scrolling);
-  // rien à dessiner : accueil caché, iBox endormi, Remote Play (comme l'étagère), aucune jaquette à
-  // l'écran (accueil défilé plus bas), ou accueil en train de défiler (jaquettes à plat, `jacketStage.ts`)
-  const run = active && !asleep && !paused && onScreen && !scrolling && jackets.length > 0;
+  // rien à dessiner : accueil caché, iBox endormi, Remote Play (comme l'étagère), ou aucune
+  // jaquette à l'écran (accueil défilé plus bas)
+  const run = active && !asleep && !paused && onScreen && jackets.length > 0;
   return (
     <Canvas
       key={graphics.antialias ? "msaa" : "no-msaa"}
@@ -58,12 +57,19 @@ export function JacketStage() {
       dpr={graphics.dpr}
       camera={{ fov: FOV, position: [0, 0, CAMERA_Z], near: 0.1, far: 50 }}
       gl={{ antialias: graphics.antialias, alpha: true, powerPreference: "high-performance" }}
-      onCreated={({ gl }) => tuneRenderer(gl, "jackets")}
+      onCreated={({ gl }) => {
+        tuneRenderer(gl, "jackets");
+        hideCanvas(gl.domElement);
+      }}
       style={{ pointerEvents: "none" }}
+      // sans clics et dans la zone qui défile : inutile de remesurer le canevas à chaque défilement
+      resize={{ scroll: false }}
     >
       {run && <FrameCap fps={graphics.fps ?? 60} />}
       {/* vidé seulement quand aucune jaquette n'est à l'écran : endormi ou en pause, la dernière image reste */}
-      <ClearWhenStopped stopped={!onScreen || scrolling} />
+      <ClearWhenStopped stopped={!onScreen} />
+      {/* avant les boîtiers : le calque est recalé dans la même image que leur dessin */}
+      <Anchor />
       <StudioLights dark={dark} />
       {jackets.map((j) => (
         <Suspense key={j.key} fallback={null}>
@@ -74,12 +80,71 @@ export function JacketStage() {
   );
 }
 
-/** Rendu arrêté : le canevas est vidé (sinon la dernière image resterait figée par-dessus l'accueil qui défile). */
+/**
+ * Canevas invisible tant qu'aucun boîtier n'y est dessiné, et de nouveau dès que la scène s'arrête :
+ * sous WebView2, un canevas qui n'a encore rien dessiné (création, chargement des modèles) pouvait
+ * s'afficher en grand rectangle noir sur tout l'accueil (1.0.45-1.0.46). Il apparaît en fondu,
+ * pendant que les images des cases s'effacent (fondu enchaîné image → boîtier).
+ */
+function hideCanvas(c: HTMLCanvasElement): void {
+  c.style.transition = "opacity 0.45s ease-out";
+  c.style.opacity = "0";
+  c.style.visibility = "hidden";
+}
+function showCanvas(c: HTMLCanvasElement): void {
+  if (c.style.visibility !== "hidden") return;
+  c.style.visibility = "";
+  c.style.opacity = "1";
+}
+
+/** Rendu arrêté : le canevas est vidé et masqué (sinon la dernière image resterait figée par-dessus l'accueil qui défile). */
 function ClearWhenStopped({ stopped }: { stopped: boolean }) {
   const gl = useThree((s) => s.gl);
   useLayoutEffect(() => {
-    if (stopped) gl.clear();
+    if (!stopped) return;
+    gl.clear();
+    hideCanvas(gl.domElement);
   }, [stopped, gl]);
+  return null;
+}
+
+/** Hauteur du calque des boîtiers, en hauteurs d'écran : l'écran plus une marge au-dessus et en dessous. */
+const SPAN = 1.8;
+
+/**
+ * Le calque des boîtiers est dans la zone qui défile (`HomeScreen`, `data-jacket-wrap`) : le navigateur
+ * le fait glisser avec les cases, au pixel près, sans attendre la scène. Il couvre l'écran plus une
+ * marge ; quand le défilement approche d'un bord, il est recalé ici, avant le dessin de la même
+ * image, donc sans saut. (Posé par-dessus la zone, le boîtier traînait d'une image ou deux derrière
+ * sa case et sautait au défilement.)
+ */
+function Anchor() {
+  const gl = useThree((s) => s.gl);
+  const content = useRef({ h: 0, n: 0 });
+  useFrame(() => {
+    const wrap = gl.domElement.closest<HTMLElement>("[data-jacket-wrap]");
+    const sc = wrap?.parentElement;
+    if (!wrap || !sc) return;
+    const ch = sc.clientHeight;
+    // hauteur du contenu (sans le calque, qui ne doit jamais l'allonger), relue de temps en temps
+    const c = content.current;
+    if (c.n++ % 20 === 0 || !c.h) {
+      let h = 0;
+      for (const el of Array.from(sc.children)) if (el !== wrap && el instanceof HTMLElement) h = Math.max(h, el.offsetTop + el.offsetHeight);
+      c.h = h;
+    }
+    const total = Math.max(ch, c.h);
+    const h = Math.round(Math.max(1, Math.min(ch * SPAN, total)));
+    const top = parseFloat(wrap.style.top) || 0;
+    const view = sc.scrollTop;
+    const margin = (h - ch) / 2;
+    const fits = view >= top + margin * 0.3 - 1 && view + ch <= top + h - margin * 0.3 + 1;
+    if (wrap.style.height !== `${h}px`) wrap.style.height = `${h}px`;
+    if (!fits || top + h > total + 1) {
+      const next = Math.round(Math.max(0, Math.min(total - h, view - margin)));
+      if (next !== top) wrap.style.top = `${next}px`;
+    }
+  });
   return null;
 }
 
@@ -171,7 +236,6 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
-  const canvasRect = useMemo(() => cachedRect(8), []);
   const st = useRef({
     ready: false,
     shown: false,
@@ -209,16 +273,6 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
   }, [textures, gl, scene, camera]);
 
   useEffect(() => () => j.setLive(false), [j]);
-  // défilement : la case a repris son image ; à l'arrêt, le boîtier repart de face sur elle
-  const scrolling = useJacketStage((x) => x.scrolling);
-  useLayoutEffect(() => {
-    if (!scrolling) return;
-    const s = st.current;
-    s.shown = false;
-    s.intro = 0;
-    s.trick = null;
-    if (outer.current) outer.current.visible = false;
-  }, [scrolling]);
 
   useFrame((state, rawDt) => {
     const dt = Math.min(rawDt, 1 / 20);
@@ -228,7 +282,8 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
     const s = st.current;
     if (!o || !b || !sh) return;
     const r = j.el.isConnected ? j.el.getBoundingClientRect() : null;
-    const c = canvasRect(gl.domElement);
+    // relue à chaque image : le calque peut avoir été recalé juste avant (`Anchor`)
+    const c = gl.domElement.getBoundingClientRect();
     if (!textures || !s.ready || !r || r.width < 4 || r.height < 4 || c.height < 4) {
       o.visible = false;
       return;
@@ -314,6 +369,7 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
 
     const onCanvas = r.bottom > c.top - r.height && r.top < c.bottom + r.height && r.right > c.left && r.left < c.right;
     o.visible = onCanvas;
+    if (onCanvas) showCanvas(gl.domElement);
     if (!s.shown && onCanvas) {
       s.shown = true;
       // l'image de la case s'efface une image plus tard, quand le boîtier est dessiné dessous

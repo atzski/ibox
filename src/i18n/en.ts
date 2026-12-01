@@ -5278,6 +5278,13 @@ export const STRINGS: Record<string, string> = {
   "Les bulles, anneaux et petits points ne s’affichent plus par-dessus votre image de fond : ils restent seulement sur le fond de couleurs.": "Bubbles, rings and small dots no longer appear on top of your background image: they only stay on the color background.",
   "Logos des nouvelles consoles": "Logos for the new consoles",
   "La PS4, la PS5 et la Xbox Series reçoivent leur logo iiDB tout seuls, sans relancer la synchronisation des illustrations.": "PS4, PS5 and Xbox Series get their iiDB logo automatically, without running the artwork sync again.",
+  // — notes de la version 1.0.47 —
+  "Jaquettes 3D sans saccade": "Smooth 3D cases",
+  "Les boîtiers 3D des cases Jeu glissent avec leurs cases, au pixel près, même quand l’accueil défile vite : plus de boîtier en retard ni décalé sur une autre case.": "The 3D cases in Game tiles now move with their tiles, pixel-perfect, even when the home screen scrolls fast: no more case lagging behind or drawn over another tile.",
+  "Plus d’écran noir au démarrage": "No more black screen at startup",
+  "La scène des boîtiers 3D ne s’affiche qu’une fois un boîtier dessiné : le grand rectangle noir qui couvrait l’accueil au lancement disparaît.": "The 3D case scene only appears once a case has been drawn: the large black rectangle that covered the home screen at launch is gone.",
+  "Une arrivée en douceur": "A gentle entrance",
+  "La jaquette à plat d’une case Jeu laisse place à son boîtier 3D en fondu enchaîné, au lieu d’un remplacement brusque.": "A Game tile's flat cover now crossfades into its 3D case instead of switching abruptly.",
 };
 
 /** Former name of the dictionary (scripts and tests). */

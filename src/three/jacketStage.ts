@@ -28,46 +28,8 @@ export interface StageJacket {
   spec: CaseSpec | null;
 }
 
-/**
- * `onScreen` : jaquettes à l'écran (ou presque) ; aucune, la scène ne dessine plus rien.
- * `scrolling` : l'accueil défile ; les cases montrent leur jaquette à plat, la scène ne dessine rien.
- */
-export const useJacketStage = create<{ jackets: StageJacket[]; onScreen: number; scrolling: boolean }>(() => ({ jackets: [], onScreen: 0, scrolling: false }));
-
-/**
- * Défilement de l'accueil : le navigateur fait glisser les cases sur le compositeur, à la fréquence de
- * l'écran, alors que la scène replace ses boîtiers au mieux une image plus tard (et au plafond du
- * profil graphique) : ils traînaient derrière leur case et saccadaient (1.0.45). Pendant le
- * défilement, chaque case reprend donc sa jaquette à plat (qui défile avec elle) et la scène se
- * vide ; à l'arrêt, le boîtier repart de face exactement sur l'image, sans saut.
- */
-const SCROLL_SETTLE_MS = 180;
-let scrollTimer = 0;
-function onScroll(e: Event): void {
-  const t = e.target;
-  const box = t instanceof Document ? t.documentElement : t instanceof Element ? t : null;
-  if (!box) return;
-  const { jackets, scrolling } = useJacketStage.getState();
-  if (!jackets.some((j) => box.contains(j.el))) return;
-  if (!scrolling) {
-    // tout de suite (avant la prochaine image) : l'image de chaque case revient sans fondu
-    for (const j of jackets) j.setLive(false);
-    useJacketStage.setState({ scrolling: true });
-  }
-  window.clearTimeout(scrollTimer);
-  scrollTimer = window.setTimeout(() => useJacketStage.setState({ scrolling: false }), SCROLL_SETTLE_MS);
-}
-let listening = false;
-function listenScroll(on: boolean): void {
-  if (on === listening || typeof document === "undefined") return;
-  listening = on;
-  if (on) document.addEventListener("scroll", onScroll, { capture: true, passive: true });
-  else {
-    document.removeEventListener("scroll", onScroll, { capture: true });
-    window.clearTimeout(scrollTimer);
-    useJacketStage.setState({ scrolling: false });
-  }
-}
+/** `onScreen` : jaquettes à l'écran (ou presque) ; aucune, la scène ne dessine plus rien. */
+export const useJacketStage = create<{ jackets: StageJacket[]; onScreen: number }>(() => ({ jackets: [], onScreen: 0 }));
 
 let next = 1;
 const seen = new Set<Element>();
@@ -83,7 +45,6 @@ const watch: IntersectionObserver | null = typeof IntersectionObserver === "unde
 export function registerJacket(j: Omit<StageJacket, "key" | "pose" | "spec">): () => void {
   const entry: StageJacket = { ...j, key: next++, pose: null, spec: null };
   useJacketStage.setState((s) => ({ jackets: [...s.jackets, entry] }));
-  listenScroll(true);
   // sans IntersectionObserver (tests), la jaquette compte comme visible
   if (watch) watch.observe(j.el);
   else useJacketStage.setState((s) => ({ onScreen: s.onScreen + 1 }));
@@ -94,7 +55,6 @@ export function registerJacket(j: Omit<StageJacket, "key" | "pose" | "spec">): (
       seen.delete(j.el);
     }
     useJacketStage.setState((s) => ({ jackets: s.jackets.filter((o) => o !== entry), onScreen: watch ? seen.size : Math.max(0, s.onScreen - 1) }));
-    if (useJacketStage.getState().jackets.length === 0) listenScroll(false);
   };
 }
 
