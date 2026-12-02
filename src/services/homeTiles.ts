@@ -48,6 +48,57 @@ export const IMAGE_SCALES: ImageScale[] = ["s", "m", "l"];
 /** Part de la case occupée par l'image d'une case Média : une incrustation, jamais envahissante. */
 export const IMAGE_FILL: Record<ImageScale, number> = { s: 0.4, m: 0.56, l: 0.72 };
 
+/**
+ * Même réglage dans une case plus petite que celle d'origine (moins de 2 colonnes ou de 3 rangées,
+ * jusqu'à 1 × 1) : l'image prend presque toute la case, sinon elle y serait minuscule.
+ */
+export const IMAGE_FILL_SMALL: Record<ImageScale, number> = { s: 0.6, m: 0.8, l: 1 };
+
+/** La case est-elle plus petite que la case Média d'origine (2 colonnes × 3 rangées) ? */
+export function smallCell(tile: Pick<Tile, "type" | "size"> & Partial<Pick<Tile, "w" | "h" | "config">>): boolean {
+  const [w, h] = spanOf(tile);
+  return w < 2 || h < 3;
+}
+
+/** Part de la case occupée par l'image d'une case Média, selon son réglage et la taille de la case. */
+export const imageFill = (scale: ImageScale, small = false): number => (small ? IMAGE_FILL_SMALL : IMAGE_FILL)[scale];
+
+/** Orientation de l'image d'une case Média : angle en degrés (sens des aiguilles) et miroirs. */
+export interface ImageTurn { turn?: number; flipX?: boolean; flipY?: boolean }
+
+/** Pas de rotation des touches de la fenêtre « Modifier le média ». */
+export const TURN_STEP = 15;
+
+/** Angle ramené entre 0 et 359 degrés. */
+export const normalizeTurn = (deg: number): number => (((Math.round(deg) % 360) + 360) % 360);
+
+/** L'image est-elle tournée ou retournée ? */
+export const isTurned = (o: ImageTurn | undefined): boolean => !!o && (normalizeTurn(o.turn ?? 0) !== 0 || !!o.flipX || !!o.flipY);
+
+/**
+ * Plus grande image de rapport largeur / hauteur `ratio` qui, tournée de `deg`, tient dans une
+ * zone : sa largeur en fraction de la largeur de la zone (`byW`) et de sa hauteur (`byH`), la plus
+ * petite des deux gagnant. À 0°, c'est l'image entière dans la zone ; à 90°, la même couchée. Une
+ * image penchée rapetisse donc juste assez pour ne jamais dépasser de sa case.
+ */
+export function turnedFit(deg: number, ratio: number): { byW: number; byH: number } {
+  const a = (deg * Math.PI) / 180;
+  const c = Math.abs(Math.cos(a));
+  const s = Math.abs(Math.sin(a));
+  const r = ratio > 0 && Number.isFinite(ratio) ? ratio : 1;
+  // boîte englobante d'une image l × l/r tournée : (l·c + l/r·s) de large, (l·s + l/r·c) de haut
+  return { byW: 1 / (c + s / r), byH: 1 / (s + c / r) };
+}
+
+/**
+ * Largeur CSS d'une image tournée, en unités de conteneur (`cqw`, `cqh` : sa case) : elle tient
+ * dans la part `partW` × `partH` de la case, quel que soit l'angle.
+ */
+export function turnedWidth(deg: number, ratio: number, partW: number, partH: number): string {
+  const f = turnedFit(deg, ratio);
+  return `min(${(partW * 100 * f.byW).toFixed(2)}cqw, ${(partH * 100 * f.byH).toFixed(2)}cqh)`;
+}
+
 /** Taille de l'image d'une case Média : la sienne, sinon celle de la décoration, sinon moyenne. */
 export function scaleOf(tile: Pick<Tile, "config"> | undefined, decorSize?: ImageScale): ImageScale {
   return tile?.config?.scale ?? decorSize ?? "m";
@@ -85,8 +136,8 @@ export interface Tile {
   y?: number;
   /**
    * Taille libre, tirée par les bords de la case (colonnes, rangées) : elle remplace `size` tant
-   * qu'elle est là. Choisir Petit, Moyen ou Grand l'efface. Jamais pour une case Média ni une
-   * jaquette (`freeSizable`).
+   * qu'elle est là. Choisir Petit, Moyen ou Grand l'efface (case Média : ces touches règlent
+   * l'image, la taille libre reste). Jamais pour une jaquette (`freeSizable`).
    */
   w?: number;
   h?: number;
@@ -120,7 +171,8 @@ export const TILE_SIZES: Record<TileType, Partial<Record<TileSize, [number, numb
   recent: { XL: [12, 3], M: [6, 3] },
   favorites: { XL: [12, 3], M: [6, 3] },
   collection: { M: [6, 3], S: [2, 3], L: [8, 4], XL: [12, 3] },
-  // une seule petite case : Petit, Moyen, Grand règlent l'image (scaleTile), pas la case
+  // Petit, Moyen, Grand règlent l'image (scaleTile), pas la case ; la case se tire par ses bords,
+  // de 1 × 1 (une vignette) à plusieurs colonnes (FREE_SIZE)
   image: { S: [2, 3] },
   game: { M: [3, 4], S: [2, 3], L: [4, 6] },
   consoles: { XL: [12, 3] },
@@ -145,10 +197,12 @@ export interface FreeLimits { minW: number; minH: number; maxH: number }
 
 /**
  * Cases qu'on peut agrandir en tirant leurs bords, et jusqu'où : assez grandes pour leur contenu
- * (une rangée de jaquettes garde la hauteur d'une jaquette), jamais démesurées. La case Média (son
- * image a ses trois tailles) et la jaquette d'un jeu (animée, en 3D) gardent leurs tailles.
+ * (une rangée de jaquettes garde la hauteur d'une jaquette), jamais démesurées. La case Média
+ * descend à 1 × 1 (1 × 2, 2 × 1… : une vignette, son image suit avec `imageFill`) ; la jaquette
+ * d'un jeu (animée, en 3D) garde ses tailles.
  */
 export const FREE_SIZE: Partial<Record<TileType, FreeLimits>> = {
+  image: { minW: 1, minH: 1, maxH: 8 },
   showcase: { minW: 4, minH: 3, maxH: 8 },
   lastPlayed: { minW: 3, minH: 3, maxH: 8 },
   recent: { minW: 4, minH: 3, maxH: 6 },

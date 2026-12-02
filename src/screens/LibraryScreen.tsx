@@ -11,10 +11,12 @@ import { input } from "@/input/InputController";
 import { CoverGrid, CoverZoomControl } from "@/components/library/CoverGrid";
 import { clampZoom, stepZoom } from "@/domain/coverZoom";
 import { AddPcGameModal } from "@/components/pc/PcParts";
+import { AddGameModal } from "@/components/library/AddGameModal";
 import { AddAndroidAppsModal } from "@/components/android/AddAndroidApps";
 import { syncAndroidApps } from "@/services/androidApps";
 import { PC_DEMO_GAMES } from "@/domain/pcDemo";
 import { isInstalled } from "@/services/pc";
+import { usePlatform } from "@/services/platform";
 import type { Game } from "@/domain/types";
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { ConsoleHeader } from "@/components/platform/ConsoleHeader";
@@ -55,6 +57,11 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
     settings.set("coverZoom", next);
   }, []);
   const [addingPc, setAddingPc] = useState(false);
+  // « Ajouter un jeu » : un fichier choisi ici, sans passer par les Paramètres (pas sur Android, où
+  // les jeux viennent d'un dossier autorisé par le système)
+  const [addingGame, setAddingGame] = useState(false);
+  const onAndroid = usePlatform((p) => !!p.android);
+  const canAddGame = useLibrary((s) => s.native) && !isPc && !isAndroid && !onAndroid;
   const [addingApps, setAddingApps] = useState(false);
   const [appsSyncing, setAppsSyncing] = useState(false);
   const reduced = useReducedMotion();
@@ -215,6 +222,11 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
           ]}
         />
         )}
+        {canAddGame && (
+          <Button variant="primary" icon="plus" cue="open" onClick={() => setAddingGame(true)}>
+            Ajouter un jeu
+          </Button>
+        )}
         {isPc && native && (
           <Button variant="primary" icon="plus" onClick={() => setAddingPc(true)}>
             Ajouter un jeu PC
@@ -315,6 +327,7 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
         </div>
       )}
       {addingPc && <AddPcGameModal onClose={() => setAddingPc(false)} />}
+      {addingGame && <AddGameModal platformId={platformId === "all" ? undefined : platformId} onClose={() => setAddingGame(false)} />}
       {addingApps && <AddAndroidAppsModal onClose={() => setAddingApps(false)} />}
 
       {/* Zone secondaire : raccourcis d'une grande bibliothèque (pas pendant une recherche) */}
@@ -331,7 +344,7 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
               native && isAndroid
                 ? "Les jeux installés sur l'appareil apparaissent ici d'eux-mêmes. Ajoutez d'autres applications à la main si besoin."
                 : native
-                ? "Ajoutez le dossier qui contient ces jeux dans les paramètres, ou associez un dossier existant à cette console."
+                ? "Ajoutez un jeu, ou le dossier qui contient vos jeux : iBox reconnaît leur console."
                 : "La gestion des dossiers est disponible dans l'application Windows. Les jeux de démonstration se trouvent dans la bibliothèque GameCube."
             }
           >
@@ -340,9 +353,16 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
                 Ajouter des applications
               </Button>
             ) : native ? (
-              <Button variant="primary" icon="folder" autoFocusScreen onClick={() => go({ name: "settings", category: "library" })}>
-                Gérer les dossiers
-              </Button>
+              <>
+                {canAddGame && (
+                  <Button variant="primary" icon="plus" cue="open" autoFocusScreen onClick={() => setAddingGame(true)}>
+                    Ajouter un jeu
+                  </Button>
+                )}
+                <Button variant={canAddGame ? "soft" : "primary"} icon="folder" autoFocusScreen={!canAddGame} onClick={() => go({ name: "settings", category: "library" })}>
+                  Gérer les dossiers
+                </Button>
+              </>
             ) : (
               <Button variant="primary" icon="chevronRight" autoFocusScreen onClick={() => go({ name: "library", platformId: "gamecube" })}>
                 Voir la GameCube

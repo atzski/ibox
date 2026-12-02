@@ -18,7 +18,7 @@ import { useSettings } from "@/services/settings";
 import { sound } from "@/services/sound";
 import { platformOnDevice } from "@/services/capabilities";
 import { SPRING } from "@/motion/tokens";
-import { IMAGE_FILL, channelTiles, dropChannel, nudgeChannel, scaleOf, type HomeLayout, type ImageScale, type Tile } from "@/services/homeTiles";
+import { IMAGE_FILL, channelTiles, dropChannel, isTurned, nudgeChannel, scaleOf, turnedWidth, type HomeLayout, type ImageScale, type ImageTurn, type Tile } from "@/services/homeTiles";
 import { playPackEvent, playPackJingle, playPackStartup, usePackFrames, usePackImage, useThemePack, type PackImage } from "@/services/themePack";
 import { AmbientShelf } from "./AmbientShelf";
 import { EditableTile, GameTile, useHomeEditor, type AimContext } from "./HomeTiles";
@@ -373,10 +373,36 @@ function CollectionFace({ id, scale }: { id: number; scale?: ImageScale }) {
   const style = useCollectionStyles((s) => s.styles[id]);
   const icon = useCollectionArt(id, "icon", style?.iconStamp);
   const [pixel, setPixel] = useState(false);
+  const [ratio, setRatio] = useState(1);
   if (!collection) return null;
   // petit sprite (pixel art) : agrandi net, sans flou
-  const onLoad = (e: React.SyntheticEvent<HTMLImageElement>) => setPixel(Math.max(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight) <= 160);
+  const onLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+    setPixel(Math.max(w, h) <= 160);
+    if (w > 0 && h > 0) setRatio(w / h);
+  };
   if (style?.decor) {
+    const part = IMAGE_FILL[scaleOf({ config: { scale } }, style.decorSize)];
+    const o: ImageTurn = { turn: style.decorTurn, flipX: style.decorFlipX, flipY: style.decorFlipY };
+    if (isTurned(o)) {
+      // tournée ou en miroir (fenêtre « Modifier le média ») : elle tient dans la même part de la
+      // chaîne quel que soit l'angle ; le flottement et l'ombre restent sur un calque droit
+      return (
+        <div className="ibox-channel-decor relative grid place-items-center [container-type:size]" aria-label={collection.name} role="img">
+          {icon && (
+            <span className="ibox-channel-decor-turn" style={{ height: `${Math.round(part * 100)}%` }}>
+              <img src={icon} alt="" draggable={false} onLoad={onLoad} className="ibox-channel-decor-turned" style={{
+                imageRendering: pixel ? "pixelated" : undefined,
+                width: turnedWidth(o.turn ?? 0, ratio, 0.9, part),
+                aspectRatio: String(ratio),
+                rotate: `${o.turn ?? 0}deg`,
+                scale: `${o.flipX ? -1 : 1} ${o.flipY ? -1 : 1}`,
+              }} />
+            </span>
+          )}
+        </div>
+      );
+    }
     return (
       <div className="ibox-channel-decor relative grid place-items-center" aria-label={collection.name} role="img">
         {/* Petit, Moyen, Grand : hauteur de l'image dans la chaîne (un sprite grandit, net) */}

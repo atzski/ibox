@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellOf, firstPage, nextPage, channelTiles, defaultLayout, dropChannel, moveChannel, nudgeChannel, insertTile, migrateBlocks, moveTileTo, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, resizeTileTo, stretchCell, topLimit, freeSizable, scaleOf, scaleTile, scaleDecorTiles, decorScale, homeRowHeight, spanOf, type HomeLayout, type Tile } from "./homeTiles";
+import { cellOf, firstPage, nextPage, channelTiles, defaultLayout, dropChannel, moveChannel, nudgeChannel, insertTile, migrateBlocks, moveTileTo, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, resizeTileTo, stretchCell, topLimit, freeSizable, imageFill, smallCell, normalizeTurn, isTurned, turnedFit, turnedWidth, scaleOf, scaleTile, scaleDecorTiles, decorScale, homeRowHeight, spanOf, type HomeLayout, type Tile } from "./homeTiles";
 import { DEFAULT_BLOCKS } from "./homeLayout";
 
 const cols = [
@@ -363,6 +363,67 @@ describe("case Média : taille de l'image", () => {
   });
 });
 
+describe("case Média : petites cases (1 × 1, 1 × 2) et image tournée", () => {
+  const media: Tile = { id: "m", type: "image", size: "S", config: { collectionId: 4 } };
+
+  it("se tire par ses bords jusqu'à 1 × 1, et garde sa taille à l'enregistrement", () => {
+    expect(spanOf(media)).toEqual([2, 3]);
+    expect(spanOf({ ...media, w: 1, h: 1 })).toEqual([1, 1]);
+    expect(spanOf({ ...media, w: 1, h: 2 })).toEqual([1, 2]);
+    expect(spanOf({ ...media, w: 0, h: 20 })).toEqual([1, 8]);
+    const layout = normalizeLayout({ version: 1, hiddenCollections: [], tiles: [{ ...media, x: 0, y: 0 }] }, [{ id: 4, decor: true }]);
+    const small = resizeTileTo(layout, "m", { x: 0, y: 0, w: 1, h: 2 });
+    expect(cellOf(small.tiles[0])).toEqual({ x: 0, y: 0, w: 1, h: 2 });
+    const again = normalizeLayout(JSON.parse(JSON.stringify(small)), [{ id: 4, decor: true }]);
+    expect(cellOf(again.tiles[0])).toEqual({ x: 0, y: 0, w: 1, h: 2 });
+  });
+
+  it("dans une petite case, l'image prend plus de place ; ailleurs rien ne change", () => {
+    expect(smallCell(media)).toBe(false);
+    expect(smallCell({ ...media, w: 4, h: 3 })).toBe(false);
+    expect(smallCell({ ...media, w: 1, h: 1 })).toBe(true);
+    expect(smallCell({ ...media, w: 1, h: 2 })).toBe(true);
+    expect(smallCell({ ...media, w: 2, h: 1 })).toBe(true);
+    expect(imageFill("m")).toBe(0.56);
+    expect(imageFill("m", true)).toBe(0.8);
+    expect(imageFill("l", true)).toBe(1);
+  });
+
+  it("angle ramené entre 0 et 359, image tournée ou non", () => {
+    expect(normalizeTurn(-15)).toBe(345);
+    expect(normalizeTurn(720)).toBe(0);
+    expect(normalizeTurn(375)).toBe(15);
+    expect(isTurned(undefined)).toBe(false);
+    expect(isTurned({ turn: 360 })).toBe(false);
+    expect(isTurned({ turn: 90 })).toBe(true);
+    expect(isTurned({ flipX: true })).toBe(true);
+  });
+
+  it("une image tournée tient toujours dans sa zone", () => {
+    // droite : l'image entière dans la zone (largeur de la zone, ou sa hauteur × le rapport)
+    expect(turnedFit(0, 2).byW).toBeCloseTo(1);
+    expect(turnedFit(0, 2).byH).toBeCloseTo(2);
+    // couchée : sa largeur suit la hauteur de la zone
+    expect(turnedFit(90, 2).byW).toBeCloseTo(2);
+    expect(turnedFit(90, 2).byH).toBeCloseTo(1);
+    // demi-tour et sens inverse : même place
+    expect(turnedFit(180, 2).byH).toBeCloseTo(2);
+    expect(turnedFit(-30, 1.5).byW).toBeCloseTo(turnedFit(30, 1.5).byW);
+    // carrée, à 45° : sa diagonale tient dans la zone
+    expect(turnedFit(45, 1).byW).toBeCloseTo(1 / Math.SQRT2);
+    // quel que soit l'angle, la boîte englobante ne dépasse pas une zone carrée de côté 1
+    for (const deg of [0, 15, 30, 45, 75, 90, 135, 200, 345]) for (const ratio of [0.4, 1, 2.5]) {
+      const f = turnedFit(deg, ratio);
+      const w = Math.min(f.byW, f.byH);
+      const a = (deg * Math.PI) / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+      expect(w * c + (w / ratio) * s).toBeLessThanOrEqual(1 + 1e-9);
+      expect(w * s + (w / ratio) * c).toBeLessThanOrEqual(1 + 1e-9);
+    }
+    expect(turnedFit(30, 0)).toEqual(turnedFit(30, 1));
+    expect(turnedWidth(90, 2, 0.5, 0.5)).toBe("min(100.00cqw, 50.00cqh)");
+  });
+});
+
 describe("« Ajouter un jeu » : liste par pages", () => {
   it("première page, et assez pour montrer le jeu déjà choisi", () => {
     expect(firstPage(-1)).toBe(60);
@@ -392,8 +453,8 @@ describe("taille libre (bords tirés)", () => {
     expect(stretchCell(start, { r: true, b: true }, 1, -4, lim)).toEqual({ x: 4, y: 2, w: 4, h: 2 });
   });
 
-  it("ni case Média ni jaquette ; logo d'un jeu, collection et rangées oui", () => {
-    expect(freeSizable({ type: "image" })).toBe(false);
+  it("pas la jaquette ; case Média, logo d'un jeu, collection et rangées oui", () => {
+    expect(freeSizable({ type: "image" })).toBe(true);
     expect(freeSizable({ type: "game" })).toBe(false);
     expect(freeSizable({ type: "game", config: { visual: "jacket" } })).toBe(false);
     expect(freeSizable({ type: "game", config: { visual: "logo" } })).toBe(true);

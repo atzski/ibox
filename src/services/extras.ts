@@ -91,6 +91,17 @@ export interface CollectionStyle {
   decor?: boolean;
   /** Taille de l'image d'une décoration dans sa case (moyenne par défaut). */
   decorSize?: "s" | "m" | "l";
+  /** Décoration tournée : angle en degrés, sens des aiguilles d'une montre (0 à 359). */
+  decorTurn?: number;
+  /** Décoration en miroir : gauche ↔ droite, haut ↔ bas. */
+  decorFlipX?: boolean;
+  decorFlipY?: boolean;
+  /**
+   * « Sans couleur » : la carte n'a ni fond ni dégradé de couleur, l'accueil se voit derrière (une
+   * image détourée s'y pose telle quelle). La couleur enregistrée reste celle d'avant, pour les
+   * pastilles des listes.
+   */
+  noColor?: boolean;
   /** Case choisie dans la grille de l'accueil (lecture de gauche à droite, ligne après ligne). */
   slot?: number;
 }

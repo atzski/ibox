@@ -39,7 +39,7 @@ export function PcCardMeta({ game }: { game: Game }) {
 }
 
 /** Nom proposé pour un exécutable : le dossier du jeu plutôt que « Launcher.exe ». */
-function suggestTitle(path: string): string {
+export function suggestTitle(path: string): string {
   const parts = path.split(/[\\/]/);
   const file = (parts.pop() ?? "").replace(/\.(exe|bat|cmd|appimage|sh|x86_64)$/i, "");
   const folder = parts.pop() ?? "";

@@ -10,6 +10,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.52",
+    date: "2026-12-02",
+    highlights: [
+      { icon: "front", title: "Ajouter un jeu, tout simplement", text: "Sur la page de votre collection et de chaque console, la touche Ajouter un jeu : choisissez un fichier, iBox reconnaît sa console et le range. Il ne vous la demande que s’il hésite, sans passer par les Paramètres." },
+      { icon: "sparkle", title: "Médias tournés et en miroir", text: "Dans Modifier le média, tournez l’image dans tous les sens, par pas de 15° ou d’un quart de tour, et retournez-la en miroir, de gauche à droite ou de haut en bas. Elle reste toujours dans sa case." },
+      { icon: "grid", title: "Médias en petites cases", text: "En personnalisant l’accueil, une case Média se tire par ses bords, jusqu’à 1 × 1 ou 1 × 2 : l’image s’adapte à la case, et Petit, Moyen, Grand règlent toujours sa taille." },
+      { icon: "copy", title: "Collections transparentes", text: "Dans la modification d’une collection, la couleur Transparent retire le fond de la carte : votre image détourée se pose directement sur l’accueil." },
+    ],
+  },
+  {
     version: "1.0.51",
     date: "2026-12-01",
     highlights: [

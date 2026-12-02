@@ -480,6 +480,8 @@ pub fn run() {
             lib_cmd::iso_queue,
             lib_cmd::iso_assign,
             lib_cmd::iso_restore_ignored,
+            lib_cmd::game_probe,
+            lib_cmd::game_add_file,
             lib_cmd::game_set_favorite,
             lib_cmd::game_update,
             lib_cmd::game_link_variant,

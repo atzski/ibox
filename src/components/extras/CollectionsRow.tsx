@@ -1,4 +1,4 @@
-import { DECOR_SCALE_EVENT, IMAGE_FILL, decorScale, scaleDecorTiles, type ImageScale } from "@/services/homeTiles";
+import { DECOR_SCALE_EVENT, IMAGE_FILL, TURN_STEP, decorScale, imageFill, normalizeTurn, scaleDecorTiles, turnedWidth, type ImageScale, type ImageTurn } from "@/services/homeTiles";
 import { useSettings } from "@/services/settings";
 import { compat } from "@/theme/cssCompat";
 import { saved } from "@/services/saved";
@@ -58,13 +58,13 @@ export function useCollectionGames(): (c: Collection) => Game[] {
 }
 
 /** Une case collection ou décoration de l'accueil ; `editing` : mode personnalisation (pas d'ouverture). */
-export function CollectionTile({ collectionId, editing, scale }: { collectionId: number; editing?: boolean; scale?: ImageScale }) {
+export function CollectionTile({ collectionId, editing, scale, small }: { collectionId: number; editing?: boolean; scale?: ImageScale; /** case Média plus petite que celle d'origine (1 × 1, 1 × 2…) */ small?: boolean }) {
   const collection = useCollections((s) => s.list.find((c) => c.id === collectionId));
   const decor = useCollectionStyles((s) => !!s.styles[collectionId]?.decor);
   const gamesOf = useCollectionGames();
   if (!collection) return null;
   return decor ? (
-    <DecorCard fill size={scale} collection={collection} onEdit={editing ? undefined : () => editDecor(collection.id)} />
+    <DecorCard fill size={scale} small={small} collection={collection} onEdit={editing ? undefined : () => editDecor(collection.id)} />
   ) : (
     <CollectionCard
       fill
@@ -182,6 +182,9 @@ function CollectionCard({ collection: c, items, onOpen, onEdit, draft, images, f
   const heroUrl = images?.hero?.thumb ?? savedHero;
   const savedIcon = useCollectionArt(c.id, "icon", style?.iconStamp);
   const iconUrl = images?.icon?.thumb ?? savedIcon;
+  // « sans couleur » : ni fond ni teinte, l'accueil se voit derrière ; les pastilles passent en blanc
+  const noColor = !!style?.noColor;
+  const chip = noColor ? { background: "var(--ibox-white)", color: "var(--ibox-ink)" } : { background: c.color, color: inkOn(c.color) };
   if (style?.iconStamp || images?.icon) {
     // icône de licence seule : la carte prend sa forme carrée
     return (
@@ -196,7 +199,7 @@ function CollectionCard({ collection: c, items, onOpen, onEdit, draft, images, f
           className={`group ibox-focusable ibox-lift relative ${scale ? "grid place-items-center" : "block"} ${fill ? "size-full" : "size-[12.5rem]"} [--ring-radius:1.6rem]`}
         >
           {iconUrl && <img src={iconUrl} alt="" draggable={false} style={scale ? { width: `${IMAGE_FILL[scale] * 100}%`, height: `${IMAGE_FILL[scale] * 100}%` } : undefined} className={`${scale ? "" : "h-full w-full "}object-contain drop-shadow-[0_8px_14px_rgba(10,20,40,0.35)] transition-transform duration-500 group-hover:scale-105`} />}
-          <span className={`${cardDetails} absolute right-2.5 bottom-2.5 rounded-full px-2 py-0.5 text-[0.72rem] font-bold shadow-sm ring-2 ring-white/70`} style={{ background: c.color, color: inkOn(c.color) }}>{items.length}</span>
+          <span className={`${cardDetails} absolute right-2.5 bottom-2.5 rounded-full px-2 py-0.5 text-[0.72rem] font-bold shadow-sm ring-2 ring-white/70`} style={chip}>{items.length}</span>
         </button>
         <button
           data-focusable={draft ? undefined : true}
@@ -204,7 +207,7 @@ function CollectionCard({ collection: c, items, onOpen, onEdit, draft, images, f
           aria-label={`Modifier ${c.name}`}
           onClick={onEdit}
           className={`${editReveal} ibox-focusable absolute top-2.5 left-2.5 z-10 grid size-8 place-items-center rounded-full shadow-sm ring-2 ring-white/70 [--ring-radius:999px]`}
-          style={{ background: c.color, color: inkOn(c.color) }}
+          style={chip}
         >
           <Icon name="gear" size={15} />
         </button>
@@ -212,7 +215,7 @@ function CollectionCard({ collection: c, items, onOpen, onEdit, draft, images, f
     );
   }
   const covers = items.slice(0, look === "grid" ? 6 : 5);
-  const shade = SHADE[style?.shade ?? "medium"];
+  const shade = SHADE[style?.shade ?? (noColor ? "none" : "medium")];
   const logoH = LOGO_H[style?.logoSize ?? "m"];
   return (
     <>
@@ -221,14 +224,14 @@ function CollectionCard({ collection: c, items, onOpen, onEdit, draft, images, f
           tabIndex={draft ? -1 : undefined}
         onClick={onOpen}
         onContextMenu={(e) => { e.preventDefault(); onEdit?.(); }}
-        className={`group ibox-focusable ibox-lift relative flex ${fill ? "h-full w-full" : "h-[12.5rem] w-[19rem]"} flex-col justify-end overflow-hidden rounded-[1.6rem] text-left shadow-md [--ring-radius:1.6rem]`}
-        style={{ background: compat(`linear-gradient(150deg, ${c.color}, color-mix(in oklab, ${c.color} 60%, #1b2030))`) }}
+        className={`group ibox-focusable ibox-lift relative flex ${fill ? "h-full w-full" : "h-[12.5rem] w-[19rem]"} flex-col justify-end overflow-hidden rounded-[1.6rem] text-left ${noColor ? "" : "shadow-md"} [--ring-radius:1.6rem]`}
+        style={noColor ? undefined : { background: compat(`linear-gradient(150deg, ${c.color}, color-mix(in oklab, ${c.color} 60%, #1b2030))`) }}
       >
         {heroUrl ? (
           // fond choisi : toujours affiché, quel que soit le style de carte
           <img src={heroUrl} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
         ) : look !== "grid" && look !== "plain" && (hero && <GameHero game={hero} className={`absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-105 ${look === "hero" ? "opacity-100" : "opacity-45 mix-blend-luminosity"}`} />)}
-        {shade > 0 && <span aria-hidden className="absolute inset-0" style={{ background: compat(`linear-gradient(180deg, transparent 20%, color-mix(in oklab, ${c.color} ${100 - shade}%, #0b0f1d) 100%)`) }} />}
+        {shade > 0 && <span aria-hidden className="absolute inset-0" style={{ background: noColor ? `linear-gradient(180deg, transparent 20%, rgba(11, 15, 29, ${shade / 100}) 100%)` : compat(`linear-gradient(180deg, transparent 20%, color-mix(in oklab, ${c.color} ${100 - shade}%, #0b0f1d) 100%)`) }} />}
         {look === "grid" ? (
           // au plus 5rem par jaquette : dans une case large (taille libre) la mosaïque ne déborde pas en bas
           <span className="absolute inset-x-3 top-3 grid grid-cols-[repeat(6,minmax(0,5rem))] gap-1.5">
@@ -251,9 +254,12 @@ function CollectionCard({ collection: c, items, onOpen, onEdit, draft, images, f
           <span className="min-w-0 flex-1">
             {logoUrl ? <img src={logoUrl} alt="" draggable={false} className={`mb-1 ${logoH} max-w-[12rem] object-contain object-left drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]`} />
               : logo ? <GameLogo game={logo} className={`mb-1 ${logoH} max-w-[12rem] object-left`} /> : null}
-            {!style?.hideName && <span data-no-i18n className="block truncate font-display text-[1.3rem] text-[#ffffff] drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]">{c.name}</span>}
+            {/* sans couleur : le nom se pose sur l'accueil lui-même. Sans dégradé, il prend la couleur du
+                texte de l'accueil, cerné de la couleur du fond (lisible en clair comme en sombre, et sur
+                une image) ; avec un dégradé sombre, il reste blanc, l'ombre plus marquée */}
+            {!style?.hideName && <span data-no-i18n className={`block truncate font-display text-[1.3rem] ${!noColor ? "text-[#ffffff] drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]" : shade > 0 ? "text-[#ffffff] [text-shadow:0_1px_2px_rgba(0,0,0,0.75),0_2px_10px_rgba(0,0,0,0.5)]" : "text-ink [text-shadow:0_0_2px_var(--ibox-cream),0_0_6px_var(--ibox-cream),0_0_12px_var(--ibox-cream)]"}`}>{c.name}</span>}
           </span>
-          <span className={`${cardDetails} shrink-0 rounded-full px-2.5 py-1 text-[0.78rem] font-bold shadow-sm ring-2 ring-white/70`} style={{ background: c.color, color: inkOn(c.color) }}>
+          <span className={`${cardDetails} shrink-0 rounded-full px-2.5 py-1 text-[0.78rem] font-bold shadow-sm ring-2 ring-white/70`} style={chip}>
             {`${items.length} jeu${items.length > 1 ? "x" : ""}`}
           </span>
         </span>
@@ -264,7 +270,7 @@ function CollectionCard({ collection: c, items, onOpen, onEdit, draft, images, f
         aria-label={`Modifier ${c.name}`}
         onClick={onEdit}
         className={`${editReveal} ibox-focusable absolute top-2.5 left-2.5 z-10 grid size-8 place-items-center rounded-full shadow-sm ring-2 ring-white/70 [--ring-radius:999px]`}
-          style={{ background: c.color, color: inkOn(c.color) }}
+          style={chip}
       >
         <Icon name="gear" size={15} />
       </button>
@@ -283,6 +289,8 @@ function CollectionEditor({ collection, games, onClose }: { collection: Collecti
   const [name, setName] = useState(collection?.name ?? "");
   const [color, setColor] = useState(collection?.color ?? COLLECTION_COLORS[list.length % COLLECTION_COLORS.length]);
   const [images, setImages] = useState<Partial<Record<"logo" | "hero" | "icon", Pic | null>>>({});
+  // une vraie couleur choisie remplace « Transparent »
+  const pickColor = (c: string) => { setColor(c); setLocalStyle((old) => (old.noColor ? { ...old, noColor: undefined } : old)); };
   // aperçus des fichiers importés : libérés quand l'image est remplacée ou la fenêtre fermée
   const previews = useRef(new Set<string>());
   useEffect(() => {
@@ -438,17 +446,30 @@ function CollectionEditor({ collection, games, onClose }: { collection: Collecti
                     type="button"
                     data-focusable
                     role="radio"
-                    aria-checked={c === color}
+                    aria-checked={c === color && !style.noColor}
                     aria-label={c}
-                    onClick={() => setColor(c)}
-                    className={`ibox-focusable size-8 rounded-full transition-transform [--ring-radius:999px] ${c === color ? "scale-110 ring-[3px] ring-white" : ""}`}
+                    onClick={() => pickColor(c)}
+                    className={`ibox-focusable size-8 rounded-full transition-transform [--ring-radius:999px] ${c === color && !style.noColor ? "scale-110 ring-[3px] ring-white" : ""}`}
                     style={{ background: c }}
                   />
                 ))}
+                {/* sans couleur : un damier, comme dans les logiciels de dessin */}
+                <button
+                  type="button"
+                  data-focusable
+                  role="radio"
+                  aria-checked={!!style.noColor}
+                  aria-label="Transparent"
+                  title="Transparent"
+                  onClick={() => setLocalStyle({ ...style, noColor: true })}
+                  className={`ibox-focusable size-8 rounded-full shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--ibox-ink)_28%,transparent)] transition-transform [--ring-radius:999px] ${style.noColor ? "scale-110 ring-[3px] ring-white" : ""}`}
+                  style={{ background: "repeating-conic-gradient(#d6cfd2 0 25%, #ffffff 0 50%) 50% / 12px 12px" }}
+                />
                 <label className="ibox-focusable relative grid size-8 cursor-pointer place-items-center rounded-full bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)] [--ring-radius:999px]" title="Couleur libre">
-                  <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Couleur libre" className="absolute inset-0 cursor-pointer opacity-0" />
+                  <input type="color" value={color} onChange={(e) => pickColor(e.target.value)} aria-label="Couleur libre" className="absolute inset-0 cursor-pointer opacity-0" />
                 </label>
               </div>
+              {style.noColor && <p className="text-[0.78rem] font-semibold text-ink-soft">Transparent : la carte n’a plus de fond, l’accueil se voit derrière. Idéal avec une image détourée en fond.</p>}
             </EditorSection>
             <EditorSection label="Logo">
               <ChipRow>
@@ -489,7 +510,7 @@ function CollectionEditor({ collection, games, onClose }: { collection: Collecti
               {searching === "hero" && <ArtSearch kind="hero" onPicked={(image) => { setImages((old) => ({ ...old, hero: image })); setSearching(null); }} />}
               <SubRow label="Dégradé">
                 {(["none", "light", "medium", "strong"] as const).map((k) => (
-                  <Chip key={k} active={(style.shade ?? "medium") === k} onClick={() => setLocalStyle({ ...style, shade: k })}>{k === "none" ? "Aucun" : k === "light" ? "Léger" : k === "medium" ? "Moyen" : "Fort"}</Chip>
+                  <Chip key={k} active={(style.shade ?? (style.noColor ? "none" : "medium")) === k} onClick={() => setLocalStyle({ ...style, shade: k })}>{k === "none" ? "Aucun" : k === "light" ? "Léger" : k === "medium" ? "Moyen" : "Fort"}</Chip>
                 ))}
               </SubRow>
             </EditorSection>
@@ -993,16 +1014,35 @@ function GamesEditor({ collection, onClose }: { collection: Collection; onClose:
 const DECOR_SCALE = { s: 0.5, m: 0.68, l: 0.86 } as const;
 type DecorSize = keyof typeof DECOR_SCALE;
 
-function DecorCard({ collection: c, onEdit, preview, fill, size }: { collection: Collection; onEdit?: () => void; preview?: string | null; fill?: boolean; size?: DecorSize }) {
+function DecorCard({ collection: c, onEdit, preview, fill, size, small, turn: draftTurn }: {
+  collection: Collection; onEdit?: () => void; preview?: string | null; fill?: boolean; size?: DecorSize;
+  /** case plus petite que la case d'origine (1 × 1, 1 × 2…) : l'image y prend plus de place */
+  small?: boolean;
+  /** orientation en cours de réglage (fenêtre « Modifier le média ») ; sinon celle enregistrée */
+  turn?: ImageTurn;
+}) {
   const stamp = useCollectionStyles((st) => st.styles[c.id]?.iconStamp);
   const savedSize = useCollectionStyles((st) => st.styles[c.id]?.decorSize);
+  const savedTurn = useCollectionStyles((st) => st.styles[c.id]?.decorTurn);
+  const savedFlipX = useCollectionStyles((st) => st.styles[c.id]?.decorFlipX);
+  const savedFlipY = useCollectionStyles((st) => st.styles[c.id]?.decorFlipY);
+  const o: ImageTurn = draftTurn ?? { turn: savedTurn, flipX: savedFlipX, flipY: savedFlipY };
+  const deg = o.turn ?? 0;
   // dans une case de l'accueil : Petit, Moyen, Grand règlent la part de la case occupée par l'image
-  const scale = fill ? `${Math.round(IMAGE_FILL[size ?? savedSize ?? "m"] * 100)}%` : `${DECOR_SCALE[size ?? savedSize ?? "m"] * 100}%`;
+  const part = fill ? imageFill(size ?? savedSize ?? "m", small) : DECOR_SCALE[size ?? savedSize ?? "m"];
+  const scale = `${fill ? Math.round(part * 100) : part * 100}%`;
   const saved = useCollectionArt(c.id, "icon", preview === undefined ? stamp : undefined);
   const url = preview === undefined ? saved : preview;
   // petit sprite (pixel art) : agrandi net, au plus 4 fois sa taille (sinon il envahit la case)
-  const [natural, setNatural] = useState(0);
+  const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
+  const natural = nat ? Math.max(nat.w, nat.h) : 0;
   const pixel = natural > 0 && natural <= 160;
+  // penchée ou couchée : l'image rapetisse juste assez pour tenir dans sa part de la case, quel que
+  // soit l'angle (largeur en unités de conteneur : la case) ; droite ou tête en bas, rien ne change
+  const leaning = normalizeTurn(deg) % 180 !== 0;
+  const box: React.CSSProperties = leaning
+    ? { width: turnedWidth(deg, nat ? nat.w / nat.h : 1, part, part), height: "auto", aspectRatio: nat ? `${nat.w} / ${nat.h}` : "1", ...(pixel && nat ? { maxWidth: nat.w * 4 } : {}) }
+    : { width: scale, height: scale, ...(pixel ? { maxWidth: natural * 4, maxHeight: natural * 4 } : {}) };
   const live = !!onEdit;
   return (
     <>
@@ -1015,18 +1055,29 @@ function DecorCard({ collection: c, onEdit, preview, fill, size }: { collection:
         whileTap={{ scale: 0.9, rotate: -4 }}
         onClick={() => live && sound.play("select")}
         onContextMenu={(e) => { e.preventDefault(); onEdit?.(); }}
-        className={`group ibox-focusable relative flex ${fill ? "size-full" : "size-[12.5rem]"} items-center justify-center [--ring-radius:1.6rem]`}
+        className={`group ibox-focusable relative flex ${fill ? "size-full" : "size-[12.5rem]"} items-center justify-center [--ring-radius:1.6rem] ${leaning ? "[container-type:size]" : ""}`}
       >
         {url ? (
-          <img
-            src={url}
-            alt=""
-            draggable={false}
-            // petit sprite (pixel art) : agrandi net, sans flou
-            onLoad={(e) => setNatural(Math.max(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight))}
-            style={{ width: scale, height: scale, imageRendering: pixel ? "pixelated" : undefined, ...(pixel ? { maxWidth: natural * 4, maxHeight: natural * 4 } : {}) }}
-            className="object-contain drop-shadow-[0_8px_12px_rgba(10,20,40,0.28)] transition-[scale] duration-300 group-hover:scale-105"
-          />
+          // l'ombre est portée par un calque qui ne tourne pas : elle tombe toujours vers le bas, même
+          // image retournée ; plus courte dans une petite case
+          <span className={`absolute inset-0 flex items-center justify-center ${small ? "drop-shadow-[0_4px_6px_rgba(10,20,40,0.28)]" : "drop-shadow-[0_8px_12px_rgba(10,20,40,0.28)]"}`}>
+            <img
+              src={url}
+              alt=""
+              draggable={false}
+              // petit sprite (pixel art) : agrandi net, sans flou
+              onLoad={(e) => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; if (w > 0 && h > 0) setNat({ w, h }); }}
+              style={{
+                ...box,
+                imageRendering: pixel ? "pixelated" : undefined,
+                // le miroir d'abord (transform), puis le survol (scale), puis la rotation (rotate) :
+                // l'image tourne dans le sens de la touche, retournée ou non
+                rotate: deg ? `${deg}deg` : undefined,
+                transform: o.flipX || o.flipY ? `scale(${o.flipX ? -1 : 1}, ${o.flipY ? -1 : 1})` : undefined,
+              }}
+              className="object-contain transition-[scale,rotate] duration-300 group-hover:scale-105"
+            />
+          </span>
         ) : (
           <span className="grid size-full place-items-center rounded-[1.6rem] border-2 border-dashed border-ink/20 text-ink-soft"><Icon name="sparkle" size="2.4rem" /></span>
         )}
@@ -1249,6 +1300,14 @@ function DecorEditor({ decor, onClose }: { decor: Collection | null; onClose: ()
     window.dispatchEvent(new CustomEvent(DECOR_SCALE_EVENT, { detail: { id, scale: size } }));
   };
   const [pick, setPick] = useState<DecorPick | null>(null);
+  // orientation : l'angle n'est pas borné pendant le réglage (la rotation s'anime toujours dans le
+  // sens de la touche, sans repartir en arrière à 360°), il l'est à l'enregistrement
+  const [start] = useState(() => (decor ? useCollectionStyles.getState().styles[decor.id] : undefined));
+  const [turn, setTurn] = useState(start?.decorTurn ?? 0);
+  const [flipX, setFlipX] = useState(!!start?.decorFlipX);
+  const [flipY, setFlipY] = useState(!!start?.decorFlipY);
+  const angle = normalizeTurn(turn);
+  const look = { decorTurn: angle || undefined, decorFlipX: flipX || undefined, decorFlipY: flipY || undefined };
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1256,7 +1315,7 @@ function DecorEditor({ decor, onClose }: { decor: Collection | null; onClose: ()
   const preview = pick?.thumb ?? (decor ? undefined : null);
   const save = async () => {
     if (!pick && decor) {
-      setStyle(decor.id, { ...useCollectionStyles.getState().styles[decor.id], decorSize: size });
+      setStyle(decor.id, { ...useCollectionStyles.getState().styles[decor.id], decorSize: size, ...look });
       applySize(decor.id);
       saved();
       return onClose();
@@ -1269,7 +1328,7 @@ function DecorEditor({ decor, onClose }: { decor: Collection | null; onClose: ()
       const id = decor?.id ?? (created = await create("Décoration", COLLECTION_COLORS[list.length % COLLECTION_COLORS.length]));
       if (pick.kind === "url") await invoke("collection_art_set", { id, kind: "icon", url: pick.url });
       else await invoke("collection_art_import", new Uint8Array(await pick.file.arrayBuffer()), { headers: { "x-id": String(id), "x-kind": "icon" } });
-      setStyle(id, { ...useCollectionStyles.getState().styles[id], decor: true, iconStamp: Date.now(), decorSize: size });
+      setStyle(id, { ...useCollectionStyles.getState().styles[id], decor: true, iconStamp: Date.now(), decorSize: size, ...look });
       applySize(id);
       saved();
       onClose();
@@ -1284,7 +1343,7 @@ function DecorEditor({ decor, onClose }: { decor: Collection | null; onClose: ()
       <div className="flex flex-col gap-4">
         <div className="grid justify-items-center rounded-2xl bg-cream-deep p-3">
           <div inert className="group/collection relative">
-            <DecorCard collection={decor ?? { id: 0, name: "Décoration", color: COLLECTION_COLORS[0], gameIds: [] }} preview={preview} size={size} />
+            <DecorCard collection={decor ?? { id: 0, name: "Décoration", color: COLLECTION_COLORS[0], gameIds: [] }} preview={preview} size={size} turn={{ turn, flipX, flipY }} />
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1292,6 +1351,19 @@ function DecorEditor({ decor, onClose }: { decor: Collection | null; onClose: ()
           {(["s", "m", "l"] as const).map((k) => (
             <Chip key={k} active={size === k} onClick={() => setSize(k)}>{k === "s" ? "Petite" : k === "m" ? "Moyenne" : "Grande"}</Chip>
           ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[0.72rem] font-bold text-ink-soft">Rotation</span>
+          <Chip active={false} title="Tourner vers la gauche" onClick={() => setTurn((t) => t - TURN_STEP)}><Icon name="turnLeft" size="1.2em" /></Chip>
+          <Chip active={false} title="Tourner vers la droite" onClick={() => setTurn((t) => t + TURN_STEP)}><Icon name="turnRight" size="1.2em" /></Chip>
+          <Chip active={false} onClick={() => setTurn((t) => t + 90)}>Quart de tour</Chip>
+          <span data-no-i18n className="min-w-[2.6rem] text-[0.85rem] font-bold text-ink tabular-nums">{angle}°</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[0.72rem] font-bold text-ink-soft">Miroir</span>
+          <Chip active={flipX} onClick={() => setFlipX((v) => !v)}><Icon name="flip" size="1.2em" /><span className="ml-1.5">Gauche ↔ droite</span></Chip>
+          <Chip active={flipY} onClick={() => setFlipY((v) => !v)}><Icon name="flip" size="1.2em" className="rotate-90" /><span className="ml-1.5">Haut ↔ bas</span></Chip>
+          {(angle !== 0 || flipX || flipY) && <Chip active={false} onClick={() => { setTurn(0); setFlipX(false); setFlipY(false); }}>Image d’origine</Chip>}
         </div>
         <ImagePicker onPicked={setPick} />
         {error && <p role="alert" className="text-[0.85rem] font-bold text-peach-deep">{error}</p>}

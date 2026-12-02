@@ -11,6 +11,7 @@ import { sortKey } from "@/domain/text";
 import { isTauri } from "./native";
 import {
   nativeLibrary,
+  type AddedGame,
   type FolderDto,
   type GamePatch,
   type GameRowDto,
@@ -66,6 +67,8 @@ interface LibraryState {
   pcSync: { running: boolean; summaries?: PcSyncSummary[]; at?: number; error?: string };
   syncPc: () => Promise<PcSyncSummary[]>;
   addFolder: (path: string, platformId?: string | null) => Promise<FolderDto>;
+  /** « Ajouter un jeu » : un seul fichier, rangé dans sa console (`platformId` si l'utilisateur l'a choisie). */
+  addGameFile: (path: string, platformId?: string | null) => Promise<AddedGame>;
   updateFolder: (id: number, platformId: string | null, enabled: boolean) => Promise<void>;
   removeFolder: (id: number) => Promise<void>;
   /** Retire un jeu dont le fichier est introuvable. */
@@ -271,6 +274,14 @@ export const useLibrary = create<LibraryState>((set, get) => {
       const folder = await nativeLibrary.addFolder(path, platformId);
       set({ folders: await nativeLibrary.listFolders() });
       return folder;
+    },
+
+    addGameFile: async (path, platformId = null) => {
+      const added = await nativeLibrary.addGameFile(path, platformId);
+      await refresh();
+      // jaquette et infos du nouveau jeu, en arrière-plan
+      if (useSettings.getState().autoFetchMetadata) void get().fetchMetadata([added.gameId], { auto: true });
+      return added;
     },
 
     updateFolder: async (id, platformId, enabled) => {

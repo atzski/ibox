@@ -36,7 +36,7 @@ import { CollectionTile, ImagePicker, editCollection, editDecor, type DecorPick 
 import { HomeBackgroundPicker } from "./HomeBackgroundPicker";
 import {
   GAME_PAGE, IMAGE_SCALES, MAX_IMAGE, SINGLE, firstPage, nextPage, scaleOf, scaleTile, scaleDecorTiles, DECOR_SCALE_EVENT, type ImageScale, cellOf, defaultLayout, defaultSize, gridRows, insertTile, moveTileTo, newTileId, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, sizesOf, spanOf, updateTile,
-  freeLimits, homeRowHeight, resizeTileTo, showsJacket, stretchCell, topLimit, withoutFree, type Cell, type Edges, type FreeLimits,
+  freeLimits, homeRowHeight, resizeTileTo, showsJacket, smallCell, stretchCell, topLimit, withoutFree, type Cell, type Edges, type FreeLimits,
   type CollectionRef, type GameVisual, type HomeLayout, type Tile, type TileSize, type TileType,
 } from "@/services/homeTiles";
 
@@ -270,7 +270,8 @@ export function promoteDecorTiles(layout: HomeLayout): HomeLayout {
   const tiles = layout.tiles.map((t) => {
     if (t.type !== "collection" || t.config?.collectionId === undefined || !styles[t.config.collectionId]?.decor) return t;
     changed = true;
-    return { ...t, type: "image" as const, size: "S" as const };
+    // la case Média naît à sa taille d'origine, pas à la taille libre de la case Collection
+    return { ...withoutFree(t), type: "image" as const, size: "S" as const };
   });
   return changed ? { ...layout, tiles } : layout;
 }
@@ -1121,7 +1122,8 @@ function builtIn(tile: Tile, editing: boolean): ReactNode {
   switch (tile.type) {
     case "collection":
     case "image":
-      return tile.config?.collectionId !== undefined ? <CollectionTile collectionId={tile.config.collectionId} editing={editing} scale={tile.config.scale} /> : null;
+      // case Média réduite (1 × 1, 1 × 2…) : son image prend plus de place dans la case
+      return tile.config?.collectionId !== undefined ? <CollectionTile collectionId={tile.config.collectionId} editing={editing} scale={tile.config.scale} small={tile.type === "image" && smallCell(tile)} /> : null;
     case "game":
       return <GameTile tile={tile} editing={editing} />;
     case "title":

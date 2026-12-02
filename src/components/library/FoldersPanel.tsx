@@ -184,7 +184,8 @@ function FolderRow({
       className={`flex items-center gap-4 rounded-lg bg-cream-deep px-4 py-3 ${folder.enabled ? "" : "opacity-60"}`}
     >
       <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-ink-soft">
-        <Icon name="folder" size="1.3em" />
+        {/* jeu ajouté à la main (« Ajouter un jeu » de la bibliothèque) : un fichier, pas un dossier */}
+        <Icon name={folder.single ? "front" : "folder"} size="1.3em" />
       </span>
       <div className="min-w-0 flex-1">
         <div className="truncate font-mono text-[0.88rem] font-semibold text-ink" title={folder.path}>
@@ -192,7 +193,7 @@ function FolderRow({
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[0.8rem] font-bold text-ink-soft">
           <span>
-            {`${folder.gameCount} jeu${folder.gameCount > 1 ? "x" : ""}`}
+            {folder.single ? "Jeu ajouté à la main" : `${folder.gameCount} jeu${folder.gameCount > 1 ? "x" : ""}`}
           </span>
           <span>
             {folder.lastScanAt ? `Actualisé ${relativeDay(folder.lastScanAt)}` : "Jamais actualisé"}
@@ -205,7 +206,7 @@ function FolderRow({
         </div>
       </div>
 
-      <button
+      {!folder.single && <button
         data-focusable
         disabled={busy}
         onClick={() => {
@@ -224,7 +225,7 @@ function FolderRow({
           <Icon name="sparkle" size="1em" />
         )}
         {platform?.shortName ?? "Auto"}
-      </button>
+      </button>}
 
       <MiniToggle checked={folder.enabled} onChange={onToggle} label={`Activer ${folder.path}`} disabled={busy} />
 

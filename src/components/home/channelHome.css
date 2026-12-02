@@ -382,6 +382,20 @@ html[data-perf="lite"] .ibox-channel-disc {
   filter: drop-shadow(0 6px 10px rgba(10, 20, 40, 0.22));
   animation: ibox-jacket-float 5.6s ease-in-out infinite;
 }
+/* décoration tournée ou en miroir : le flottement et l'ombre restent sur un calque droit (l'ombre
+   tombe toujours vers le bas), l'image tourne dedans et tient dans sa part de la chaîne */
+.ibox-channel-decor-turn {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  filter: drop-shadow(0 6px 10px rgba(10, 20, 40, 0.22));
+  animation: ibox-jacket-float 5.6s ease-in-out infinite;
+}
+.ibox-channel-decor-turned {
+  height: auto;
+  max-width: none;
+  object-fit: contain;
+}
 .ibox-channel-icon {
   position: absolute;
   left: 50%;
@@ -397,8 +411,8 @@ html[data-perf="lite"] .ibox-channel-disc {
   scale: 1.05;
 }
 @media (prefers-reduced-motion: reduce) {
-  .ibox-channel-decor-img { animation: none; }
+  :is(.ibox-channel-decor-img, .ibox-channel-decor-turn) { animation: none; }
 }
-html[data-perf="lite"] .ibox-channel-decor-img {
+html[data-perf="lite"] :is(.ibox-channel-decor-img, .ibox-channel-decor-turn) {
   animation: none;
 }

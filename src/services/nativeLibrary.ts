@@ -1,3 +1,4 @@
+import { tr } from "@/i18n";
 import { isTauri } from "./native";
 import { useSettings } from "./settings";
 import type { MediaRef } from "./metadata";
@@ -16,6 +17,34 @@ export interface FolderDto {
   lastScanAt: string | null;
   gameCount: number;
   available: boolean;
+  /** Jeu ajouté à la main, un fichier à la fois : `path` est ce fichier, pas un dossier. */
+  single: boolean;
+}
+
+/** Examen d'un fichier qu'on veut ajouter à la main (`game_probe`), avant tout ajout. */
+export interface GameProbe {
+  /** jeu de console, programme PC, dossier, fichier d'un dossier déjà suivi, jeu déjà là, inconnu */
+  kind: "game" | "pc" | "folder" | "included" | "known" | "unknown";
+  path: string;
+  title: string;
+  size: number;
+  /** console la plus probable (jeu), ou celle du jeu déjà dans la collection */
+  platformId: string | null;
+  /** iBox est sûr de la console : le jeu s'ajoute sans question */
+  sure: boolean;
+  /** consoles possibles pour ce format, la plus probable d'abord */
+  candidates: string[];
+  gameId: number | null;
+  folderId: number | null;
+  folderPath: string | null;
+}
+
+/** Jeu ajouté à la main (`game_add_file`). */
+export interface AddedGame {
+  gameId: number;
+  folderId: number;
+  title: string;
+  platformId: string;
 }
 
 export interface GameRowDto {
@@ -116,6 +145,10 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export const nativeLibrary = {
   listFolders: () => call<FolderDto[]>("folders_list"),
+  /** « Ajouter un jeu » : examine le fichier (lecture seule), sans rien enregistrer. */
+  probeGame: (path: string) => call<GameProbe>("game_probe", { path }),
+  /** « Ajouter un jeu » : ajoute ce seul fichier ; `platformId` quand l'utilisateur a choisi la console. */
+  addGameFile: (path: string, platformId: string | null = null) => call<AddedGame>("game_add_file", { path, platformId }),
   addFolder: (path: string, platformId: string | null = null) => call<FolderDto>("folder_add", { path, platformId }),
   /** Dossiers de jeux usuels présents (EmuDeck, RetroDECK, carte SD), pas encore dans la collection. */
   folderSuggestions: () => call<string[]>("folder_suggestions"),
@@ -144,6 +177,14 @@ export const nativeLibrary = {
     if (!isTauri()) return () => undefined;
     const { listen } = await import("@tauri-apps/api/event");
     return listen<ScanProgress>("scan://progress", (e) => cb(e.payload));
+  },
+
+  /** Sélecteur de fichier natif (« Ajouter un jeu ») : tous les fichiers, les formats de jeux sont trop nombreux pour un filtre. null si l'utilisateur annule. */
+  async pickGameFile(title = tr("Choisir un jeu")): Promise<string | null> {
+    if (!isTauri()) return null;
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const picked = await open({ directory: false, multiple: false, title });
+    return typeof picked === "string" ? picked : null;
   },
 
   /** Sélecteur de dossier natif. null si l'utilisateur annule. */

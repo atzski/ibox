@@ -1,9 +1,11 @@
 //! Commandes Tauri de la bibliothèque. Les erreurs remontent sous forme de
 //! messages français lisibles, affichés tels quels par l'interface.
 //!
-//! Sécurité : aucune commande n'accepte de chemin de fichier de jeu. Seuls des
-//! dossiers sont enregistrés (et listés en lecture seule) ; tous les fichiers
-//! lus par le scanner proviennent du parcours de ces dossiers.
+//! Sécurité : seuls des dossiers sont enregistrés (et listés en lecture seule), et les fichiers
+//! lus par le scanner proviennent du parcours de ces dossiers. Seule exception, « Ajouter un jeu »
+//! (`game_probe`, `game_add_file`) : un fichier choisi par l'utilisateur dans le sélecteur du
+//! système, lu en lecture seule puis enregistré comme source d'un seul jeu ; il n'est jamais
+//! exécuté par ces commandes, ni copié, ni modifié.
 
 use super::{iso, repo, scan, LibraryError};
 use crate::db;
@@ -230,4 +232,42 @@ pub fn iso_restore_ignored(state: State<LibraryState>) -> Res<usize> {
         return Err(LibraryError::ScanRunning.to_string());
     }
     state.with(iso::restore_ignored)
+}
+
+/// « Ajouter un jeu » : examine le fichier choisi (lecture seule). Est-ce un jeu, de quelle
+/// console, et iBox en est-il sûr ? Rien n'est enregistré.
+#[tauri::command]
+pub async fn game_probe(app: AppHandle, path: String) -> Res<scan::Probe> {
+    let db_path = app.state::<LibraryState>().db_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::open(&db_path).map_err(|e| e.to_string())?;
+        scan::probe(&conn, &path).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("La lecture du fichier s'est interrompue : {e}"))
+    .and_then(|r| r)
+}
+
+/// « Ajouter un jeu » : ajoute ce seul fichier à la collection (`platform_id` : la console
+/// choisie quand iBox avait un doute). Refusé pendant une actualisation.
+#[tauri::command]
+pub async fn game_add_file(app: AppHandle, path: String, platform_id: Option<String>) -> Res<scan::Added> {
+    let state = app.state::<LibraryState>();
+    if state.scanning.swap(true, Ordering::SeqCst) {
+        return Err(LibraryError::ScanRunning.to_string());
+    }
+    state.cancel.store(false, Ordering::SeqCst);
+    let db_path = state.db_path.clone();
+    let cancel = state.cancel.clone();
+
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let mut conn = db::open(&db_path).map_err(|e| e.to_string())?;
+        scan::add_file(&mut conn, &path, platform_id.as_deref(), &cancel).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("L'ajout s'est interrompu : {e}"))
+    .and_then(|r| r);
+
+    app.state::<LibraryState>().scanning.store(false, Ordering::SeqCst);
+    result
 }

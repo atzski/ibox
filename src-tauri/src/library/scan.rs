@@ -58,6 +58,15 @@ struct ScanFolder {
     platform_id: Option<String>,
     /// Console associée modifiée depuis le dernier scan : tout ré-identifier.
     reidentify: bool,
+    /// Jeu ajouté à la main : `root` est son fichier, lu seul (`single_entry`).
+    single: bool,
+}
+
+impl ScanFolder {
+    /// La source est-elle lisible en ce moment (disque branché, fichier toujours là) ?
+    fn reachable(&self) -> bool {
+        if self.single { self.root.is_file() } else { self.root.is_dir() }
+    }
 }
 
 struct Item {
@@ -96,6 +105,7 @@ pub fn scan(
             root: PathBuf::from(&f.path),
             platform_id: f.platform_id,
             reidentify: f.last_scan_at.is_none(),
+            single: f.single,
         })
         .collect();
     summary.folders = folders.len();
@@ -107,9 +117,14 @@ pub fn scan(
     for (fi, folder) in folders.iter().enumerate() {
         check()?;
         on_progress(Progress { phase: "walk", done: fi, total: folders.len(), current: Some(folder.root.display().to_string()) });
-        if !folder.root.is_dir() {
+        if !folder.reachable() {
             // Disque débranché : ses jeux passeront « introuvables », sans être perdus
-            summary.errors.push(format!("Dossier inaccessible : {}", folder.root.display()));
+            summary.errors.push(format!("{} inaccessible : {}", if folder.single { "Fichier" } else { "Dossier" }, folder.root.display()));
+            continue;
+        }
+        if folder.single {
+            // jeu ajouté à la main : lui seul, pas les autres fichiers de son dossier
+            items.extend(single_entry(&folder.root).into_iter().map(|entry| Item { entry, folder: fi, fingerprint: None, changed: true }));
             continue;
         }
         let walked = walk::collect_all(&folder.root, true);
@@ -220,7 +235,17 @@ pub fn scan(
     for &i in &plan.added {
         let item = &items[i];
         let folder = &folders[item.folder];
-        if let Some(mut id) = identify_item(item, folder) {
+        let identified = identify_item(item, folder);
+        if let (true, Some(platform)) = (folder.single, folder.platform_id.as_deref()) {
+            // jeu ajouté à la main avec sa console : la réponse de l'utilisateur fait foi, comme
+            // pour un .iso classé (jamais ré-identifié ensuite)
+            let id = chosen(identified, item, platform);
+            let game_id = insert_game(&tx, &id, item, folder.id, &now)?;
+            tx.execute("UPDATE games SET user_locked = 1 WHERE id = ?1", [game_id])?;
+            summary.added += 1;
+            continue;
+        }
+        if let Some(mut id) = identified {
             if scanner::is_iso(&item.entry.main.path) {
                 if let Some(platform) = iso_choices.platform(item.fingerprint.as_deref()) {
                     // réponse déjà donnée pour ce contenu : appliquée sans reposer la question
@@ -245,7 +270,7 @@ pub fn scan(
             summary.added += 1;
         }
     }
-    let refreshed: Vec<i64> = folders.iter().filter(|f| f.root.is_dir()).map(|f| f.id).collect();
+    let refreshed: Vec<i64> = folders.iter().filter(|f| f.reachable()).map(|f| f.id).collect();
     summary.iso_new = iso::store_scan(&tx, &refreshed, iso_waiting, &iso_choices)?;
     for &file_id in &plan.missing {
         tx.execute("UPDATE game_files SET status = 'missing' WHERE id = ?1", [file_id])?;
@@ -258,7 +283,7 @@ pub fn scan(
     summary.duplicates = plan.duplicates.len();
 
     for f in &folders {
-        if f.root.is_dir() {
+        if f.reachable() {
             tx.execute("UPDATE folders SET last_scan_at = ?2 WHERE id = ?1", params![f.id, now])?;
             tx.execute("DELETE FROM unreadable_files WHERE folder_id = ?1", [f.id])?;
         }
@@ -490,11 +515,340 @@ fn reidentify(tx: &Transaction, game_id: i64, item: &Item, folder: &ScanFolder) 
     Ok(n > 0)
 }
 
+// ——— « Ajouter un jeu » : un fichier à la fois ———
+
+/// Jeu ajouté à la main : son entrée, lue dans son dossier (une .cue y retrouve ses .bin, une .m3u
+/// ses disques) sans prendre les autres jeux qui s'y trouvent.
+fn single_entry(file: &Path) -> Option<Entry> {
+    let parent = file.parent()?;
+    let key = path_key(&file.to_string_lossy());
+    let same = |f: &FoundFile| path_key(&f.path.to_string_lossy()) == key;
+    scanner::accept(walk::group(walk::collect_all(parent, false).files))
+        .into_iter()
+        .find(|e| same(&e.main) || e.parts.iter().any(same))
+}
+
+/// Identification d'un jeu dont l'utilisateur a choisi la console : ce que le fichier dit de lui
+/// (titre, identifiant, région), sinon ce que dit son nom, rangé dans cette console.
+fn chosen(id: Option<Identification>, item: &Item, platform: &str) -> Identification {
+    let mut id = id.unwrap_or_else(|| {
+        let stem = item.entry.main.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let name = scanner::filename::parse(&stem);
+        Identification {
+            platform_id: String::new(),
+            title: if name.title.is_empty() { stem } else { name.title },
+            serial: name.serial,
+            region: name.region,
+            disc: name.disc,
+            method: IdMethod::Manual,
+            confidence: 1.0,
+            alternatives: Vec::new(),
+        }
+    });
+    id.platform_id = platform.to_string();
+    id.method = IdMethod::Manual;
+    id.confidence = 1.0;
+    id.alternatives.clear();
+    id
+}
+
+/// Ce qu'iBox sait d'un fichier qu'on veut ajouter à la main, avant de l'ajouter.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Probe {
+    /// « game » (fichier de jeu), « pc » (programme), « folder » (dossier), « included » (dans un
+    /// dossier suivi, pas encore lu), « known » (déjà dans la collection), « unknown ».
+    pub kind: &'static str,
+    pub path: String,
+    pub title: String,
+    pub size: i64,
+    /// Console la plus probable (« game »), ou celle du jeu (« known »).
+    pub platform_id: Option<String>,
+    /// iBox est sûr de la console : le jeu s'ajoute sans question.
+    pub sure: bool,
+    /// Consoles possibles pour ce format, la plus probable d'abord.
+    pub candidates: Vec<String>,
+    pub game_id: Option<i64>,
+    /// Dossier suivi qui contient le fichier (« included »).
+    pub folder_id: Option<i64>,
+    pub folder_path: Option<String>,
+}
+
+/// Le fichier est-il un programme (jeu PC) plutôt qu'un jeu de console ?
+fn is_program(file: &Path, ext: &str, rom_ext: bool) -> bool {
+    if cfg!(unix) {
+        !rom_ext && crate::launcher::repo::validate_exe(&file.to_string_lossy()).is_ok()
+    } else {
+        matches!(ext, ".exe" | ".bat" | ".cmd")
+    }
+}
+
+/// Jeu de la collection dont un fichier a l'un de ces chemins.
+fn game_of_paths(conn: &Connection, keys: &[String]) -> Result<Option<i64>> {
+    let mut stmt = conn.prepare("SELECT game_id, path FROM game_files")?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    for row in rows {
+        let (id, path) = row?;
+        if keys.contains(&path_key(&path)) {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+/// Examine un fichier choisi par l'utilisateur, en lecture seule : est-ce un jeu, de quelle console,
+/// et iBox en est-il sûr ? Même règle que l'actualisation : ce qu'elle ajouterait sans question
+/// s'ajoute sans question ; un format partagé par plusieurs consoles (.iso sans en-tête reconnu,
+/// .bin, .chd…) se demande.
+pub fn probe(conn: &Connection, path: &str) -> Result<Probe> {
+    let p = Path::new(path);
+    let shown = repo::display_path(p);
+    let name = |q: &Path| q.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let mut out = Probe {
+        kind: "unknown",
+        path: shown.clone(),
+        title: p.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+        size: 0,
+        platform_id: None,
+        sure: false,
+        candidates: Vec::new(),
+        game_id: None,
+        folder_id: None,
+        folder_path: None,
+    };
+    if p.is_dir() {
+        out.kind = "folder";
+        out.title = name(p);
+        return Ok(out);
+    }
+    let meta = std::fs::metadata(p).map_err(|_| LibraryError::FileNotFound(path.into()))?;
+    if !meta.is_file() {
+        return Err(LibraryError::FileNotFound(path.into()));
+    }
+    out.size = meta.len() as i64;
+    let file = PathBuf::from(&shown);
+    let ext = scanner::formats::extension_of(&file).unwrap_or_default();
+    let rom_ext = !scanner::formats::platforms_for_extension(&ext).is_empty();
+    if is_program(&file, &ext, rom_ext) {
+        out.kind = "pc";
+        return Ok(out);
+    }
+    let entry = single_entry(&file);
+
+    // déjà dans la collection (lui, ou la feuille .cue / .m3u qui le réunit) ?
+    let mut keys = vec![path_key(&shown)];
+    if let Some(e) = &entry {
+        keys.push(path_key(&e.main.path.to_string_lossy()));
+    }
+    if let Some(id) = game_of_paths(conn, &keys)? {
+        let (title, platform): (String, String) =
+            conn.query_row("SELECT title, platform_id FROM games WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        out.kind = "known";
+        out.game_id = Some(id);
+        out.title = title;
+        out.platform_id = Some(platform);
+        return Ok(out);
+    }
+    // dans un dossier suivi : c'est lui qu'il faut actualiser
+    if let Some(f) = repo::list_folders(conn)?
+        .into_iter()
+        .find(|f| !f.single && keys[0].starts_with(&format!("{}/", path_key(&f.path))))
+    {
+        out.kind = "included";
+        out.folder_id = Some(f.id);
+        out.folder_path = Some(f.path);
+        return Ok(out);
+    }
+    let Some(entry) = entry else { return Ok(out) };
+
+    let item = Item { entry, folder: 0, fingerprint: None, changed: true };
+    let source = ScanFolder { id: 0, root: file, platform_id: None, reidentify: false, single: true };
+    let id = identify_item(&item, &source);
+    let main = &item.entry.main.path;
+    let mut candidates: Vec<String> = Vec::new();
+    if let Some(id) = &id {
+        candidates.push(id.platform_id.clone());
+        candidates.extend(id.alternatives.iter().cloned());
+    }
+    let main_ext = scanner::formats::extension_of(main).unwrap_or_default();
+    for c in scanner::formats::platforms_for_extension(&main_ext) {
+        if !candidates.iter().any(|x| x == c) {
+            candidates.push(c.to_string());
+        }
+    }
+    if candidates.is_empty() {
+        return Ok(out);
+    }
+    out.kind = "game";
+    if let Some(id) = id {
+        out.sure = !id.needs_review() && (!scanner::is_iso(main) || id.confidence >= iso::SURE);
+        out.title = id.title;
+        out.platform_id = Some(id.platform_id);
+    }
+    out.candidates = candidates;
+    Ok(out)
+}
+
+/// Jeu ajouté à la main.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Added {
+    pub game_id: i64,
+    pub folder_id: i64,
+    pub title: String,
+    pub platform_id: String,
+}
+
+/// Ajoute un seul jeu à la collection : enregistre sa source (`repo::add_single`) puis l'actualise,
+/// elle seule. `platform_id` : la console choisie par l'utilisateur quand iBox avait un doute.
+/// Si rien n'a pu être ajouté, la source ne reste pas dans la collection.
+pub fn add_file(conn: &mut Connection, path: &str, platform_id: Option<&str>, cancel: &AtomicBool) -> Result<Added> {
+    let source = repo::add_single(conn, path, platform_id)?;
+    let fresh = source.game_count == 0;
+    let scanned = scan(conn, Some(&[source.id]), cancel, |_| {});
+    let game: Option<(i64, String, String)> = conn
+        .query_row(
+            "SELECT g.id, g.title, g.platform_id FROM games g JOIN game_files f ON f.game_id = g.id
+             WHERE f.folder_id = ?1 AND f.role = 'main' LIMIT 1",
+            [source.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    if let Some((game_id, title, platform_id)) = game {
+        scanned?;
+        return Ok(Added { game_id, folder_id: source.id, title, platform_id });
+    }
+    if fresh {
+        repo::remove_folder(conn, source.id)?;
+    }
+    // un .iso à la console incertaine attendait une réponse : c'est à l'appelant de la donner
+    if scanned?.iso_new > 0 {
+        return Err(LibraryError::ConsoleNeeded);
+    }
+    Err(LibraryError::NotAGame)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::db;
     use std::fs;
+
+    #[test]
+    fn ajouter_un_jeu_seul_sans_prendre_ses_voisins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join("Advance Wars (Europe).gba"), b"rom").unwrap();
+        fs::write(root.join("Autre jeu (Europe).gba"), b"rom2").unwrap();
+        let file = root.join("Advance Wars (Europe).gba");
+        let mut conn = db::open_in_memory().unwrap();
+
+        // examen : un jeu Game Boy Advance, sans question
+        let p = probe(&conn, file.to_str().unwrap()).unwrap();
+        assert_eq!((p.kind, p.platform_id.as_deref(), p.sure, p.title.as_str()), ("game", Some("gba"), true, "Advance Wars"));
+
+        let added = add_file(&mut conn, file.to_str().unwrap(), None, &AtomicBool::new(false)).unwrap();
+        assert_eq!((added.title.as_str(), added.platform_id.as_str()), ("Advance Wars", "gba"));
+        let g = games(&conn);
+        assert_eq!(g.len(), 1, "le voisin du même dossier n'est pas ajouté");
+        let source = repo::get_folder(&conn, added.folder_id).unwrap();
+        assert!(source.single && source.available && source.game_count == 1);
+
+        // déjà dans la collection : dit, pas ajouté deux fois
+        let again = probe(&conn, file.to_str().unwrap()).unwrap();
+        assert_eq!((again.kind, again.game_id), ("known", Some(added.game_id)));
+        add_file(&mut conn, file.to_str().unwrap(), None, &AtomicBool::new(false)).unwrap();
+        assert_eq!(games(&conn).len(), 1);
+
+        // actualisation générale : rien ne change, puis le fichier disparaît
+        let s = run(&mut conn);
+        assert_eq!((s.added, s.unchanged, s.missing), (0, 1, 0));
+        fs::remove_file(&file).unwrap();
+        let s = run(&mut conn);
+        assert_eq!((s.added, s.missing), (0, 1));
+        assert!(!repo::get_folder(&conn, added.folder_id).unwrap().available);
+    }
+
+    #[test]
+    fn ajouter_un_jeu_dont_la_console_est_a_preciser() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("Jeu mystere.iso");
+        fs::write(&file, vec![0u8; 0x10000]).unwrap();
+        let mut conn = db::open_in_memory().unwrap();
+
+        let p = probe(&conn, file.to_str().unwrap()).unwrap();
+        assert_eq!((p.kind, p.sure), ("game", false));
+        assert!(p.candidates.iter().any(|c| c == "ps2") && p.candidates.iter().any(|c| c == "gamecube"));
+
+        // sans console : rien n'est ajouté, et aucune source ni question ne reste en suspens
+        let err = add_file(&mut conn, file.to_str().unwrap(), None, &AtomicBool::new(false)).unwrap_err();
+        assert!(matches!(err, LibraryError::ConsoleNeeded), "{err}");
+        assert!(repo::list_folders(&conn).unwrap().is_empty() && iso::pending(&conn).unwrap().is_empty());
+
+        // console choisie : elle fait foi, et le reste après une actualisation
+        let added = add_file(&mut conn, file.to_str().unwrap(), Some("ps2"), &AtomicBool::new(false)).unwrap();
+        assert_eq!(added.platform_id, "ps2");
+        run(&mut conn);
+        let g = games(&conn);
+        assert_eq!((g.len(), g[0].platform_id.as_str(), g[0].id_method.as_str()), (1, "ps2", "manual"));
+        let locked: bool = conn.query_row("SELECT user_locked FROM games WHERE id = ?1", [added.game_id], |r| r.get(0)).unwrap();
+        assert!(locked);
+    }
+
+    #[test]
+    fn examen_d_un_fichier_dossier_suivi_programme_inconnu() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join("Suivi")).unwrap();
+        fs::write(root.join("Suivi/Zelda (Europe).iso"), gc_iso(b"GZLP01", "ZELDA")).unwrap();
+        fs::write(root.join("notes.txt"), b"pas un jeu").unwrap();
+        fs::write(root.join("jeu.exe"), b"MZ").unwrap();
+        let mut conn = db::open_in_memory().unwrap();
+        let suivi = repo::add_folder(&conn, root.join("Suivi").to_str().unwrap(), None).unwrap();
+
+        // un dossier, un fichier qui n'est pas un jeu
+        assert_eq!(probe(&conn, root.to_str().unwrap()).unwrap().kind, "folder");
+        assert_eq!(probe(&conn, root.join("notes.txt").to_str().unwrap()).unwrap().kind, "unknown");
+        assert!(matches!(add_file(&mut conn, root.join("notes.txt").to_str().unwrap(), None, &AtomicBool::new(false)), Err(LibraryError::NotAGame)));
+        assert_eq!(repo::list_folders(&conn).unwrap().len(), 1);
+        if cfg!(windows) {
+            assert_eq!(probe(&conn, root.join("jeu.exe").to_str().unwrap()).unwrap().kind, "pc");
+        }
+
+        // dans un dossier suivi : pas de source en double, c'est le dossier qu'on actualise
+        let inside = root.join("Suivi/Zelda (Europe).iso");
+        let p = probe(&conn, inside.to_str().unwrap()).unwrap();
+        assert_eq!((p.kind, p.folder_id), ("included", Some(suivi.id)));
+        assert!(matches!(repo::add_single(&conn, inside.to_str().unwrap(), None), Err(LibraryError::FileInFolder(_))));
+        run(&mut conn);
+        assert_eq!(probe(&conn, inside.to_str().unwrap()).unwrap().kind, "known");
+
+        // en-tête reconnu : la console est sûre, même pour un .iso
+        let seul = root.join("Wind Waker.iso");
+        fs::write(&seul, gc_iso(b"GZLE01", "ZELDA")).unwrap();
+        let p = probe(&conn, seul.to_str().unwrap()).unwrap();
+        assert_eq!((p.kind, p.platform_id.as_deref(), p.sure), ("game", Some("gamecube"), true));
+    }
+
+    #[test]
+    fn un_dossier_ajoute_ensuite_reprend_les_jeux_ajoutes_un_par_un() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join("Advance Wars (Europe).gba"), b"rom").unwrap();
+        fs::write(root.join("Autre jeu (Europe).gba"), b"rom2").unwrap();
+        let mut conn = db::open_in_memory().unwrap();
+        let added = add_file(&mut conn, root.join("Advance Wars (Europe).gba").to_str().unwrap(), None, &AtomicBool::new(false)).unwrap();
+        repo::set_favorite(&conn, added.game_id, true).unwrap();
+
+        let folder = repo::add_folder(&conn, root.to_str().unwrap(), None).unwrap();
+        let sources = repo::list_folders(&conn).unwrap();
+        assert_eq!((sources.len(), sources[0].id, sources[0].single), (1, folder.id, false));
+        let s = run(&mut conn);
+        assert_eq!((s.added, s.duplicates), (1, 0), "seul le voisin est nouveau");
+        let g = games(&conn);
+        assert_eq!(g.len(), 2);
+        assert!(g.iter().find(|g| g.id == added.game_id).unwrap().favorite, "même jeu, favori gardé");
+    }
 
     fn gc_iso(id: &[u8; 6], title: &str) -> Vec<u8> {
         let mut h = vec![0u8; 0x2000];

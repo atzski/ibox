@@ -21,17 +21,21 @@ pub struct Folder {
     pub game_count: i64,
     /// Le dossier est-il accessible en ce moment (disque branché…) ?
     pub available: bool,
+    /// Jeu ajouté à la main, un fichier à la fois : `path` est ce fichier, pas un dossier.
+    pub single: bool,
 }
 
 const FOLDER_SELECT: &str = "SELECT f.id, f.path, f.platform_id, f.recursive, f.enabled, f.added_at, f.last_scan_at,
-        (SELECT count(DISTINCT gf.game_id) FROM game_files gf WHERE gf.folder_id = f.id)
+        (SELECT count(DISTINCT gf.game_id) FROM game_files gf WHERE gf.folder_id = f.id), f.single
      FROM folders f";
 
 fn folder_from_row(r: &rusqlite::Row) -> rusqlite::Result<Folder> {
     let path: String = r.get(1)?;
+    let single: bool = r.get(8)?;
     Ok(Folder {
         id: r.get(0)?,
-        available: Path::new(&path).is_dir(),
+        available: if single { Path::new(&path).is_file() } else { Path::new(&path).is_dir() },
+        single,
         path,
         platform_id: r.get(2)?,
         recursive: r.get(3)?,
@@ -81,8 +85,16 @@ pub fn add_folder(conn: &Connection, path: &str, platform_id: Option<&str>) -> R
     let shown = display_path(p);
     let key = path_key(&shown);
 
+    // jeux ajoutés un par un qui se trouvent dans ce dossier : il les reprend
+    let mut absorbed: Vec<i64> = Vec::new();
     for existing in list_folders(conn)? {
         let other = path_key(&existing.path);
+        if existing.single {
+            if other.starts_with(&format!("{key}/")) {
+                absorbed.push(existing.id);
+            }
+            continue;
+        }
         if key == other || key.starts_with(&format!("{other}/")) {
             return Err(LibraryError::AlreadyIncluded(existing.path));
         }
@@ -90,8 +102,52 @@ pub fn add_folder(conn: &Connection, path: &str, platform_id: Option<&str>) -> R
             return Err(LibraryError::ContainsExisting(existing.path));
         }
     }
-    conn.execute(
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
         "INSERT INTO folders (path, platform_id, added_at) VALUES (?1, ?2, ?3)",
+        params![shown, platform_id, now_iso()],
+    )?;
+    let id = tx.last_insert_rowid();
+    for old in absorbed {
+        // même jeu, mêmes réglages (favori, temps de jeu, console choisie) : seule sa source change
+        tx.execute("UPDATE game_files SET folder_id = ?2 WHERE folder_id = ?1", params![old, id])?;
+        super::iso::drop_folder(&tx, old)?;
+        tx.execute("DELETE FROM folders WHERE id = ?1", [old])?;
+    }
+    tx.commit()?;
+    get_folder(conn, id)
+}
+
+/// Enregistre un jeu ajouté à la main : une source d'un seul fichier (`single`), que
+/// l'actualisation lit comme un dossier qui ne contiendrait que lui. `platform_id` est la console
+/// choisie par l'utilisateur pour ce jeu (absente : iBox l'a reconnue seul). Refusé si le fichier
+/// est déjà dans un dossier suivi : c'est ce dossier qu'il faut actualiser. Le fichier n'est ni
+/// copié ni modifié.
+pub fn add_single(conn: &Connection, path: &str, platform_id: Option<&str>) -> Result<Folder> {
+    let p = Path::new(path);
+    if !p.is_file() {
+        return Err(LibraryError::FileNotFound(path.into()));
+    }
+    check_platform(platform_id)?;
+    let shown = display_path(p);
+    let key = path_key(&shown);
+    for existing in list_folders(conn)? {
+        let other = path_key(&existing.path);
+        if existing.single {
+            if other == key {
+                // déjà ajouté : la console choisie cette fois est notée, le jeu reste le même
+                conn.execute(
+                    "UPDATE folders SET platform_id = ?2, enabled = 1 WHERE id = ?1",
+                    params![existing.id, platform_id],
+                )?;
+                return get_folder(conn, existing.id);
+            }
+        } else if key.starts_with(&format!("{other}/")) {
+            return Err(LibraryError::FileInFolder(existing.path));
+        }
+    }
+    conn.execute(
+        "INSERT INTO folders (path, platform_id, recursive, single, added_at) VALUES (?1, ?2, 0, 1, ?3)",
         params![shown, platform_id, now_iso()],
     )?;
     get_folder(conn, conn.last_insert_rowid())

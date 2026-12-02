@@ -28,6 +28,14 @@ pub enum LibraryError {
     AlreadyIncluded(String),
     #[error("Ce dossier contient déjà « {0} ». Retirez-le d'abord pour éviter les doublons.")]
     ContainsExisting(String),
+    #[error("Le fichier « {0} » est introuvable ou inaccessible.")]
+    FileNotFound(String),
+    #[error("Ce fichier est dans le dossier « {0} », déjà suivi par iBox.")]
+    FileInFolder(String),
+    #[error("iBox ne reconnaît pas ce fichier comme un jeu.")]
+    NotAGame,
+    #[error("Précisez la console de ce fichier.")]
+    ConsoleNeeded,
     #[error("Console inconnue : {0}.")]
     UnknownPlatform(String),
     #[error("Élément introuvable dans la collection.")]

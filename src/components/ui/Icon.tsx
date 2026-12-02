@@ -108,6 +108,29 @@ const PATHS = {
       <path d="M4.5 4.5v4h4" />
     </>
   ),
+  turnLeft: (
+    <>
+      <path d="M5 13a7 7 0 1 0 2.4-5.3" />
+      <path d="M4.5 4v4.5H9" />
+      <circle cx="12" cy="13" r="1.3" fill="currentColor" stroke="none" />
+    </>
+  ),
+  turnRight: (
+    <>
+      <path d="M19 13a7 7 0 1 1-2.4-5.3" />
+      <path d="M19.5 4v4.5H15" />
+      <circle cx="12" cy="13" r="1.3" fill="currentColor" stroke="none" />
+    </>
+  ),
+  // miroir : deux moitiés de part et d'autre d'un axe (tournée d'un quart pour le miroir haut ↔ bas)
+  flip: (
+    <>
+      <path d="M12 3.5v17" strokeDasharray="1.5 3.5" />
+      <path d="M8.5 7.5 4 16.5h4.5z" />
+      <path className="ibox-facet" d="M15.5 7.5l4.5 9h-4.5z" />
+      <path d="M15.5 7.5l4.5 9h-4.5z" />
+    </>
+  ),
   sortAlpha: (
     <>
       <path d="M4 17 7 7l3 10M5 14h4" />
