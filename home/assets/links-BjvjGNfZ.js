@@ -1,0 +1,1 @@
+export{M as openLink}from"./App-BE_y64V4.js";

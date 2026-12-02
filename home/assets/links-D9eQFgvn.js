@@ -1,1 +1,0 @@
-export{M as openLink}from"./App-Dr-Lr9ii.js";

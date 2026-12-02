@@ -44,6 +44,7 @@
     shell_behavior_set: null, shell_visible: true, shell_tray_labels: null, shortcuts_set: null, toast_enabled: null, capture_settings: null, portable_settings: null,
     mypc_pair_prompt: null, music_state: null, update_check: null, platform_emulators: {} };
   var cb = 1;
+  var busy = 0, last = Date.now(); // images servies en cours, et dernière activité
   var refuse = function (cmd) { return Promise.reject("Commande non disponible dans la démo : " + cmd); };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
@@ -65,9 +66,40 @@
           return refuse(cmd);
         }
         if (hit.e !== undefined) return Promise.reject(hit.e);
-        if (hit.f) return fetch(base + hit.f).then(function (r) { if (!r.ok) throw "absent"; return r.arrayBuffer(); });
+        if (hit.f) {
+          busy++; last = Date.now();
+          return fetch(base + hit.f).then(function (r) { if (!r.ok) throw "absent"; return r.arrayBuffer(); }).finally(function () { busy--; last = Date.now(); });
+        }
         return JSON.parse(JSON.stringify(hit.j));
       });
     },
   };
+
+  // vitrine en lecture seule : on regarde, on survole, on fait défiler, mais rien ne se clique ni ne se
+  // modifie (profil, cases de l'accueil, réglages). Les gestes sont arrêtés avant d'atteindre l'application.
+  var stop = function (e) { e.stopImmediatePropagation(); if (e.cancelable && e.type !== "pointerdown" && e.type !== "touchstart") e.preventDefault(); };
+  ["click", "dblclick", "auxclick", "mousedown", "mouseup", "pointerdown", "pointerup", "contextmenu", "dragstart", "drop", "submit", "input", "change"].forEach(function (t) { window.addEventListener(t, stop, true); });
+  // clavier : seulement le défilement
+  var SCROLL = { ArrowUp: 1, ArrowDown: 1, PageUp: 1, PageDown: 1, Home: 1, End: 1 };
+  ["keydown", "keyup", "keypress"].forEach(function (t) { window.addEventListener(t, function (e) { if (!SCROLL[e.key] || e.altKey || e.ctrlKey || e.metaKey) stop(e); }, true); });
+  // ni manette (iBox se pilote entièrement à la manette)
+  try { Object.defineProperty(navigator, "getGamepads", { value: function () { return []; } }); } catch (e) { /* navigateur ancien */ }
+  // pas de main de lien sur ce qui ne se clique pas
+  var css = document.createElement("style");
+  css.textContent = "*, *::before, *::after { cursor: default !important; }";
+  (document.head || document.documentElement).appendChild(css);
+
+  // dans le site : dire au cadre que l'accueil est dessiné (images visibles chargées), pour l'afficher
+  // aussitôt plutôt qu'au bout d'un délai fixe
+  if (window.parent !== window) {
+    var t0 = Date.now();
+    var watch = setInterval(function () {
+      var root = document.getElementById("root");
+      var seen = Array.prototype.filter.call(document.images, function (i) { var r = i.getBoundingClientRect(); return r.width > 20 && r.bottom > 0 && r.top < innerHeight; });
+      var drawn = root && root.children.length && seen.length > 2 && busy === 0 && Date.now() - last > 400 && seen.every(function (i) { return i.complete && i.naturalWidth > 0; });
+      if (!drawn && Date.now() - t0 < 8000) return;
+      clearInterval(watch);
+      requestAnimationFrame(function () { window.parent.postMessage({ demo: "ready", p: id }, location.origin); });
+    }, 60);
+  }
 })();
