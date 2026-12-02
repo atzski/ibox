@@ -349,7 +349,7 @@ The [development guide](https://github.com/atzski/ibox/blob/main/docs/DEVELOPMEN
 <br>
 
 <p align="center">
-  <img src="docs/readme/signature.webp" width="420" alt="The iBox logo, an open coral box, with the words: All your games. One box.">
+  <img src="docs/readme/logo.svg" width="128" height="128" alt="The iBox logo: an open coral box">
 </p>
 
 <p align="center">

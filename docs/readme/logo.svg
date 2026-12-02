@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Boîte ouverte corail">
+  <defs>
+    <clipPath id="corps">
+      <path d="M84 188 L428 188 L422 326 Q419 354 396 367 L284 431 Q256 445 228 431 L116 367 Q93 354 90 326 Z"/>
+    </clipPath>
+    <clipPath id="creux">
+      <path d="M282.8 121.4 L373.2 166.6 Q400 180 373.2 193.4 L282.8 238.6 Q256 252 229.2 238.6 L138.8 193.4 Q112 180 138.8 166.6 L229.2 121.4 Q256 108 282.8 121.4 Z"/>
+    </clipPath>
+  </defs>
+  <!-- corps dodu, deux faces -->
+  <g clip-path="url(#corps)">
+    <path fill="#FF7A6B" d="M40 170 H256 V460 H40 Z"/>
+    <path fill="#E5524E" d="M256 170 H472 V460 H256 Z"/>
+  </g>
+  <path d="M256 284 V434" stroke="#4A2E37" stroke-width="12" stroke-linecap="round" opacity=".9"/>
+  <path d="M84 188 L428 188 L422 326 Q419 354 396 367 L284 431 Q256 445 228 431 L116 367 Q93 354 90 326 Z" fill="none" stroke="#4A2E37" stroke-width="15" stroke-linejoin="round"/>
+  <!-- rebord arrondi -->
+  <path d="M300.7 102.4 L411.3 157.6 Q456 180 411.3 202.4 L300.7 257.6 Q256 280 211.3 257.6 L100.7 202.4 Q56 180 100.7 157.6 L211.3 102.4 Q256 80 300.7 102.4 Z" fill="#FF9484" stroke="#4A2E37" stroke-width="15" stroke-linejoin="round"/>
+  <!-- creux : parois et fond -->
+  <g clip-path="url(#creux)">
+    <path fill="#CC4A47" d="M100 100 H256 V270 H100 Z"/>
+    <path fill="#AE3B3E" d="M256 100 H412 V270 H256 Z"/>
+    <path d="M104 262 Q256 160 408 262 Q256 364 104 262 Z" fill="#EE625A"/>
+  </g>
+  <path d="M282.8 121.4 L373.2 166.6 Q400 180 373.2 193.4 L282.8 238.6 Q256 252 229.2 238.6 L138.8 193.4 Q112 180 138.8 166.6 L229.2 121.4 Q256 108 282.8 121.4 Z" fill="none" stroke="#4A2E37" stroke-width="11" stroke-linejoin="round"/>
+  <!-- reflet de jouet sur le rebord et la face avant -->
+  <path d="M112 166 Q150 145 196 123" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" opacity=".55"/>
+  <path d="M104 236 Q106 290 118 330" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" opacity=".35"/>
+</svg>
