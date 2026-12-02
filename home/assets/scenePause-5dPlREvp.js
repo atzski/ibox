@@ -1,0 +1,1 @@
+import{t as e}from"./react-BrHnd2Q6.js";var t=e(()=>({paused:!1}));export{t};

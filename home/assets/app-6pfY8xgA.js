@@ -1,0 +1,1 @@
+import{a as e,r as t}from"./core-CwAnxYx4.js";import"./image-B_c35bBG.js";var n;(function(e){e.Nsis=`nsis`,e.Msi=`msi`,e.Deb=`deb`,e.Rpm=`rpm`,e.AppImage=`appimage`,e.App=`app`})(n||={});async function r(){return e(`plugin:app|identifier`)}async function i(e){return t(`app`,`back-button`,e)}export{r as getIdentifier,i as onBackButtonPress};
