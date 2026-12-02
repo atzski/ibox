@@ -1,0 +1,163 @@
+/**
+ * « Partager » de la personnalisation de l'accueil : exporter son accueil dans un fichier
+ * `.ibxhome`, en importer un, revenir à l'accueil d'avant un import (services/homeShareIO.ts).
+ * Tout est manuel : un fichier écrit dans un dossier du PC, qu'on envoie par ses propres moyens.
+ *
+ * Son état vit ici, pas dans `useHomeEditor`, comme la galerie des fonds : ouvrir la fenêtre ne
+ * refait pas le rendu de l'éditeur, dont le Retour resterait sinon prioritaire sur celui de la fenêtre.
+ */
+import { useEffect, useState } from "react";
+import { tr } from "@/i18n";
+import { Button } from "@/components/ui/Button";
+import { Modal, MODAL_ACTIONS } from "@/components/ui/Modal";
+import { applyHome, chooseShareFolder, exportHome, homeBackups, homeBefore, openHome, restoreHome, revealExport, shareFolder, type OpenedHome } from "@/services/homeShareIO";
+import type { HomeBefore } from "@/services/homeShare";
+import type { HomeLayout } from "@/services/homeTiles";
+import { saved } from "@/services/saved";
+import { useSettings } from "@/services/settings";
+import { sound } from "@/services/sound";
+
+const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
+
+export function HomeShareKey({ layout, onReplaced }: {
+  /** l'accueil à l'écran (brouillon de la personnalisation compris) */
+  layout: HomeLayout;
+  /** l'accueil vient d'être remplacé (import ou retour) : la personnalisation en cours n'a plus lieu d'être */
+  onReplaced: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="ghost" icon="folder" onClick={() => { sound.play("open"); setOpen(true); }}>Partager</Button>
+      {open && <HomeShareDialog layout={layout} onClose={() => setOpen(false)} onReplaced={() => { setOpen(false); onReplaced(); }} />}
+    </>
+  );
+}
+
+function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; onClose: () => void; onReplaced: () => void }) {
+  const profile = useSettings((s) => s.profileName);
+  const [name, setName] = useState("");
+  const [folder, setFolder] = useState("");
+  const [exported, setExported] = useState<string | null>(null);
+  const [opened, setOpened] = useState<OpenedHome | null>(null);
+  const [before, setBefore] = useState<HomeBefore | null>(null);
+  const [backups, setBackups] = useState<{ folder: string; count: number }>({ folder: "", count: 0 });
+  const [confirmBack, setConfirmBack] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    shareFolder().then((f) => live && setFolder(f), () => undefined);
+    homeBefore().then((b) => live && setBefore(b), () => undefined);
+    homeBackups().then((b) => live && setBackups(b), () => undefined);
+    return () => { live = false; };
+  }, []);
+
+  /** Une action à la fois ; son erreur s'affiche dans la fenêtre. */
+  const run = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try { await work(); }
+    catch (e) { sound.play("error"); setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+
+  if (opened) {
+    const { share, summary } = opened.plan;
+    return (
+      <Modal title="Importer cet accueil ?" onClose={() => setOpened(null)} width="34rem" locked={busy}>
+        <p className="font-display text-[1.2rem] font-semibold text-ink" data-no-i18n>{share.name}</p>
+        {share.author && <p className="text-[0.9rem] font-semibold text-ink-soft">{`Partagé par ${share.author}`}</p>}
+        {/* une ligne = un seul nœud de texte (la traduction se fait par nœud) */}
+        <ul className="mt-3 flex flex-col gap-1.5 text-[0.95rem] font-semibold text-ink">
+          <li>{`Cases : ${summary.tiles}`}</li>
+          {summary.media > 0 && <li>{`Médias (images et GIF) : ${summary.media}`}</li>}
+          {summary.collections > 0 && <li>{`Collections : ${summary.collections}`}</li>}
+          {summary.games > 0 && <li>{`Cases Jeu : ${summary.gamesFound} sur ${summary.games} dans votre bibliothèque`}</li>}
+          {summary.background && <li>Fond de l'accueil : inclus</li>}
+        </ul>
+        {summary.missing.length > 0 && (
+          <p className="mt-3 text-[0.88rem] font-semibold text-ink-soft">
+            {"Les cases des jeux que vous n'avez pas restent vides, à leur place. Elles se remplissent si vous ajoutez le jeu : "}
+            <span data-no-i18n>{summary.missing.slice(0, 6).join(", ")}{summary.missing.length > 6 ? "…" : ""}</span>
+          </p>
+        )}
+        {summary.reused > 0 && (
+          <p className="mt-2 text-[0.88rem] font-semibold text-ink-soft">
+            {summary.reused > 1
+              ? `${summary.reused} collections portent le nom de collections que vous avez déjà : les vôtres sont gardées telles quelles.`
+              : "Une collection porte le nom d'une collection que vous avez déjà : la vôtre est gardée telle quelle."}
+          </p>
+        )}
+        <p className="mt-2 text-[0.88rem] font-semibold text-ink-soft">Avant de le remplacer, iBox enregistre une sauvegarde de votre accueil actuel : « Partager » permet d'y revenir.</p>
+        {error && <p role="alert" className="mt-2 text-[0.9rem] font-bold text-peach-deep">{error}</p>}
+        <div className={MODAL_ACTIONS}>
+          <Button variant="ghost" autoFocusScreen disabled={busy} onClick={() => setOpened(null)}>Annuler</Button>
+          <Button variant="primary" icon="check" disabled={busy} cue={null} onClick={() => void run(async () => { await applyHome(opened, layout); saved("Accueil importé"); onReplaced(); })}>
+            {busy ? "Import en cours…" : "Remplacer mon accueil"}
+          </Button>
+        </div>
+      </Modal>
+    );
+  }
+
+  if (confirmBack && before) {
+    return (
+      <Modal title="Revenir à votre accueil d'avant ?" onClose={() => setConfirmBack(false)} width="32rem" locked={busy}>
+        <p className="text-[0.95rem] font-semibold text-ink-soft">
+          Votre accueil d'avant l'import reprend sa place, avec son fond. Les collections et les médias apportés par l'accueil importé sont retirés ; vos jeux et vos propres collections ne sont pas touchés.
+        </p>
+        {error && <p role="alert" className="mt-2 text-[0.9rem] font-bold text-peach-deep">{error}</p>}
+        <div className={MODAL_ACTIONS}>
+          <Button variant="ghost" autoFocusScreen disabled={busy} onClick={() => setConfirmBack(false)}>Garder l'accueil importé</Button>
+          <Button variant="primary" disabled={busy} cue={null} onClick={() => void run(async () => { await restoreHome(); saved("Accueil rétabli"); onReplaced(); })}>Revenir à mon accueil</Button>
+        </div>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal title="Partager l'accueil" onClose={onClose} width="36rem" locked={busy}>
+      <h3 className="font-display text-[1.05rem] font-semibold text-ink">Exporter mon accueil</h3>
+      <p className="mt-1 text-[0.88rem] font-semibold text-ink-soft">
+        Un fichier .ibxhome reprend vos cases avec leurs places et leurs tailles, vos collections, vos médias (images et GIF) et le fond de l'accueil. Vos jeux n'y sont pas : seulement leurs titres, pour les retrouver chez la personne qui le reçoit.
+      </p>
+      <div className="mt-3 flex flex-col gap-2">
+        <input data-focusable aria-label="Nom de l'accueil" value={name} maxLength={60} onChange={(e) => { setName(e.target.value); setExported(null); }} placeholder={`Accueil de ${profile}`}
+          className="ibox-focusable h-11 w-full rounded-2xl bg-cream-deep px-4 font-semibold text-ink outline-none [--ring-radius:1rem]" />
+        <div className="flex items-center gap-2">
+          <p className="min-w-0 flex-1 truncate rounded-2xl bg-cream-deep px-4 py-2.5 text-[0.85rem] font-semibold text-ink-soft" title={folder} data-no-i18n>{folder || "…"}</p>
+          <Button size="md" icon="folder" disabled={busy} onClick={() => void run(async () => { const f = await chooseShareFolder(folder); if (f) { setFolder(f); setExported(null); } })}>Changer…</Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="primary" icon="download" disabled={busy || !folder} cue={null}
+            onClick={() => void run(async () => { setExported(await exportHome(layout, name.trim() || tr(`Accueil de ${profile}`), folder)); saved("Accueil exporté"); })}>
+            Exporter
+          </Button>
+          {exported && (
+            <>
+              <Button size="md" icon="open" onClick={() => void run(() => revealExport(exported))}>Montrer le fichier</Button>
+              <span className="min-w-0 truncate text-[0.85rem] font-bold text-ink-soft" data-no-i18n>{fileName(exported)}</span>
+            </>
+          )}
+        </div>
+      </div>
+
+      <h3 className="mt-6 font-display text-[1.05rem] font-semibold text-ink">Importer un accueil</h3>
+      <p className="mt-1 text-[0.88rem] font-semibold text-ink-soft">Choisissez un fichier .ibxhome reçu. Vous verrez ce qu'il contient avant de remplacer votre accueil.</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button icon="folder" disabled={busy} onClick={() => void run(async () => { const o = await openHome(); if (o) setOpened(o); })}>Choisir un fichier…</Button>
+        {before && <Button variant="ghost" icon="reset" disabled={busy} onClick={() => { setError(""); setConfirmBack(true); }}>Revenir à mon accueil d'avant</Button>}
+      </div>
+      {backups.count > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 text-[0.85rem] font-semibold text-ink-soft">iBox sauvegarde votre accueil avant chaque import et garde les 5 dernières sauvegardes.</p>
+          <Button size="md" icon="history" disabled={busy} onClick={() => void run(async () => { const o = await openHome(backups.folder); if (o) setOpened(o); })}>Mes sauvegardes…</Button>
+        </div>
+      )}
+      {error && <p role="alert" className="mt-3 text-[0.9rem] font-bold text-peach-deep">{error}</p>}
+    </Modal>
+  );
+}

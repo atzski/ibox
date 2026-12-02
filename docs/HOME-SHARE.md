@@ -1,0 +1,65 @@
+# Partage de l'accueil (`.ibxhome`)
+
+Un joueur exporte son accueil dans un fichier, un autre l'importe. Tout est manuel : le fichier est
+écrit dans un dossier du PC et envoyé par ses propres moyens (Discord, clé USB). **Rien ne passe par
+iNetbox ni par un serveur.** Les packs de thème (`.ibxpack`, docs/THEME-PACKS.md) ne sont pas
+concernés : ils se partagent à part et ne changent pas la disposition.
+
+Code : `src/services/homeShare.ts` (format, règles, fonctions pures, testées),
+`src/services/homeShareIO.ts` (réglages, collections, appels natifs),
+`src-tauri/src/home_share.rs` (archive, images, accueil d'avant),
+`src/components/home/HomeShareDialog.tsx` (touche « Partager » de la personnalisation de l'accueil).
+
+## Ce que contient le fichier
+
+Une archive zip :
+
+| Entrée | Contenu |
+|---|---|
+| `home.json` | la description de l'accueil (`HomeShare`) |
+| `art/<numéro>-<logo\|hero\|icon>` | images des collections et des médias (image ou GIF), telles qu'iBox les garde |
+| `wallpaper` | image de fond de l'accueil, si c'est un fichier |
+
+`home.json` reprend les cases (type, taille, place, taille libre, ordre des chaînes), les collections
+posées sur l'accueil (nom, couleur, style, règle, jeux), les cases Jeu et leur apparence (image
+choisie comprise), le fond et sa netteté, et le style de « Ma collection ».
+
+Rien n'y est propre au PC de l'auteur : une disposition enregistrée ne connaît que des numéros
+locaux, le fichier désigne une collection par sa description et un jeu par **sa console et son
+titre**. Les jeux eux-mêmes n'y sont jamais.
+
+## À l'import
+
+- Résumé affiché avant tout changement.
+- **Sauvegarde automatique** : avant de toucher à quoi que ce soit, l'accueil à l'écran (brouillon
+  de la personnalisation compris) est écrit dans un vrai fichier `.ibxhome`,
+  `<données>/home-share/backups/Sauvegarde du <date>.ibxhome` (par profil). Si cette écriture
+  échoue, rien n'est importé. Les 5 plus récentes sont gardées (`KEPT_BACKUPS`) ; « Partager » ›
+  « Mes sauvegardes… » ouvre ce dossier, et une sauvegarde se réimporte comme n'importe quel accueil.
+- Retour d'un geste au dernier accueil : il est aussi gardé tel quel (`home-share/before.json`, avec
+  son image de fond) : « Partager » › « Revenir à mon accueil d'avant ». Ce retour est exact (mêmes
+  collections, mêmes médias) ; réimporter une sauvegarde recrée les médias.
+- Un jeu est retrouvé par console et titre (`titleKey` : sans accents, casse, ponctuation ni
+  mentions de région). Jeu absent : la case reste à sa place, vide (identifiant `absent|console|titre`),
+  et se remplit d'elle-même si le jeu est ajouté plus tard (`tileGame`).
+- Médias : toujours recréés, avec leur image. Collections : créées avec les jeux retrouvés ; si une
+  collection du même nom existe déjà, c'est elle qui est montrée, sans être modifiée.
+- Les collections déjà présentes et absentes de l'accueil reçu sont notées comme retirées de
+  l'accueil (elles existent toujours, « Ajouter » les remet).
+- Les collections sont communes aux profils du PC : celles créées par l'import sont masquées
+  d'office sur l'accueil des autres profils.
+
+## Sécurité d'un fichier reçu
+
+`parseShare` relit chaque champ un par un (types, longueurs, valeurs permises) et ignore le reste ;
+la disposition obtenue passe ensuite par `normalizeLayout`. Côté natif, seules les entrées attendues
+sont lues, chaque lecture est bornée (une entrée peut mentir sur sa taille) et chaque image est
+reconnue à ses premiers octets (PNG, JPEG, WebP, GIF). L'image d'une case Jeu n'est acceptée
+qu'embarquée (`data:image/…`) ou en `https://`.
+
+## Limites
+
+- Format `1` ; un fichier d'un format plus récent est refusé avec une demande de mise à jour.
+- Windows et Linux ; la touche « Partager » est masquée sur Android.
+- `home.json` : 48 Mo ; une image de collection : 25 Mo ; le fond : 40 Mo.
+- Un export n'écrase jamais un fichier : `Nom.ibxhome`, puis `Nom (2).ibxhome`.

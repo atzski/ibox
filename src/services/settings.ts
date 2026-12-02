@@ -160,6 +160,8 @@ export interface SettingsState {
   clearSheet?: boolean;
   /** Fond de l'accueil seulement : motif iBox, illustration d'un jeu ou d'une console, image téléchargée ou du PC. */
   homeBackground?: HomeBackground | null;
+  /** Dossier où sont exportés les accueils partagés (`services/homeShareIO.ts`) ; absent : `Documents/iBox/Home`. */
+  homeShareFolder?: string;
   /** Netteté de l'image de fond de l'accueil (`HOME_BLUR`, services/homeBackgrounds.ts) ; absent : « Presque net ». */
   homeBackgroundBlur?: HomeBlur;
   /** Case « Ma collection » : vitrine 3D (boîtiers qui tournent) ou étagères de jaquettes qui défilent. Absent = vitrine. */

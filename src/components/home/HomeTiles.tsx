@@ -34,6 +34,9 @@ import { requirePlatform } from "@/domain/platforms";
 import type { Game } from "@/domain/types";
 import { CollectionTile, ImagePicker, editCollection, editDecor, type DecorPick } from "@/components/extras/CollectionsRow";
 import { HomeBackgroundPicker } from "./HomeBackgroundPicker";
+import { HomeShareKey } from "./HomeShareDialog";
+import { absentRef, tileGame } from "@/services/homeShare";
+import { usePlatform } from "@/services/platform";
 import {
   GAME_PAGE, IMAGE_SCALES, MAX_IMAGE, SINGLE, firstPage, nextPage, scaleOf, scaleTile, scaleDecorTiles, DECOR_SCALE_EVENT, type ImageScale, cellOf, defaultLayout, defaultSize, gridRows, insertTile, moveTileTo, newTileId, normalizeLayout, nudgeTile, packRows, removeTile, resizeTile, sizesOf, spanOf, updateTile,
   freeLimits, homeRowHeight, resizeTileTo, showsJacket, smallCell, stretchCell, topLimit, withoutFree, type Cell, type Edges, type FreeLimits,
@@ -142,10 +145,12 @@ export function RowTile({ icon, label, games, empty, fill, action }: { icon: Ico
 
 /** Un jeu seul : jaquette, logo, illustration ou image choisie, le nom en dessous si voulu. */
 export function GameTile({ tile, editing }: { tile: Tile; editing?: boolean }) {
-  const game = useLibrary((s) => s.games.find((g) => g.id === tile.config?.gameId));
+  // case venue d'un accueil partagé : le jeu est retrouvé par console et titre (services/homeShare.ts)
+  const game = useLibrary((s) => tileGame(s.games, tile.config?.gameId));
   const go = useNav((s) => s.go);
   const [live3D, setLive3D] = useState(false);
-  if (!game) return <div className="grid h-full place-items-center rounded-tile border-2 border-dashed border-ink/15 text-ink-faint"><Icon name="front" size="2em" /></div>;
+  // jeu absent de la bibliothèque : la case reste vide, à sa place ; son titre se lit au survol
+  if (!game) return <div title={absentRef(tile.config?.gameId)?.title} className="grid h-full place-items-center rounded-tile border-2 border-dashed border-ink/15 text-ink-faint"><Icon name="front" size="2em" /></div>;
   const visual = tile.config?.visual ?? "cover";
   // jaquette : rien d'autre qu'elle, au centre et animée (l'ancienne « Jaquette seule » aussi)
   const jacket = showsJacket(visual);
@@ -292,6 +297,8 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
 }) {
   const { layout, save } = useHomeLayout();
   const reduced = useReducedMotion();
+  // partage par fichier : pas sur Android pour le moment (choix de dossier et de fichier différents)
+  const canShare = usePlatform((p) => !p.android);
   const [draft, setDraft] = useState<HomeLayout | null>(null);
   // brouillon lu sans attendre un rendu (visée du glisser-déposer)
   const draftRef = useRef(draft);
@@ -721,6 +728,8 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
             <Button variant="primary" icon="plus" autoFocusScreen onClick={openAdd}>Ajouter</Button>
             <Button variant="ghost" icon="reset" disabled={!history.length} onClick={undo}>Défaire</Button>
             <HomeBackgroundKey />
+            {/* accueil remplacé (import, retour à celui d'avant) : on sort sans rien enregistrer ni remettre */}
+            {canShare && <HomeShareKey layout={current} onReplaced={() => { closeDialogs(); onEditingChange(false); }} />}
             <span className="flex-1" />
             <Button variant="ghost" onClick={() => setConfirmReset(true)}>Disposition d'origine</Button>
             <Button onClick={() => finish(false)} cue={null}>Annuler</Button>

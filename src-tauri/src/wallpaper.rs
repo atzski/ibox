@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use tauri::Manager;
 
-const MAX_BYTES: u64 = 40 * 1024 * 1024;
+pub(crate) const MAX_BYTES: u64 = 40 * 1024 * 1024;
 const NAME: &str = "wallpaper";
 /// Fond propre à l'écran d'accueil (il remplace le fond général seulement là).
 const HOME: &str = "home";
@@ -20,7 +20,7 @@ fn dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Format reconnu d'après les premiers octets (l'extension seule ne suffit pas).
-fn sniff(head: &[u8]) -> Option<&'static str> {
+pub(crate) fn sniff(head: &[u8]) -> Option<&'static str> {
     if head.starts_with(&[0x89, b'P', b'N', b'G']) {
         Some("png")
     } else if head.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -95,6 +95,16 @@ pub fn wallpaper_clear(app: tauri::AppHandle) -> Result<(), String> {
         Some(p) => fs::remove_file(p).map_err(|e| e.to_string()),
         None => Ok(()),
     }
+}
+
+/// Fichier du fond de l'accueil du profil actif, s'il y en a un (partage de l'accueil, `home_share.rs`).
+pub(crate) fn home_file(app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
+    Ok(current_named(&dir(app)?, HOME))
+}
+
+/// Pose des octets d'image comme fond de l'accueil du profil actif (partage de l'accueil).
+pub(crate) fn home_store(app: &tauri::AppHandle, bytes: &[u8]) -> Result<(), String> {
+    store(&dir(app)?, HOME, bytes)
 }
 
 /// Fond de l'accueil choisi sur le PC (copie).

@@ -1,6 +1,6 @@
 [package]
 name = "ibox"
-version = "1.0.52"
+version = "1.0.53"
 description = "iBox — bibliothèque de jeux et frontend d'émulation"
 edition = "2021"
 

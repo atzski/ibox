@@ -1,0 +1,465 @@
+//! Partage de l'accueil (docs/HOME-SHARE.md) : un fichier `.ibxhome` est une archive zip avec
+//! `home.json` (la description de l'accueil, écrite et relue par `src/services/homeShare.ts`), les
+//! images des collections et des médias (`art/<numéro>-<logo|hero|icon>`) et l'image de fond
+//! (`wallpaper`). Tout se passe entre un fichier du PC et le dossier de données d'iBox : rien
+//! n'est envoyé nulle part.
+//!
+//! Un fichier reçu n'est jamais cru sur parole : seuls les noms d'entrées attendus sont lus, chaque
+//! image est reconnue à ses premiers octets, et chaque lecture est bornée.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use tauri::Manager;
+
+const EXT: &str = "ibxhome";
+const MANIFEST: &str = "home.json";
+const WALLPAPER: &str = "wallpaper";
+const KINDS: [&str; 3] = ["logo", "hero", "icon"];
+/// `home.json` peut contenir les images choisies pour des cases Jeu (1,5 Mo chacune au plus).
+const MANIFEST_MAX: u64 = 48 * 1024 * 1024;
+const ART_MAX: u64 = crate::metadata::media::MAX_IMAGE_BYTES as u64;
+const WALLPAPER_MAX: u64 = crate::wallpaper::MAX_BYTES;
+/// Accueil d'avant un import (`before.json`) : une disposition et ses images de cases.
+const BEFORE: &str = "before.json";
+const BEFORE_WALLPAPER: &str = "before-wallpaper";
+
+/// Images d'une collection à mettre dans le fichier.
+#[derive(Deserialize)]
+pub struct ArtSource {
+    id: i64,
+    kinds: Vec<String>,
+}
+
+/// Collection du fichier (`key`) → collection créée ici (`id`).
+#[derive(Deserialize)]
+pub struct ArtTarget {
+    key: i64,
+    id: i64,
+}
+
+#[derive(Serialize)]
+pub struct ShareFile {
+    /// `home.json` tel quel : c'est l'interface qui le valide
+    manifest: String,
+    wallpaper: bool,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Applied {
+    /// images réellement copiées, `<numéro d'ici>-<type>`
+    art: Vec<String>,
+    wallpaper: bool,
+    /// sauvegarde de l'accueil d'avant, écrite avant tout changement
+    backup: String,
+}
+
+/// L'accueil actuel, décrit par l'interface comme pour un export : il est sauvegardé avant un import.
+#[derive(Deserialize)]
+pub struct Backup {
+    name: String,
+    manifest: String,
+    art: Vec<ArtSource>,
+    wallpaper: bool,
+}
+
+#[derive(Serialize)]
+pub struct Backups {
+    folder: String,
+    count: usize,
+}
+
+/// Sauvegardes automatiques gardées par profil (les plus anciennes sont retirées).
+const KEPT_BACKUPS: usize = 5;
+
+fn art_dir(app: &tauri::AppHandle) -> PathBuf {
+    app.state::<crate::metadata::commands::MetadataState>().media.root().join("collections")
+}
+
+/// Dossier où est gardé l'accueil d'avant un import, propre à chaque profil.
+fn before_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let d = crate::profile::scoped_dir(&app.path().app_data_dir().map_err(|e| e.to_string())?.join("home-share"));
+    fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    Ok(d)
+}
+
+/// Sauvegardes automatiques de l'accueil (un fichier `.ibxhome` avant chaque import), par profil.
+fn backups_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let d = before_dir(app)?.join("backups");
+    fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    Ok(d)
+}
+
+/// Fichiers `.ibxhome` d'un dossier, du plus récent au plus ancien.
+fn archives(dir: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.path().extension().and_then(|x| x.to_str()).map(|x| x.eq_ignore_ascii_case(EXT)) == Some(true))
+                .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    files.into_iter().map(|(_, p)| p).collect()
+}
+
+/// Ne garde que les `keep` sauvegardes les plus récentes.
+fn prune(dir: &Path, keep: usize) {
+    for old in archives(dir).into_iter().skip(keep) {
+        let _ = fs::remove_file(old);
+    }
+}
+
+/// Nom de fichier tiré du nom de l'accueil : sans caractère interdit, ni point ou espace au bout.
+fn file_stem(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let clean: String = clean.trim_matches(|c| c == '.' || c == ' ').chars().take(60).collect();
+    let clean = clean.trim_matches(|c| c == '.' || c == ' ').to_string();
+    if clean.is_empty() { "iBox".into() } else { clean }
+}
+
+/// Premier nom libre : `Nom.ibxhome`, puis `Nom (2).ibxhome`… Un export n'écrase jamais un fichier.
+fn free_path(folder: &Path, stem: &str) -> PathBuf {
+    let first = folder.join(format!("{stem}.{EXT}"));
+    if !first.exists() {
+        return first;
+    }
+    (2..).map(|n| folder.join(format!("{stem} ({n}).{EXT}"))).find(|p| !p.exists()).unwrap_or(first)
+}
+
+fn write_archive(folder: &Path, name: &str, manifest: &str, art_dir: &Path, art: &[ArtSource], wallpaper: Option<&Path>) -> Result<PathBuf, String> {
+    if manifest.len() as u64 > MANIFEST_MAX {
+        return Err("Accueil trop lourd pour être exporté : allégez les images des cases Jeu.".into());
+    }
+    fs::create_dir_all(folder).map_err(|e| format!("Dossier inaccessible : {e}"))?;
+    let dest = free_path(folder, &file_stem(name));
+    let tmp = dest.with_extension(format!("{EXT}.part"));
+    let build = || -> Result<(), String> {
+        let file = fs::File::create(&tmp).map_err(|e| format!("Écriture impossible dans ce dossier : {e}"))?;
+        let mut zip = zip::ZipWriter::new(file);
+        let packed = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        // images déjà compressées : rangées telles quelles
+        let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        zip.start_file(MANIFEST, packed).map_err(|e| e.to_string())?;
+        zip.write_all(manifest.as_bytes()).map_err(|e| e.to_string())?;
+        for source in art {
+            for kind in KINDS.iter().filter(|k| source.kinds.iter().any(|s| s == *k)) {
+                let entry = format!("{}-{kind}", source.id);
+                // image absente du disque : la collection part sans elle
+                let Ok(bytes) = fs::read(art_dir.join(&entry)) else { continue };
+                if bytes.len() as u64 > ART_MAX || crate::wallpaper::sniff(&bytes).is_none() {
+                    continue;
+                }
+                zip.start_file(format!("art/{entry}"), stored).map_err(|e| e.to_string())?;
+                zip.write_all(&bytes).map_err(|e| e.to_string())?;
+            }
+        }
+        if let Some(bytes) = wallpaper.and_then(|p| fs::read(p).ok()).filter(|b| b.len() as u64 <= WALLPAPER_MAX && crate::wallpaper::sniff(b).is_some()) {
+            zip.start_file(WALLPAPER, stored).map_err(|e| e.to_string())?;
+            zip.write_all(&bytes).map_err(|e| e.to_string())?;
+        }
+        zip.finish().map_err(|e| e.to_string())?;
+        Ok(())
+    };
+    if let Err(e) = build().and_then(|_| fs::rename(&tmp, &dest).map_err(|e| e.to_string())) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(dest)
+}
+
+fn open_archive(path: &Path) -> Result<zip::ZipArchive<fs::File>, String> {
+    let file = fs::File::open(path).map_err(|e| format!("Fichier illisible : {e}"))?;
+    zip::ZipArchive::new(file).map_err(|_| "Ce fichier n'est pas un accueil iBox.".to_string())
+}
+
+/// Une entrée de l'archive, lue en entier mais jamais au-delà de `max` (une entrée peut mentir sur sa taille).
+fn read_entry(zip: &mut zip::ZipArchive<fs::File>, name: &str, max: u64) -> Result<Option<Vec<u8>>, String> {
+    let entry = match zip.by_name(name) {
+        Ok(entry) => entry,
+        Err(_) => return Ok(None),
+    };
+    if entry.is_dir() || entry.size() > max {
+        return Err(format!("Fichier refusé : {name} est trop lourd."));
+    }
+    let mut bytes = Vec::new();
+    entry.take(max + 1).read_to_end(&mut bytes).map_err(|e| format!("Fichier illisible ({name}) : {e}"))?;
+    if bytes.len() as u64 > max {
+        return Err(format!("Fichier refusé : {name} est trop lourd."));
+    }
+    Ok(Some(bytes))
+}
+
+fn read_archive(path: &Path) -> Result<ShareFile, String> {
+    let mut zip = open_archive(path)?;
+    let bytes = read_entry(&mut zip, MANIFEST, MANIFEST_MAX)?.ok_or("Ce fichier n'est pas un accueil iBox.")?;
+    let manifest = String::from_utf8(bytes).map_err(|_| "Ce fichier n'est pas un accueil iBox.".to_string())?;
+    let wallpaper = zip.by_name(WALLPAPER).is_ok();
+    Ok(ShareFile { manifest, wallpaper })
+}
+
+/// Copie les images des collections créées (`art`) dans `art_dir`, et renvoie l'image de fond si
+/// elle est demandée et présente. Une image qui n'en est pas une est laissée de côté.
+fn extract(path: &Path, art_dir: &Path, art: &[ArtTarget], wallpaper: bool) -> Result<(Vec<String>, Option<Vec<u8>>), String> {
+    let mut zip = open_archive(path)?;
+    let mut copied = Vec::new();
+    for target in art {
+        for kind in KINDS {
+            let Some(bytes) = read_entry(&mut zip, &format!("art/{}-{kind}", target.key), ART_MAX)? else { continue };
+            if crate::wallpaper::sniff(&bytes).is_none() {
+                continue;
+            }
+            fs::create_dir_all(art_dir).map_err(|e| e.to_string())?;
+            let name = format!("{}-{kind}", target.id);
+            fs::write(art_dir.join(&name), &bytes).map_err(|e| e.to_string())?;
+            copied.push(name);
+        }
+    }
+    let image = if wallpaper { read_entry(&mut zip, WALLPAPER, WALLPAPER_MAX)?.filter(|b| crate::wallpaper::sniff(b).is_some()) } else { None };
+    Ok((copied, image))
+}
+
+fn kept_wallpaper(dir: &Path) -> Option<PathBuf> {
+    ["png", "jpg", "webp", "gif"].iter().map(|e| dir.join(format!("{BEFORE_WALLPAPER}.{e}"))).find(|p| p.is_file())
+}
+
+/// Garde l'accueil d'avant (`before`, écrit par l'interface) et, si le fond va être remplacé, son image.
+fn save_before(dir: &Path, before: &str, wallpaper: Option<&Path>) -> Result<(), String> {
+    while let Some(old) = kept_wallpaper(dir) {
+        fs::remove_file(old).map_err(|e| e.to_string())?;
+    }
+    if let Some(current) = wallpaper {
+        let ext = current.extension().and_then(|e| e.to_str()).unwrap_or("png");
+        fs::copy(current, dir.join(format!("{BEFORE_WALLPAPER}.{ext}"))).map_err(|e| e.to_string())?;
+    }
+    fs::write(dir.join(BEFORE), before).map_err(|e| e.to_string())
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
+}
+
+/// Dossier proposé pour les exports : `Documents/iBox/Home` (créé au premier export).
+#[tauri::command]
+pub fn home_share_folder(app: tauri::AppHandle) -> Result<String, String> {
+    let docs = app.path().document_dir().map_err(|e| e.to_string())?;
+    Ok(docs.join("iBox").join("Home").to_string_lossy().into_owned())
+}
+
+/// Écrit l'accueil dans `folder` ; renvoie le chemin du fichier créé.
+#[tauri::command]
+pub async fn home_share_export(app: tauri::AppHandle, folder: String, name: String, manifest: String, art: Vec<ArtSource>, wallpaper: bool) -> Result<String, String> {
+    let art_dir = art_dir(&app);
+    let image = if wallpaper { crate::wallpaper::home_file(&app)? } else { None };
+    blocking(move || write_archive(Path::new(&folder), &name, &manifest, &art_dir, &art, image.as_deref()).map(|p| p.to_string_lossy().into_owned())).await
+}
+
+/// Lit la description d'un fichier `.ibxhome`, sans rien changer.
+#[tauri::command]
+pub async fn home_share_read(path: String) -> Result<ShareFile, String> {
+    blocking(move || read_archive(Path::new(&path))).await
+}
+
+/// Copie les images d'un accueil reçu (collections déjà créées par l'interface, fond). Avant tout
+/// changement, l'accueil actuel est sauvegardé dans un fichier `.ibxhome` (`backup`) : si cette
+/// sauvegarde échoue, rien n'est importé. Garde aussi de quoi revenir d'un geste à l'accueil d'avant.
+#[tauri::command]
+pub async fn home_share_apply(app: tauri::AppHandle, path: String, art: Vec<ArtTarget>, wallpaper: bool, before: String, backup: Backup) -> Result<Applied, String> {
+    let art_dir = art_dir(&app);
+    let keep = before_dir(&app)?;
+    let backups = backups_dir(&app)?;
+    let current = crate::wallpaper::home_file(&app)?;
+    blocking(move || {
+        let saved = write_archive(&backups, &backup.name, &backup.manifest, &art_dir, &backup.art, if backup.wallpaper { current.as_deref() } else { None })
+            .map_err(|e| format!("Sauvegarde de votre accueil impossible, rien n'a été importé : {e}"))?;
+        prune(&backups, KEPT_BACKUPS);
+        let (art, image) = extract(Path::new(&path), &art_dir, &art, wallpaper)?;
+        save_before(&keep, &before, if image.is_some() { current.as_deref() } else { None })?;
+        if let Some(bytes) = &image {
+            crate::wallpaper::home_store(&app, bytes)?;
+        }
+        Ok(Applied { art, wallpaper: image.is_some(), backup: saved.to_string_lossy().into_owned() })
+    })
+    .await
+}
+
+/// Dossier des sauvegardes automatiques du profil et nombre de fichiers qu'il contient.
+#[tauri::command]
+pub fn home_share_backups(app: tauri::AppHandle) -> Result<Backups, String> {
+    let dir = backups_dir(&app)?;
+    Ok(Backups { count: archives(&dir).len(), folder: dir.to_string_lossy().into_owned() })
+}
+
+/// L'accueil d'avant le dernier import, s'il est gardé.
+#[tauri::command]
+pub fn home_share_before(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    Ok(fs::read_to_string(before_dir(&app)?.join(BEFORE)).ok())
+}
+
+/// Remet l'image de fond d'avant l'import, si elle avait été remplacée. Vrai si c'est le cas.
+#[tauri::command]
+pub fn home_share_restore(app: tauri::AppHandle) -> Result<bool, String> {
+    let Some(kept) = kept_wallpaper(&before_dir(&app)?) else { return Ok(false) };
+    let bytes = fs::read(kept).map_err(|e| e.to_string())?;
+    crate::wallpaper::home_store(&app, &bytes)?;
+    Ok(true)
+}
+
+/// Oublie l'accueil d'avant (après un retour réussi).
+#[tauri::command]
+pub fn home_share_forget(app: tauri::AppHandle) -> Result<(), String> {
+    let dir = before_dir(&app)?;
+    let _ = fs::remove_file(dir.join(BEFORE));
+    while let Some(old) = kept_wallpaper(&dir) {
+        fs::remove_file(old).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Montre un fichier `.ibxhome` exporté dans le gestionnaire de fichiers.
+#[tauri::command]
+pub fn home_share_reveal(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    if !p.is_file() || p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case(EXT)) != Some(true) {
+        return Err("Fichier introuvable.".into());
+    }
+    crate::shell::reveal(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+    const GIF: &[u8] = b"GIF89a-anime";
+
+    fn source(id: i64, kinds: &[&str]) -> ArtSource {
+        ArtSource { id, kinds: kinds.iter().map(|k| k.to_string()).collect() }
+    }
+
+    #[test]
+    fn nom_de_fichier_sur() {
+        assert_eq!(file_stem("Mon accueil"), "Mon accueil");
+        assert_eq!(file_stem("  ../..\\C:\\Windows?  "), "C Windows");
+        assert_eq!(file_stem("a/b:c*d"), "a b c d");
+        assert_eq!(file_stem("..."), "iBox");
+        assert_eq!(file_stem("Zelda の accueil."), "Zelda の accueil");
+        assert_eq!(file_stem(&"x".repeat(200)).chars().count(), 60);
+    }
+
+    #[test]
+    fn aller_retour_complet() {
+        let tmp = tempfile::tempdir().unwrap();
+        let art = tmp.path().join("auteur");
+        fs::create_dir_all(&art).unwrap();
+        fs::write(art.join("4-logo"), PNG).unwrap();
+        fs::write(art.join("7-icon"), GIF).unwrap();
+        fs::write(art.join("7-hero"), b"pas une image").unwrap();
+        let wall = tmp.path().join("home.png");
+        fs::write(&wall, PNG).unwrap();
+        let out = tmp.path().join("exports");
+
+        let file = write_archive(&out, "Mon accueil", "{\"format\":1}", &art, &[source(4, &["logo", "hero"]), source(7, &["icon", "hero"]), source(9, &["logo"])], Some(&wall)).unwrap();
+        assert_eq!(file.file_name().unwrap(), "Mon accueil.ibxhome");
+        // un second export du même nom n'écrase pas le premier
+        let again = write_archive(&out, "Mon accueil", "{}", &art, &[], None).unwrap();
+        assert_eq!(again.file_name().unwrap(), "Mon accueil (2).ibxhome");
+        assert!(!out.join("Mon accueil.ibxhome.part").exists());
+
+        let read = read_archive(&file).unwrap();
+        assert_eq!(read.manifest, "{\"format\":1}");
+        assert!(read.wallpaper);
+        assert!(!read_archive(&again).unwrap().wallpaper);
+
+        let here = tmp.path().join("ici");
+        let (copied, image) = extract(&file, &here, &[ArtTarget { key: 4, id: 20 }, ArtTarget { key: 7, id: 21 }, ArtTarget { key: 9, id: 22 }], true).unwrap();
+        assert_eq!(copied, vec!["20-logo".to_string(), "21-icon".to_string()]);
+        assert_eq!(fs::read(here.join("20-logo")).unwrap(), PNG);
+        assert_eq!(fs::read(here.join("21-icon")).unwrap(), GIF);
+        assert!(!here.join("21-hero").exists());
+        assert_eq!(image.as_deref(), Some(PNG));
+        // fond non demandé : il n'est pas lu
+        assert!(extract(&file, &here, &[], false).unwrap().1.is_none());
+    }
+
+    #[test]
+    fn refuse_ce_qui_n_est_pas_un_accueil() {
+        let tmp = tempfile::tempdir().unwrap();
+        let text = tmp.path().join("faux.ibxhome");
+        fs::write(&text, "bonjour").unwrap();
+        assert!(read_archive(&text).is_err());
+        // une archive sans home.json (un pack de thème, par exemple)
+        let pack = tmp.path().join("pack.ibxhome");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&pack).unwrap());
+        zip.start_file("pack.json", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"{}").unwrap();
+        zip.finish().unwrap();
+        assert!(read_archive(&pack).is_err());
+        assert!(read_archive(&tmp.path().join("absent.ibxhome")).is_err());
+    }
+
+    #[test]
+    fn image_deguisee_ecartee_a_l_import() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("piege.ibxhome");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&file).unwrap());
+        let opt = zip::write::SimpleFileOptions::default();
+        zip.start_file(MANIFEST, opt).unwrap();
+        zip.write_all(b"{}").unwrap();
+        zip.start_file("art/1-icon", opt).unwrap();
+        zip.write_all(b"MZ programme").unwrap();
+        zip.start_file(WALLPAPER, opt).unwrap();
+        zip.write_all(b"<svg onload=alert(1)>").unwrap();
+        zip.finish().unwrap();
+        let here = tmp.path().join("ici");
+        let (copied, image) = extract(&file, &here, &[ArtTarget { key: 1, id: 5 }], true).unwrap();
+        assert!(copied.is_empty());
+        assert!(image.is_none());
+        assert!(!here.join("5-icon").exists());
+    }
+
+    #[test]
+    fn sauvegardes_les_plus_recentes_gardees() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("backups");
+        let art = tmp.path().join("art");
+        for n in 1..=7 {
+            let file = write_archive(&dir, &format!("Sauvegarde {n}"), "{}", &art, &[], None).unwrap();
+            // dates de modification distinctes, de la plus ancienne (1) à la plus récente (7)
+            let when = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + n * 60);
+            fs::File::options().write(true).open(&file).unwrap().set_modified(when).unwrap();
+        }
+        fs::write(dir.join("notes.txt"), "autre fichier").unwrap();
+        assert_eq!(archives(&dir).len(), 7);
+        prune(&dir, 5);
+        let left: Vec<String> = archives(&dir).iter().map(|p| p.file_stem().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(left, vec!["Sauvegarde 7", "Sauvegarde 6", "Sauvegarde 5", "Sauvegarde 4", "Sauvegarde 3"]);
+        // un fichier qui n'est pas une sauvegarde n'est jamais retiré
+        assert!(dir.join("notes.txt").exists());
+    }
+
+    #[test]
+    fn accueil_d_avant_garde_puis_remplace() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wall = tmp.path().join("home.gif");
+        fs::write(&wall, GIF).unwrap();
+        let dir = tmp.path().join("avant");
+        fs::create_dir_all(&dir).unwrap();
+        save_before(&dir, "{\"at\":1}", Some(&wall)).unwrap();
+        assert_eq!(fs::read(kept_wallpaper(&dir).unwrap()).unwrap(), GIF);
+        assert_eq!(fs::read_to_string(dir.join(BEFORE)).unwrap(), "{\"at\":1}");
+        // import suivant sans remplacement du fond : l'ancienne image gardée n'a plus lieu d'être
+        save_before(&dir, "{\"at\":2}", None).unwrap();
+        assert!(kept_wallpaper(&dir).is_none());
+        assert_eq!(fs::read_to_string(dir.join(BEFORE)).unwrap(), "{\"at\":2}");
+    }
+}

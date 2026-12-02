@@ -33,6 +33,7 @@ pub mod shell;
 #[cfg(not(target_os = "android"))]
 mod game_watch;
 pub mod theme_pack;
+pub mod home_share;
 pub mod menu_music;
 pub mod wallpaper;
 pub mod uninstall;
@@ -384,6 +385,15 @@ pub fn run() {
             theme_pack::theme_pack_list,
             theme_pack::theme_pack_read,
             theme_pack::theme_pack_remove,
+            home_share::home_share_folder,
+            home_share::home_share_export,
+            home_share::home_share_read,
+            home_share::home_share_apply,
+            home_share::home_share_backups,
+            home_share::home_share_before,
+            home_share::home_share_restore,
+            home_share::home_share_forget,
+            home_share::home_share_reveal,
             menu_music::menu_music_set,
             menu_music::menu_music_read,
             menu_music::menu_music_clear,

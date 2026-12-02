@@ -10,6 +10,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.53",
+    date: "2026-12-02",
+    highlights: [
+      { icon: "copy", title: "Partagez votre accueil", text: "En personnalisant l’accueil, la touche Partager exporte votre accueil dans un fichier : vos cases avec leurs places et leurs tailles, vos collections, vos médias (images et GIF) et le fond. Envoyez-le à qui vous voulez : il l’importe depuis la même touche." },
+      { icon: "grid", title: "Un accueil reçu s’adapte à vos jeux", text: "Les jeux d’un accueil reçu sont retrouvés dans votre bibliothèque par leur console et leur titre. Celui que vous n’avez pas laisse sa case vide, à sa place : elle se remplit le jour où vous l’ajoutez." },
+      { icon: "clock", title: "Votre accueil sauvegardé avant chaque import", text: "Avant de remplacer votre accueil, iBox en enregistre une sauvegarde et garde les cinq dernières. Revenir à mon accueil d’avant annule le dernier import, fond compris." },
+    ],
+  },
+  {
     version: "1.0.52",
     date: "2026-12-02",
     highlights: [
