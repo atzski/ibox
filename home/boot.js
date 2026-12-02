@@ -54,6 +54,20 @@
     return rawFetch.apply(this, arguments).finally(function () { busy--; last = Date.now(); });
   };
   var painting = {};
+  // jaquettes déjà peintes (peint.mjs) : la vraie application les peint dans un worker, plusieurs
+  // secondes pour un grand profil ; la démo sert le résultat enregistré, et laisse peindre ce qui manque.
+  // Clé : la demande entière (jeu, faces, textes dans la langue de la page), sans son numéro ni ses images.
+  var paintKey = function (m) {
+    var s = JSON.stringify(stable({ game: m.game, key: m.key, faces: m.faces, text: m.text, encode: !!m.encode }));
+    var a = 0x811c9dc5, b = 0x5bd1e995;
+    for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 0x9e3779b1); }
+    return (a >>> 0).toString(36) + (b >>> 0).toString(36) + "-" + lang;
+  };
+  window.__iboxPaintKey = paintKey; // pour peint.mjs
+  // sur une connexion lente ou économe, les télécharger coûte plus que les peindre (même règle que main.js)
+  var conn = navigator.connection;
+  var slow = !!conn && (conn.saveData || (conn.downlink > 0 && conn.downlink < 8));
+  var baked = q.get("peint") === "0" || slow ? Promise.resolve({}) : fetch(base + "peint/index.json").then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; });
   var RawWorker = window.Worker;
   if (RawWorker) {
     window.Worker = function (url, opts) {
@@ -65,9 +79,21 @@
       w.addEventListener("error", started);
       setTimeout(started, 8000); // l'application abandonne le worker au bout de 8 s (art/covers.ts)
       var post = w.postMessage;
+      var reply = function (data) { w.dispatchEvent(new MessageEvent("message", { data: data })); };
       w.postMessage = function (m) {
-        if (m && m.type === "paint" && !painting[m.id]) { painting[m.id] = 1; busy++; last = Date.now(); }
-        return post.apply(w, arguments);
+        if (!m || m.type !== "paint") return post.apply(w, arguments);
+        if (!painting[m.id]) { painting[m.id] = 1; busy++; last = Date.now(); }
+        var args = arguments;
+        var send = function () { try { post.apply(w, args); } catch (e) { reply({ type: "error", id: m.id, message: String(e) }); } };
+        baked.then(function (all) {
+          var k = paintKey(m), n = all[k];
+          if (!n) return send();
+          var files = [];
+          for (var i = 0; i < n; i++) files.push(rawFetch(base + "peint/" + k + "-" + i + ".webp").then(function (r) { if (!r.ok) throw "absent"; return r.blob(); }));
+          Promise.all(files)
+            .then(function (blobs) { return m.encode ? blobs : Promise.all(blobs.map(function (b) { return createImageBitmap(b, { premultiplyAlpha: "none" }); })); })
+            .then(function (out) { reply(m.encode ? { type: "encoded", id: m.id, blobs: out } : { type: "done", id: m.id, bitmaps: out }); }, send);
+        });
       };
       w.addEventListener("message", function (e) {
         var d = e.data;
