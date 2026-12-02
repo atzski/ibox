@@ -228,26 +228,31 @@ h2 { font-size: clamp(2.6rem, 6vw, 6.2rem); line-height: 0.96; letter-spacing: -
 @media (hover: hover) and (pointer: fine) { .backdrops button:hover { transform: translateY(-4px) scale(1.06); } }
 .colors-now { text-align: center; margin-top: 16px; font-size: 1.15rem; min-height: 1.5em; }
 
-/* ---------- des collections à votre image : un avatar par exemple, son pseudo au survol ---------- */
+/* ---------- des collections à votre image : une console où défilent des accueils, une bulle de joueurs ---------- */
 .collections { isolation: isolate; padding-bottom: clamp(60px, 8vw, 120px); --veil: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.04)); }
-.col-tabs { display: flex; flex-wrap: wrap; gap: 14px; padding: 40px var(--pad) 0; max-width: 1680px; margin: 0 auto 26px; }
-.col-tabs button { position: relative; width: 64px; height: 64px; border-radius: 50%; transition: transform var(--base) var(--ease-spring); }
-.avatar { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; background: linear-gradient(140deg, var(--a), var(--b)); color: #fff; font-size: 1.9rem; box-shadow: 0 0 0 3px #fff, var(--shadow-md); transition: box-shadow var(--fast); }
-.col-tabs button[aria-selected="true"] .avatar { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink), var(--shadow-md); }
-@media (hover: hover) and (pointer: fine) { .col-tabs button:hover { transform: translateY(-5px) scale(1.06); } }
+.duo { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); align-items: center; gap: clamp(24px, 3.4vw, 64px); max-width: 1680px; margin: 0 auto; padding: clamp(40px, 4vw, 64px) var(--pad) 0; }
+/* la console : modèle 3D (three/console.js), sur son image de face tant qu'il se charge ou sans WebGL */
+.console { position: relative; aspect-ratio: 1600 / 860; width: 100%; }
+.console::before { content: ""; position: absolute; left: 12%; right: 12%; bottom: 4%; height: 14%; border-radius: 50%; background: rgba(44, 26, 32, 0.5); filter: blur(22px); }
+/* la 3D, de face au départ, se fond par-dessus l'image avant que celle-ci ne parte : aucun creux */
+.console-poster, .console-view { transition: opacity 0.4s var(--ease-out) 0.8s; }
+.console-poster { position: absolute; inset: 0; width: 100%; height: 100%; }
+.console-view { position: absolute; left: 25.86%; top: 23.59%; width: 48.28%; height: 50.53%; overflow: hidden; border-radius: 0.8%/1.4%; background: var(--night); }
+.console-view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.console .gl { transition-duration: 0.8s; }
+.console.live > :is(.console-poster, .console-view) { opacity: 0; }
+/* la bulle */
+.bubble { position: relative; aspect-ratio: 1; width: 100%; max-width: 640px; margin: 0 auto; border-radius: 50%; background: radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.3) 46%, rgba(255, 255, 255, 0.46)); -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4); border: 1px solid rgba(255, 255, 255, 0.7); box-shadow: 0 40px 80px -34px rgba(58, 36, 44, 0.5), inset 0 0 50px rgba(255, 255, 255, 0.5), inset 0 -18px 46px rgba(185, 166, 232, 0.3); }
+.pp { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; }
+.bubble.run .pp { left: 0 !important; top: 0 !important; will-change: transform; }
+.pp img { width: 100%; height: auto; aspect-ratio: 1; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 3px #fff, 0 8px 18px -6px rgba(58, 36, 44, 0.45); }
+.pp.hot { z-index: 2; }
 /* le pseudo, dans la pastille et la police d'iBox */
-.pseudo { position: absolute; left: 50%; bottom: calc(100% + 12px); padding: 7px 14px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 1rem; white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, 8px) scale(0.92); transform-origin: 50% 100%; transition: opacity 0.18s var(--ease-out), transform 0.35s var(--ease-spring); }
+.pseudo { position: absolute; left: 50%; bottom: calc(100% + 11px); padding: 6px 14px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 1rem; line-height: 1.3; white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, 6px) scale(0.92); transform-origin: 50% 100%; transition: opacity 0.6s var(--ease-out), transform 0.7s var(--ease-out); }
 .pseudo::after { content: ""; position: absolute; left: 50%; top: 100%; border: 6px solid transparent; border-top-color: var(--ink); transform: translateX(-50%); }
-.col-tabs button:hover .pseudo, .col-tabs button:focus-visible .pseudo { opacity: 1; transform: translate(-50%, 0) scale(1); }
-@media (hover: none) { .col-tabs button[aria-selected="true"] .pseudo { opacity: 1; transform: translate(-50%, 0) scale(1); } }
-.col-panel { padding: 0 var(--pad); max-width: 1680px; margin: 0 auto; }
-/* la vraie application, sur l'accueil du joueur choisi (cadre réduit, comme les démos des plugins) ; sa capture tant qu'elle se charge */
-.col-panel .home-screen { width: 100%; max-width: none; aspect-ratio: 16 / 9; }
-.home-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 0.3s var(--ease-out); pointer-events: none; }
-.home-screen iframe { transition-duration: 0.3s; }
-/* plusieurs joueurs préparés à l'avance : seul le choisi se voit et reçoit la souris (les autres restent dessinés, invisibles) */
-.home-screen iframe:not(.on) { opacity: 0 !important; pointer-events: none; }
-.home-screen.live .home-poster { opacity: 0; }
+.pp.hot .pseudo { opacity: 1; transform: translate(-50%, 0) scale(1); }
+@media (max-width: 1000px) { .duo { grid-template-columns: minmax(0, 1fr); gap: 36px; } .bubble { max-width: 560px; } }
+@media (max-width: 600px) { .duo { padding-left: 14px; padding-right: 14px; } .pp:nth-child(n + 29) { display: none; } }
 .tag { display: inline-flex; align-items: center; min-height: 26px; padding: 0 12px; border-radius: 999px; background: color-mix(in srgb, var(--ibox-lavender) 45%, #fff); color: var(--ink); font-size: 0.85rem; letter-spacing: 0.02em; }
 
 /* ---------- iBox s'occupe du reste (ciel du matin) ---------- */
@@ -327,15 +332,7 @@ kbd.down { transform: translateY(3px); box-shadow: 0 0 0 rgba(74, 46, 55, 0.18),
   .pad, .sounds { grid-template-columns: 1fr; }
   /* sur deux colonnes, la troisième fonction prend toute la rangée au lieu de laisser un trou */
   .features .feature-pair > .feature:last-child:nth-child(odd) { grid-column: 1 / -1; width: auto; }
-  /* onze avatars sur une seule rangée en tablette */
-  .col-tabs { gap: 10px; }
-  .col-tabs button { width: 52px; height: 52px; --half: 26px; }
-  /* le pseudo du premier avatar part de son bord gauche au lieu d'être coupé par l'écran */
-  .col-tabs button:first-child .pseudo { left: -4px; transform: translate(0, 8px) scale(0.92); transform-origin: calc(var(--half) + 4px) 100%; }
-  .col-tabs button:first-child .pseudo::after { left: calc(var(--half) + 4px); }
-  .col-tabs button:first-child:is(:hover, :focus-visible) .pseudo { transform: none; }
 }
-@media (max-width: 1080px) and (hover: none) { .col-tabs button:first-child[aria-selected="true"] .pseudo { transform: none; } }
 /* les pseudos cachés des derniers avatars ne doivent pas élargir la page */
 .collections { overflow-x: clip; }
 /* récit en portrait (tablette) : le boîtier est centré par la scène 3D (story.js, rapport ≤ 1,1), le texte passe dessous */
@@ -369,8 +366,6 @@ kbd.down { transform: translateY(3px); box-shadow: 0 0 0 rgba(74, 46, 55, 0.18),
   .colors-controls { grid-template-columns: 1fr; }
   .palettes, .backdrops { border-radius: 1.5rem; justify-content: center; }
   .feature-pair { grid-template-columns: 1fr; }
-  .col-tabs { gap: 10px; justify-content: center; }
-  .col-tabs button { width: 52px; height: 52px; }
   .pad-demo { padding: 18px 12px; }
   .pad-covers { gap: 8px; }
   .pad-covers img { width: 40px; }
@@ -489,6 +484,6 @@ kbd.down { transform: translateY(3px); box-shadow: 0 0 0 rgba(74, 46, 55, 0.18),
 @media (prefers-reduced-motion: reduce) { .mitb-logo { animation: none; } }
 
 /* très petits écrans : le logo suffit à la marque, la place va à Plugins */
-@media (max-width: 400px) { .top .brand span { display: none; } .top nav a, .top .pill { padding: 0 11px; } .col-tabs button { width: 46px; height: 46px; --half: 23px; } }
+@media (max-width: 400px) { .top .brand span { display: none; } .top nav a, .top .pill { padding: 0 11px; } }
 /* la petite ligne sous le bouton de l'accueil reste lisible quand l'illustration derrière est claire */
 .hero .actions .fine { color: var(--ink); }

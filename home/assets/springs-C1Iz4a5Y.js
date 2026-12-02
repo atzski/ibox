@@ -1,1 +1,0 @@
-function e(e,t,n,r=120,i=16){let a=Math.min(Math.max(n,0),.1),o=Math.max(1,Math.ceil(a/(1/120))),s=a/o;for(let n=0;n<o;n++){let n=r*(t-e.x)-i*e.v;e.v+=n*s,e.x+=e.v*s}}function t(e,t,n,r){return e+(t-e)*(1-Math.exp(-n*r))}function n(e,t,n){return Math.min(n,Math.max(t,e))}export{t as n,e as r,n as t};

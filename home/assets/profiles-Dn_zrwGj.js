@@ -1,1 +1,0 @@
-export{qt as activateNativeProfile}from"./App-BE_y64V4.js";
