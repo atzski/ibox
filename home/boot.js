@@ -45,6 +45,38 @@
     mypc_pair_prompt: null, music_state: null, update_check: null, platform_emulators: {} };
   var cb = 1;
   var busy = 0, last = Date.now(); // images servies en cours, et dernière activité
+  // ce que l'accueil attend encore, au-delà des images du socle : téléchargements (modèles 3D des boîtiers)
+  // et jaquettes des boîtiers peintes dans un worker (art/paintWorker.ts de l'application)
+  var rawFetch = window.fetch;
+  window.fetch = function () {
+    busy++; last = Date.now();
+    return rawFetch.apply(this, arguments).finally(function () { busy--; last = Date.now(); });
+  };
+  var painting = {};
+  var RawWorker = window.Worker;
+  if (RawWorker) {
+    window.Worker = function (url, opts) {
+      var w = new RawWorker(url, opts);
+      // le worker charge ses polices avant de peindre : rien ne lui est encore demandé, mais tout l'attend
+      var starting = true;
+      var started = function () { if (starting) { starting = false; busy--; last = Date.now(); } };
+      busy++;
+      w.addEventListener("error", started);
+      setTimeout(started, 8000); // l'application abandonne le worker au bout de 8 s (art/covers.ts)
+      var post = w.postMessage;
+      w.postMessage = function (m) {
+        if (m && m.type === "paint" && !painting[m.id]) { painting[m.id] = 1; busy++; last = Date.now(); }
+        return post.apply(w, arguments);
+      };
+      w.addEventListener("message", function (e) {
+        var d = e.data;
+        if (d && d.type === "ready") started();
+        if (d && (d.type === "done" || d.type === "encoded" || d.type === "error") && painting[d.id]) { delete painting[d.id]; busy--; last = Date.now(); }
+      });
+      return w;
+    };
+    window.Worker.prototype = RawWorker.prototype;
+  }
   var refuse = function (cmd) { return Promise.reject("Commande non disponible dans la démo : " + cmd); };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
@@ -114,7 +146,9 @@
     var watch = setInterval(function () {
       var root = document.getElementById("root");
       var seen = Array.prototype.filter.call(document.images, function (i) { var r = i.getBoundingClientRect(); return r.width > 20 && r.bottom > 0 && r.top < innerHeight; });
-      var drawn = root && root.children.length && seen.length > 2 && busy === 0 && Date.now() - last > 400 && seen.every(function (i) { return i.complete && i.naturalWidth > 0; });
+      // dessiné : images à l'écran chargées et plus rien en cours depuis 200 ms (les jaquettes des boîtiers 3D
+      // n'ont pas de balise image : sans cette attente, ils apparaîtraient gris)
+      var drawn = root && root.children.length && seen.length > 2 && busy === 0 && Date.now() - last > 200 && seen.every(function (i) { return i.complete && i.naturalWidth > 0; });
       if (!drawn && Date.now() - t0 < 8000) return;
       clearInterval(watch);
       requestAnimationFrame(function () { window.parent.postMessage({ demo: "ready", p: id }, location.origin); });
