@@ -3,7 +3,7 @@ import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { SPRING, TWEEN, stagger } from "@/motion/tokens";
 import { sound, type SoundCue } from "@/services/sound";
 import { Icon, type IconName } from "@/components/ui/Icon";
-import { applyAppTheme } from "@/theme/appThemes";
+import { applyAppTheme, effectiveTheme } from "@/theme/appThemes";
 import { useSettings } from "@/services/settings";
 import {
   applyKey,
@@ -85,7 +85,7 @@ function useNow(): number {
 
 export function SecondScreen() {
   const state = useSecondState();
-  const appTheme = useSettings((s) => s.appTheme ?? "ibox");
+  const appTheme = useSettings(effectiveTheme);
 
   useEffect(() => {
     if (!state) return;

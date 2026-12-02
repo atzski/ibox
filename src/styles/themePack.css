@@ -10,6 +10,13 @@ html[data-pack-cursor] :is(.cursor-grab, .cursor-grabbing, .cursor-grabbing *) {
   cursor: var(--pack-cursor-grab) !important;
 }
 
+/* police du pack : avant celles du thème, qui gardent les caractères qu'elle n'a pas (japonais...) */
+html[data-pack-font] {
+  --font-display: "iBox Pack", "Noto Sans JP Variable", "Nunito Variable", system-ui, sans-serif !important;
+  --font-body: "iBox Pack", "Noto Sans JP Variable", "Nunito Variable", system-ui, sans-serif !important;
+  --font-clock: "iBox Pack", "Noto Sans JP Variable", "Nunito Variable", system-ui, sans-serif !important;
+}
+
 /* Changement de pack (`components/shell/PackSwitch.tsx`) : un anneau cyan respire autour de l'aperçu */
 .ibox-pack-switch-ring {
   box-shadow: 0 0 0 4px #34beed;

@@ -90,7 +90,7 @@ impl Job<'_> {
         // 1. Bases de référence
         let platforms: BTreeSet<&str> = games.iter().chain(jacket_only.iter()).map(|g| g.platform.as_str()).collect();
         let mut tasks: Vec<RefTask> = Vec::new();
-        if self.options.uses("launchbox") && platforms.iter().any(|p| launchbox::supports(p)) {
+        if self.options.uses("launchbox") && platforms.iter().any(|p| launchbox::auto(p)) {
             tasks.push((
                 "LaunchBox Games Database".to_string(),
                 Box::new(move || launchbox::ensure(self.http, conn, self.refresh_refs, || self.cancel.load(Ordering::Relaxed))),
@@ -302,7 +302,7 @@ impl Job<'_> {
                     }
                     let list = names(kind)?;
                     let Some(name) = best_variant(&chosen, pref, &list) else { continue };
-                    let Some(url) = libretro_thumbs::url(&game.platform, kind, name) else { continue };
+                    let Some(url) = libretro_thumbs::url_in(conn, &game.platform, kind, name)? else { continue };
                     match self.download(&url) {
                         Ok(bytes) => {
                             self.store.save(conn, game.id, kind, 0, &bytes, "libretro", Some(&url))?;
@@ -426,11 +426,11 @@ impl Job<'_> {
             }
         }
 
-        if self.options.uses("launchbox") && launchbox::supports(&game.platform) {
+        if self.options.uses("launchbox") && launchbox::auto(&game.platform) {
             let has_full = has_media(conn, game.id, MediaKind::Full)?;
             // titre exact, puis sans mention de version (« … PC ») : mêmes essais que la fenêtre « Images du jeu »
             let mut found = None;
-            for title in super::formats::title_variants(&game.title, &game.platform, &game.platform) {
+            for title in launchbox::titles(conn, &game.title, &game.platform, &game.platform)? {
                 found = launchbox::box_images(conn, &game.platform, &title, pref)?;
                 if found.is_some() {
                     break;
@@ -614,24 +614,30 @@ fn has_media(conn: &Connection, game_id: i64, kind: MediaKind) -> Result<bool> {
         .is_some())
 }
 
-/// Consoles à disque (galette affichée quand on ouvre le boîtier).
+/// Consoles à disque (galette affichée quand on ouvre le boîtier) dont la vraie galette est
+/// cherchée d'office. Le PC n'y est pas : ses boîtes ne sont proposées que dans la fenêtre.
+const DISC_PLATFORMS: [&str; 14] =
+    ["gamecube", "wii", "wiiu", "ps1", "ps2", "psp", "ps3", "ps4", "ps5", "xbox", "xbox360", "xboxseries", "saturn", "dreamcast"];
+
 fn disc_platform(platform: &str) -> bool {
-    matches!(platform, "gamecube" | "wii" | "wiiu" | "ps1" | "ps2" | "psp")
+    DISC_PLATFORMS.contains(&platform)
 }
 
 /// Jeux déjà traités sans dos ni scan complet, sur une console qui a des
 /// jaquettes complètes, pas recherchés depuis 30 jours.
 fn load_jacket_candidates(conn: &Connection) -> Result<Vec<GameInfo>> {
-    let mut stmt = conn.prepare(
+    // identifiants de consoles : constantes du code, sans guillemet
+    let discs = DISC_PLATFORMS.map(|p| format!("'{p}'")).join(", ");
+    let mut stmt = conn.prepare(&format!(
         "SELECT g.id, g.platform_id, g.title, g.serial, g.user_locked, m.id, m.path, m.size, m.crc32
          FROM games g JOIN game_files m ON m.game_id = g.id AND m.role = 'main'
          WHERE m.status = 'present' AND g.meta_fetched_at IS NOT NULL
            AND (g.jacket_checked_at IS NULL OR julianday('now') - julianday(g.jacket_checked_at) > 30)
            AND (NOT EXISTS (SELECT 1 FROM media x WHERE x.game_id = g.id AND x.kind IN ('back', 'full'))
-                OR (g.platform_id IN ('gamecube', 'wii', 'wiiu', 'ps1', 'ps2', 'psp')
+                OR (g.platform_id IN ({discs})
                     AND NOT EXISTS (SELECT 1 FROM media d WHERE d.game_id = g.id AND d.kind = 'disc')))
-         ORDER BY g.sort_title",
-    )?;
+         ORDER BY g.sort_title"
+    ))?;
     let rows = stmt.query_map([], |r| {
         Ok(GameInfo {
             id: r.get(0)?,
@@ -648,7 +654,7 @@ fn load_jacket_candidates(conn: &Connection) -> Result<Vec<GameInfo>> {
     let mut out = Vec::new();
     for r in rows {
         let g = r?;
-        if launchbox::supports(&g.platform) || ["gamecube", "wii", "3ds", "switch"].contains(&g.platform.as_str()) {
+        if launchbox::auto(&g.platform) || ["gamecube", "wii", "3ds", "switch"].contains(&g.platform.as_str()) {
             out.push(g);
         }
     }

@@ -1,6 +1,6 @@
 [package]
 name = "ibox"
-version = "1.0.53"
+version = "1.0.54"
 description = "iBox — bibliothèque de jeux et frontend d'émulation"
 edition = "2021"
 
@@ -44,6 +44,8 @@ sevenz-rust2 = { version = "0.25", default-features = false, features = ["util"]
 # archives .tar.xz (Xenia Canary sous Linux) : mêmes bibliothèques que l'extraction 7z
 lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "xz"] }
 tar = { version = "0.4", default-features = false }
+# icônes et écrans de démarrage des jeux Wii U en .wua (zstd, décodeur en Rust pur, MIT)
+ruzstd = "0.9"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 # bureau seulement (Windows, Linux) : ni instance unique, ni démarrage automatique, ni mise à

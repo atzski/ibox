@@ -628,6 +628,7 @@ fn gallery_candidate(kind: MediaKind, slot: &str, a: Artwork, consoles: &[(Strin
         score: 1.0,
         source_game: None,
         console,
+        variant: None,
     }
 }
 

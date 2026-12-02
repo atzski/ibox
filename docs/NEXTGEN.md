@@ -1,7 +1,7 @@
 # PlayStation 5, Xbox Series X|S et PS4 en bibliothèque
 
 Chantier de la 1.0.45 (branche `claude/nextgen-ps5-xbox`, partie de la 1.0.44 `ef625b9`).
-Décisions produit validées avec Gébril le 30/11/2026 : voir le résumé §1. Ce document dit comment elles sont
+Décisions produit validées avec atzski le 30/11/2026 : voir le résumé §1. Ce document dit comment elles sont
 appliquées, ce qui a été vérifié sur les projets externes, et les choix faits en cours de route.
 
 ## 1. Décisions (rappel)

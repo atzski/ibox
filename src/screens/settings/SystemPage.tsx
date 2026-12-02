@@ -66,11 +66,7 @@ export function SystemPage() {
         <Row label="Demander « Qui joue ? »" note="Choix du profil à chaque ouverture d'iBox">
           <Toggle checked={s.askProfileOnStart} onChange={(v) => s.set("askProfileOnStart", v)} label="Demander qui joue au démarrage" />
         </Row>
-        {caps.autostart && (
-          <Row label="Lancer avec Windows" note="iBox s'allume en arrière-plan à l'ouverture de session, sans fenêtre ni musique, et attend dans la zone de notification">
-            <AutostartToggle />
-          </Row>
-        )}
+        {caps.autostart && <AutostartRows />}
         {caps.steamShortcut && (
           <Row label="Ajouter iBox à Steam" note="iBox apparaît dans votre bibliothèque Steam comme jeu non-Steam, avec ses illustrations, lançable depuis le Mode Jeu. Fermez d'abord Steam (Mode Bureau).">
             <AddToSteamButton />
@@ -243,29 +239,53 @@ export function FriendAlertsToggle() {
   return <Toggle checked={on} onChange={(v) => set("friendAlerts", v)} label="Notifications d'activité des amis" />;
 }
 
-function AutostartToggle() {
-  const [on, setOn] = useState<boolean | null>(null);
+/** « Lancer avec Windows » et, une fois activé, le choix entre la fenêtre et la zone de notification. */
+function AutostartRows() {
+  const [on, setOn] = useState(false);
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    void shellApi.autostartGet().then((v) => setOn(v ?? false), () => setOn(false));
+    void shellApi.autostartGet().then((v) => setOn(!!v), () => setOn(false));
+    void shellApi.autostartWindowGet().then((v) => setOpen(!!v), () => setOpen(false));
   }, []);
+  const apply = async (change: () => Promise<void>) => {
+    setError(null);
+    try {
+      await change();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
   return (
-    <div className="flex items-center gap-3">
-      {error && <span className="text-[0.8rem] font-bold text-peach-deep">{error}</span>}
-      <Toggle
-        checked={!!on}
-        onChange={async (v) => {
-          setError(null);
-          try {
-            useSettings.getState().set("autostartOffered", true);
-            setOn((await shellApi.autostartSet(v)) ?? false);
-          } catch (e) {
-            setError(e instanceof Error ? e.message : String(e));
-          }
-        }}
+    <>
+      <Row
         label="Lancer avec Windows"
-      />
-    </div>
+        note={
+          on && open
+            ? "iBox s'ouvre en plein écran à l'ouverture de session"
+            : "iBox s'allume en arrière-plan à l'ouverture de session, sans fenêtre ni musique, et attend dans la zone de notification"
+        }
+      >
+        <div className="flex items-center gap-3">
+          {error && <span className="text-[0.8rem] font-bold text-peach-deep">{error}</span>}
+          <Toggle
+            checked={on}
+            onChange={(v) =>
+              void apply(async () => {
+                useSettings.getState().set("autostartOffered", true);
+                setOn((await shellApi.autostartSet(v)) ?? false);
+              })
+            }
+            label="Lancer avec Windows"
+          />
+        </div>
+      </Row>
+      {on && (
+        <Row label="Ouvrir en plein écran au démarrage" note="Au démarrage du PC, iBox s'ouvre directement en plein écran au lieu d'attendre dans la zone de notification">
+          <Toggle checked={open} onChange={(v) => void apply(async () => setOpen((await shellApi.autostartWindowSet(v)) ?? false))} label="Ouvrir en plein écran au démarrage" />
+        </Row>
+      )}
+    </>
   );
 }
 

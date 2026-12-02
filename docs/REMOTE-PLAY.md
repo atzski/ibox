@@ -719,7 +719,7 @@ moins fine : c'est une contrepartie de qualité, d'où le réglage plutôt qu'un
   l'invité ne se relève que dans une fenêtre réellement affichée.
 - Le lien simulé doit être lu par le fil de l'hôte avant que l'essai ne l'efface (course corrigée).
 
-### 15.5 À éprouver à deux PC : protocole pour Gébril
+### 15.5 À éprouver à deux PC : protocole pour atzski
 
 Matériel : deux PC avec iBox de cette branche, un jeu à 60 images/s chez l'hôte, un chronomètre à
 l'écran de l'hôte (centièmes), un téléphone qui filme à 120 ou 240 images/s.

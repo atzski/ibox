@@ -137,6 +137,8 @@ const PATHS = {
       <path d="M14 7h6l-6 10h6" />
     </>
   ),
+  // poignée de glisser-déposer : six points
+  grip: <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" strokeWidth="2.6" />,
   clock: (
     <>
       <circle cx="12" cy="12" r="8.5" />

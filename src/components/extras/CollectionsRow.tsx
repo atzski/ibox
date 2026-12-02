@@ -2,11 +2,11 @@ import { DECOR_SCALE_EVENT, IMAGE_FILL, TURN_STEP, decorScale, imageFill, normal
 import { useSettings } from "@/services/settings";
 import { compat } from "@/theme/cssCompat";
 import { saved } from "@/services/saved";
-import { TWEEN } from "@/motion/tokens";
+import { SPRING, TWEEN } from "@/motion/tokens";
 import type React from "react";
 import { useEffect, useMemo, useState, type FormEvent, useRef } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, Reorder, motion, useDragControls } from "motion/react";
 import type { Game } from "@/domain/types";
 import { ShelfView } from "@/three/lazy";
 
@@ -122,12 +122,12 @@ export function CollectionsHost() {
   );
 }
 
-function GameLogo({ game, className }: { game?: Game; className?: string }) {
+export function GameLogo({ game, className }: { game?: Game; className?: string }) {
   const url = useMediaUrl(game ?? ({ media: [] } as unknown as Game), "logo");
   if (!game || !url) return null;
   return <img src={url} alt="" draggable={false} className={`object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)] ${className ?? ""}`} />;
 }
-function GameHero({ game, className }: { game?: Game; className?: string }) {
+export function GameHero({ game, className }: { game?: Game; className?: string }) {
   const url = useMediaUrl(game ?? ({ media: [] } as unknown as Game), "hero");
   if (!game || !url) return null;
   return <img src={url} alt="" draggable={false} className={`object-cover ${className ?? ""}`} />;
@@ -149,7 +149,7 @@ export function useCollectionArt(id: number, kind: "logo" | "hero" | "icon", sta
   return url;
 }
 const LOGO_H = { s: "h-10", m: "h-14", l: "h-20" } as const;
-const SHADE = { none: 0, light: 25, medium: 45, strong: 70 } as const;
+export const SHADE = { none: 0, light: 25, medium: 45, strong: 70 } as const;
 
 /** Texte lisible sur la couleur d'une collection. */
 function inkOn(hex: string) {
@@ -159,7 +159,7 @@ function inkOn(hex: string) {
   const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
   return lum > 0.62 ? "#2b3445" : "#ffffff";
 }
-function styleFor(style: CollectionStyle | undefined, items: Game[]) {
+export function styleFor(style: CollectionStyle | undefined, items: Game[]) {
   const pick = (id: number | undefined, kind: "logo" | "hero") => items.find((g) => g.dbId === id && hasMedia(g, kind));
   return {
     logo: pick(style?.logoGameId, "logo"),
@@ -919,7 +919,45 @@ function OrderEditor({ collection, games, onClose }: { collection: Collection; g
   );
 }
 
-/** Fenêtre « Ordre des jeux » : ↑ ↓ pour chaque jeu (collections, favoris de l'accueil). */
+/**
+ * Un jeu de la liste d'ordre. À la souris, toute la rangée se saisit ; au doigt, seule la
+ * poignée (le reste de la rangée fait défiler la liste). Les flèches restent pour le clavier
+ * et la manette.
+ */
+function OrderRow({ game, first, last, onMove }: { game: Game; first: boolean; last: boolean; onMove: (delta: -1 | 1) => void }) {
+  const controls = useDragControls();
+  const reduced = useReducedMotion();
+  const [held, setHeld] = useState(false);
+  return (
+    <Reorder.Item
+      as="div"
+      value={game}
+      dragListener={false}
+      dragControls={controls}
+      transition={reduced ? { duration: 0 } : SPRING.snappy}
+      whileDrag={{ scale: 1.02, boxShadow: "0 10px 24px -8px rgba(0,0,0,0.45)" }}
+      onDragStart={() => { setHeld(true); sound.play("open"); }}
+      onDragEnd={() => { setHeld(false); sound.play("select"); }}
+      onPointerDown={(e) => {
+        if (e.pointerType === "mouse" && e.button === 0 && !(e.target as HTMLElement).closest("button")) controls.start(e);
+      }}
+      className={`relative flex items-center gap-2 rounded-xl bg-cream-deep p-2 select-none ${held ? "cursor-grabbing" : "cursor-grab"}`}
+    >
+      <span
+        aria-hidden
+        onPointerDown={(e) => { if (e.pointerType !== "mouse") controls.start(e); }}
+        className="grid size-8 shrink-0 touch-none place-items-center text-ink-soft"
+      >
+        <Icon name="grip" size="1.1em" />
+      </span>
+      <span data-no-i18n className="min-w-0 flex-1 truncate font-bold">{game.title}</span>
+      <button type="button" data-focusable disabled={first} aria-label={`Monter « ${game.title} »`} onClick={() => onMove(-1)} className="ibox-focusable rounded-full bg-white px-3 py-1 disabled:opacity-30">↑</button>
+      <button type="button" data-focusable disabled={last} aria-label={`Descendre « ${game.title} »`} onClick={() => onMove(1)} className="ibox-focusable rounded-full bg-white px-3 py-1 disabled:opacity-30">↓</button>
+    </Reorder.Item>
+  );
+}
+
+/** Fenêtre « Ordre des jeux » : glisser un jeu, ou ↑ ↓ (collections, favoris de l'accueil). */
 export function GamesOrderModal({ games, onSave, onClose, title = "Ordre des jeux" }: { games: Game[]; onSave: (ordered: Game[]) => void; onClose: () => void; title?: string }) {
   const [ordered, setOrdered] = useState(games);
   const move = (index: number, delta: number) => setOrdered((old) => {
@@ -929,14 +967,16 @@ export function GamesOrderModal({ games, onSave, onClose, title = "Ordre des jeu
     [next[index], next[target]] = [next[target], next[index]];
     return next;
   });
-  return <Modal title={title} onClose={onClose} width="38rem">
-    <div className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
-      {ordered.map((game, index) => <div key={game.id} className="flex items-center gap-2 rounded-xl bg-cream-deep p-2">
-        <span data-no-i18n className="min-w-0 flex-1 truncate font-bold">{game.title}</span>
-        <button type="button" data-focusable disabled={index === 0} aria-label={`Monter ${game.title}`} onClick={() => move(index, -1)} className="ibox-focusable rounded-full bg-white px-3 py-1 disabled:opacity-30">↑</button>
-        <button type="button" data-focusable disabled={index === ordered.length - 1} aria-label={`Descendre ${game.title}`} onClick={() => move(index, 1)} className="ibox-focusable rounded-full bg-white px-3 py-1 disabled:opacity-30">↓</button>
-      </div>)}
-    </div>
+  return <Modal title={title} subtitle="Glissez un jeu pour le déplacer, ou utilisez les flèches." onClose={onClose} width="38rem">
+    {/* la zone qui défile porte layoutScroll : les rangées se mesurent juste, et la liste défile
+        toute seule quand on approche un jeu du bord */}
+    <motion.div layoutScroll className="max-h-[60vh] overflow-y-auto">
+      <Reorder.Group as="div" axis="y" values={ordered} onReorder={setOrdered} className="flex flex-col gap-2">
+        {ordered.map((game, index) => (
+          <OrderRow key={game.id} game={game} first={index === 0} last={index === ordered.length - 1} onMove={(delta) => move(index, delta)} />
+        ))}
+      </Reorder.Group>
+    </motion.div>
     <div className={`${MODAL_ACTIONS} !justify-end`}><Button variant="primary" icon="check" onClick={() => { onSave(ordered); saved(); onClose(); }}>Enregistrer</Button></div>
   </Modal>;
 }

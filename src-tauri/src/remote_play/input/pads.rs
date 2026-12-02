@@ -134,6 +134,8 @@ mod vigem {
     struct Target {
         x: Option<XTarget>,
         notify: Option<JoinHandle<()>>,
+        /// L'écart infime du branchement est parti (voir `update`).
+        nudged: bool,
     }
 
     impl Drop for Target {
@@ -171,7 +173,7 @@ mod vigem {
                 .request_notification()
                 .ok()
                 .map(|req| req.spawn_thread(move |_, n| rumble(pad, n.large_motor, n.small_motor)));
-            Ok(Target { x: Some(x), notify })
+            Ok(Target { x: Some(x), notify, nudged: false })
         }
     }
 
@@ -182,7 +184,18 @@ mod vigem {
                 let target = self.plug(pad)?;
                 self.targets[pad as usize] = Some(target);
             }
-            let x = self.targets[pad as usize].as_mut().and_then(|t| t.x.as_mut()).expect("manette branchée");
+            let target = self.targets[pad as usize].as_mut().expect("manette branchée");
+            let x = target.x.as_mut().expect("manette branchée");
+            // ViGEmBus ignore un état égal au dernier envoyé (neutre au départ), alors que Windows lit
+            // encore des sticks décentrés d'environ 10 % : un écart infime part d'abord, l'état réel
+            // suit au message suivant (l'invité renvoie tout au moins toutes les 100 ms). Juste après
+            // le branchement le pilote peut refuser (erreur 259) : réessayé au message suivant, sans
+            // jamais débrancher la manette.
+            if !target.nudged {
+                x.update(&XGamepad { thumb_lx: 1, ..Default::default() }).map_err(map)?;
+                target.nudged = true;
+                return Ok(());
+            }
             let report = XGamepad {
                 buttons: XButtons { raw: state.buttons },
                 left_trigger: state.lt,
@@ -239,18 +252,50 @@ mod tests {
         assert_eq!(*sent.lock().unwrap(), 2);
     }
 
-    /// Branche une vraie manette virtuelle si ViGEmBus est installé ; à lancer à la main :
-    /// `cargo test --lib vigem_real -- --ignored`.
+    /// Branche une vraie manette virtuelle si ViGEmBus est installé et la relit par XInput : au
+    /// centre dès le branchement, puis fidèle à l'état envoyé. À lancer à la main :
+    /// `cargo test --lib vigem_real -- --ignored --nocapture`.
     #[cfg(windows)]
     #[test]
     #[ignore = "pilote ViGEmBus réel : manuel"]
     fn vigem_real() {
-        match VigemPads::connect(Arc::new(|_, _, _| {})) {
-            Err(e) => assert_eq!(e, PadError::BusMissing, "seule absence attendue : {e}"),
-            Ok(mut pads) => {
-                pads.update(0, &PadState { buttons: 0x1000, ..Default::default() }).unwrap();
-                pads.update(0, &PadState::default()).unwrap();
-            }
+        #[repr(C)]
+        #[derive(Default, Clone, Copy, Debug, PartialEq)]
+        struct XState {
+            packet: u32,
+            buttons: u16,
+            triggers: [u8; 2],
+            sticks: [i16; 4],
         }
+        #[link(name = "xinput")]
+        extern "system" {
+            fn XInputGetState(index: u32, state: *mut XState) -> u32;
+        }
+        let read = |i: u32| {
+            let mut s = XState::default();
+            (unsafe { XInputGetState(i, &mut s) } == 0).then_some(s)
+        };
+        // comme l'invité : l'état complet est répété ; le pilote peut refuser les tout premiers
+        let hold = |pads: &mut VigemPads, state: PadState| {
+            let refused = (0..15).filter(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                pads.update(0, &state).is_err()
+            });
+            println!("envois refusés : {}", refused.count());
+        };
+
+        let before: Vec<bool> = (0..4).map(|i| read(i).is_some()).collect();
+        let mut pads = match VigemPads::connect(Arc::new(|_, _, _| {})) {
+            Err(e) => return assert_eq!(e, PadError::BusMissing, "seule absence attendue : {e}"),
+            Ok(pads) => pads,
+        };
+        let _ = pads.update(0, &PadState::default());
+        hold(&mut pads, PadState::default());
+        let index = (0..4).find(|&i| !before[i as usize] && read(i).is_some()).expect("manette vue par XInput");
+        let rest = read(index).unwrap();
+        println!("au branchement : {rest:?}");
+        assert_eq!(rest.sticks, [0; 4], "sticks décentrés au branchement");
+        hold(&mut pads, PadState { rx: 12000, ..Default::default() });
+        assert_eq!(read(index).unwrap().sticks, [0, 0, 12000, 0]);
     }
 }

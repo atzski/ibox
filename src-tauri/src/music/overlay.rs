@@ -553,6 +553,11 @@ pub mod pad {
 /// Partagé avec le panneau des plugins (`plugins/panel.rs`).
 #[cfg(windows)]
 pub(crate) fn xinput_buttons() -> Option<u16> {
+    xinput_slots().map(|slots| slots.into_iter().fold(0, |all, buttons| all | buttons))
+}
+
+#[cfg(windows)]
+fn xinput_slots() -> Option<[u16; 4]> {
     #[repr(C)]
     #[derive(Default, Clone, Copy)]
     struct Gamepad {
@@ -583,23 +588,23 @@ pub(crate) fn xinput_buttons() -> Option<u16> {
         }
         GetProcAddress(lib, c"XInputGetState".as_ptr() as _).map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, GetState>(f))
     }))?;
-    let mut now = 0u16;
+    let mut slots = [0u16; 4];
     let mut connected = false;
     for slot in 0..4 {
         let mut s = XState::default();
         if unsafe { get(slot, &mut s) } == 0 {
             connected = true;
-            now |= s.pad.buttons;
+            slots[slot as usize] = s.pad.buttons;
         }
     }
-    connected.then_some(now)
+    connected.then_some(slots)
 }
 
 #[cfg(windows)]
 fn pad_thread(app: AppHandle) {
     std::thread::spawn(move || {
         let mut before = 0u16;
-        let mut combo_since: Option<Instant> = None;
+        let mut combo_hold: Option<(usize, Instant)> = None;
         let mut combo_fired = false;
         let mut repeat_at: Option<Instant> = None;
         let mut idle_checks = 0u32;
@@ -607,29 +612,37 @@ fn pad_thread(app: AppHandle) {
             // sans plugin qui l'a demandé, la manette n'est pas lue
             let Some(combo) = config().and_then(|c| c.combo) else {
                 before = 0;
-                combo_since = None;
+                combo_hold = None;
+                combo_fired = false;
                 std::thread::sleep(Duration::from_millis(500));
                 continue;
             };
             // toutes les manettes réunies : n'importe laquelle ouvre et pilote le panneau
-            let Some(now) = xinput_buttons() else {
+            let Some(slots) = xinput_slots() else {
                 // aucune manette : on vérifie une fois par seconde seulement
                 idle_checks += 1;
                 before = 0;
+                combo_hold = None;
+                combo_fired = false;
                 std::thread::sleep(Duration::from_millis(if idle_checks > 3 { 1000 } else { 100 }));
                 continue;
             };
             idle_checks = 0;
 
-            if now & combo == combo {
-                let since = *combo_since.get_or_insert_with(Instant::now);
+            let now = slots.into_iter().fold(0, |all, buttons| all | buttons);
+            if let Some(slot) = slots.iter().position(|buttons| buttons & combo == combo) {
+                let since = match combo_hold {
+                    Some((previous, since)) if previous == slot => since,
+                    _ => Instant::now(),
+                };
+                combo_hold = Some((slot, since));
                 if !combo_fired && since.elapsed() >= COMBO_HOLD {
                     combo_fired = true;
                     super::diag::log(&app, "combo manette reçu");
                     toggle(&app);
                 }
             } else {
-                combo_since = None;
+                combo_hold = None;
                 combo_fired = false;
             }
 

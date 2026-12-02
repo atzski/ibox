@@ -15,6 +15,8 @@ import { homeBlurPx, presetById, type HomePreset } from "@/services/homeBackgrou
 import { usePerformanceMode } from "@/services/performance";
 import { useSoftenedImage } from "@/art/soften";
 import { backdropLevel, backdropOpacity } from "@/theme/backdropMix";
+import { usePackImage } from "@/services/themePack";
+import { useAppTheme } from "@/theme/useAppTheme";
 
 /**
  * Arrière-plan vivant : fond crème, halos pastel qui dérivent lentement et
@@ -47,13 +49,18 @@ function Halo({ className, color, opacity }: { className: string; color: string;
 }
 
 export function Backdrop({ home = false }: { home?: boolean }) {
+  const padHome = useAppTheme().home === "pad";
+  const packImage = usePackImage("background");
+  const packBackground = home && padHome ? packImage : undefined;
   const platform = useShell((s) => s.ambientPlatform);
   const tint = useShell((s) => s.ambientTint);
   const game = useShell((s) => s.ambientGame);
   const stage = useShell((s) => s.ambientStage);
   const dark = useIsDark();
   // fond immobile si les animations sont réduites ou si l'utilisateur le préfère
-  const reduced = useReducedMotion() || !useSettings((s) => s.animatedBackground !== false);
+  // (deux lignes : un hook derrière `||` n'est plus appelé quand le mouvement réduit s'allume, et React plante)
+  const animated = useSettings((s) => s.animatedBackground !== false);
+  const reduced = useReducedMotion() || !animated;
   // La nuit, les halos se font plus discrets pour garder un fond reposant
   const k = dark ? 0.45 : 1;
 
@@ -95,7 +102,7 @@ export function Backdrop({ home = false }: { home?: boolean }) {
   const layer = useBackdropLayer(shownGame);
   // une image en fond (fond choisi, motif, illustration ou jaquette d'un jeu) : rien par-dessus,
   // ni bulles ni trame de points ; ces décors ne restent que sur le fond de couleurs
-  const plain = !preset && !fixedImage && !(shownGame && layer);
+  const plain = !packBackground && !preset && !fixedImage && !(shownGame && layer);
 
   // sans console ni jeu : le ciel suit l'heure (matin pêche, jour ciel, soir lavande, nuit bleu profond)
   const sky = useSkyOfTheDay();
@@ -140,6 +147,8 @@ export function Backdrop({ home = false }: { home?: boolean }) {
       <Halo className="ibox-drift-a absolute -top-[22vh] -left-[12vw] h-[70vh] w-[60vw] rounded-full blur-[90px]" color={a} opacity={0.32 * k} />
       <Halo className="ibox-drift-b absolute -right-[10vw] -bottom-[25vh] h-[75vh] w-[55vw] rounded-full blur-[100px]" color={b} opacity={0.4 * k} />
       <Halo className="ibox-drift-c absolute top-[30vh] left-[38vw] h-[40vh] w-[30vw] rounded-full blur-[110px]" color={c} opacity={0.18 * k} />
+      {/* fond du pack (accueil en icônes) : tout l'écran, barres comprises ; un fond choisi passe par-dessus */}
+      {packBackground && <img src={packBackground} alt="" draggable={false} className="absolute inset-0 size-full object-cover" />}
 
       <AnimatePresence initial={false}>
         {preset && <PresetBackdrop key={`preset|${preset.id}`} preset={preset} reduced={reduced} dark={dark} level={level} />}
@@ -150,7 +159,7 @@ export function Backdrop({ home = false }: { home?: boolean }) {
           {preset ? null : fixedImage ? (
             <GameBackdrop key={`p|${fixedImage}`} src={fixedImage} hero stage={stage || onHome} dark={dark} reduced={reduced} vivid={onHome} soft={home} level={level} blurPx={onHome ? homeBlur : undefined} />
           ) : (
-            shownGame && layer && <GameBackdrop key={layer.key} src={layer.src} hero={layer.hero} stage={stage} dark={dark} reduced={reduced} soft={home} level={level} blurPx={onHome && layer.hero ? homeBlur : undefined} />
+            shownGame && layer && <GameBackdrop ambient={bgStyle !== "image"} key={layer.key} src={layer.src} hero={layer.hero} stage={stage} dark={dark} reduced={reduced} soft={home} level={level} blurPx={onHome && layer.hero ? homeBlur : undefined} />
           )}
         </AnimatePresence>
       </div>
@@ -267,7 +276,7 @@ function PresetBackdrop({ preset, reduced, dark, level }: { preset: HomePreset; 
   );
 }
 
-function GameBackdrop({ src, hero, stage, dark, reduced, level, vivid = false, soft = false, blurPx }: { src: string; hero: boolean; stage: boolean; dark: boolean; reduced: boolean; level: number; vivid?: boolean; soft?: boolean; /** flou imposé (netteté choisie pour l'accueil) */ blurPx?: number }) {
+function GameBackdrop({ ambient = false, src, hero, stage, dark, reduced, level, vivid = false, soft = false, blurPx }: { /** jeu mis en avant, pas un fond choisi : un thème peut le cacher */ ambient?: boolean; src: string; hero: boolean; stage: boolean; dark: boolean; reduced: boolean; level: number; vivid?: boolean; soft?: boolean; /** flou imposé (netteté choisie pour l'accueil) */ blurPx?: number }) {
   // Fond large : net sur la fiche, adouci ailleurs. Jaquette : simple halo coloré.
   // Fond choisi pour l'accueil : bien visible, presque sans voile.
   // accueil : le grand fond n'est qu'à peine adouci, pour qu'on en profite derrière les cases
@@ -281,7 +290,7 @@ function GameBackdrop({ src, hero, stage, dark, reduced, level, vivid = false, s
   const baked = lite && typeof softened === "string";
 
   return (
-    <motion.div
+    <motion.div data-ambient-game={ambient ? "" : undefined}
       className="absolute inset-0"
       initial={{ opacity: 0 }}
       animate={{ opacity }}

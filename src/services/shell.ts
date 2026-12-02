@@ -46,6 +46,11 @@ export const shellApi = {
   /** Menu de l'icône de la zone de notification, dans la langue d'iBox. */
   trayLabels: (labels: { open: string; games: string; social: string; quit: string }) => invoke<void>("shell_tray_labels", labels),
   autostartSet: (enabled: boolean) => invoke<boolean>("autostart_set", { enabled }),
+  /** Lancé par Windows, avec « Ouvrir en plein écran au démarrage ». */
+  startedFullscreen: () => invoke<boolean>("started_fullscreen"),
+  /** Au démarrage avec Windows : plein écran (vrai) ou zone de notification (faux, par défaut). */
+  autostartWindowGet: () => invoke<boolean>("autostart_window_get"),
+  autostartWindowSet: (enabled: boolean) => invoke<boolean>("autostart_window_set", { enabled }),
   /** Enregistre le rapport sur ce PC et le montre dans l'Explorateur ; renvoie son chemin. */
   saveDiagnostic: (text: string) => invoke<string>("diagnostic_save", { text }),
   updateToast: (version: string) => invoke<void>("toast_update", { version }),

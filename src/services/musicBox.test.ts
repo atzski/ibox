@@ -1,5 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import { FADE_CUT_MAX_MS, FADE_MAX_S, FADE_QUICK_MS, MAX_TRANSITIONS, NO_FADE, clampFade, compactSize, crossCurve, crossCurveTable, crossNote, fadeConfig, fadeCurve, fadeCurveTable, fadePlan, formatTime, parseFade, sameTracks, moveFocus, placeCard, positionAt, positionOf, setTransitionFade, stepFade, transitionFade, upNext, type FadeSettings, type MusicState, type QueueItem } from "./musicBox";
+import { playbackCommands, FADE_CUT_MAX_MS, FADE_MAX_S, FADE_QUICK_MS, MAX_TRANSITIONS, NO_FADE, clampFade, compactSize, crossCurve, crossCurveTable, fadeConfig, fadeCurve, fadeCurveTable, fadePlan, formatTime, parseFade, sameTracks, moveFocus, placeCard, positionAt, positionOf, setTransitionFade, stepFade, transitionFade, upNext, type FadeSettings, type MusicState, type QueueItem } from "./musicBox";
+
+it("enchaîne les commandes de lecture malgré un refus", async () => {
+  const send = playbackCommands();
+  const order: string[] = [];
+  const refused = send(async () => {
+    order.push("next");
+    await Promise.resolve();
+    order.push("refus");
+    throw new Error("lecteur indisponible");
+  });
+  const pause = send(async () => { order.push("pause"); });
+  await expect(refused).rejects.toThrow("lecteur indisponible");
+  await pause;
+  expect(order).toEqual(["next", "refus", "pause"]);
+});
 
 const state = (playing: boolean): MusicState => ({
   at: 1_000,
@@ -206,14 +221,6 @@ describe("fondus entre les titres", () => {
     }
   });
 
-  it("dit pourquoi le fondu enchaîné se replie, et rien quand il marche", () => {
-    expect(crossNote("ok")).toBeNull();
-    expect(crossNote(null)).toBeNull();
-    expect(crossNote(undefined)).toBeNull();
-    expect(crossNote("compte")).toMatch(/une lecture à la fois/);
-    expect(crossNote("pub")).toMatch(/publicités/);
-    expect(crossNote("indisponible")).toMatch(/second lecteur/);
-  });
   it("découpe la durée : moitié sortie, moitié entrée, fin sautée bornée à 2 s", () => {
     expect(fadePlan(0)).toBeNull();
     expect(fadePlan(1)).toEqual({ overlap: 1000, out: 500, into: 500, cut: 250 });

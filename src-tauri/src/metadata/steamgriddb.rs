@@ -85,6 +85,27 @@ fn all_images(http: &Http, key: &str, kind: MediaKind, game_id: u64) -> Result<V
     Ok(out)
 }
 
+/// Grilles carrées d'un jeu (512 et 1024 px) : elles vont aux boîtes presque carrées
+/// (DS, 3DS, Game Boy, boîtier cristal), là où une grille verticale laisserait des bandes.
+fn square_grids(http: &Http, key: &str, game_id: u64) -> Result<Vec<Image>> {
+    let path = format!("/grids/game/{game_id}?dimensions=512x512,1024x1024&types=static&nsfw=false&humor=false");
+    match call::<Vec<Image>>(http, key, &path) {
+        Err(MetaError::Http { status: 404, .. }) => Ok(Vec::new()),
+        other => other,
+    }
+}
+
+/// Images d'un jeu pour le sélecteur. `square` : ses grilles carrées d'abord.
+fn picker_images(http: &Http, key: &str, kind: MediaKind, game_id: u64, square: bool) -> Result<Vec<Image>> {
+    let mut out = Vec::new();
+    if square && !matches!(kind, MediaKind::Logo | MediaKind::Hero) {
+        // une grille carrée en moins ne doit pas priver des autres images
+        out.extend(square_grids(http, key, game_id).unwrap_or_default());
+    }
+    out.extend(all_images(http, key, kind, game_id)?);
+    Ok(out)
+}
+
 /// Identifiant SteamGridDB d'un lien collé (« steamgriddb.com/game/5532594/grids ») ou d'un nombre.
 pub fn parse_game_ref(text: &str) -> Option<u64> {
     let t = text.trim();
@@ -113,17 +134,19 @@ fn to_candidates(kind: MediaKind, game_id: u64, label: &str, score: f32, imgs: V
             score,
             source_game: Some(game_id),
             console: Some("pc".into()),
+            variant: None,
         })
         .collect()
 }
 
 /// Propositions : par lien ou identifiant SteamGridDB (toutes les images de ce
 /// jeu), sinon par nom (les 4 jeux les plus ressemblants, toutes leurs images).
-pub fn candidates(http: &Http, query: &str, kind: MediaKind) -> Result<Vec<Candidate>> {
+/// `square` : boîte presque carrée, les grilles carrées de chaque jeu passent devant.
+pub fn candidates(http: &Http, query: &str, kind: MediaKind, square: bool) -> Result<Vec<Candidate>> {
     let key = key()?;
     if let Some(id) = parse_game_ref(query) {
         let name = call::<GameInfo>(http, &key, &format!("/games/id/{id}")).map(|g| g.name).unwrap_or_else(|_| format!("Jeu {id}"));
-        return Ok(to_candidates(kind, id, &name, 1.0, all_images(http, &key, kind, id)?));
+        return Ok(to_candidates(kind, id, &name, 1.0, picker_images(http, &key, kind, id, square)?));
     }
     let hits = search(http, query)?;
     let target = name_key(query);
@@ -137,7 +160,7 @@ pub fn candidates(http: &Http, query: &str, kind: MediaKind) -> Result<Vec<Candi
                 let target = &target;
                 s.spawn(move || {
                     let score = similarity(target, &name_key(&hit.name));
-                    all_images(http, key, kind, hit.id).map(|imgs| to_candidates(kind, hit.id, &hit.name, score, imgs))
+                    picker_images(http, key, kind, hit.id, square).map(|imgs| to_candidates(kind, hit.id, &hit.name, score, imgs))
                 })
             })
             .collect();
@@ -242,7 +265,9 @@ pub const IMAGE_HOSTS: [&str; 6] = ["thumbnails.libretro.com", "cdn2.steamgriddb
 /// Les images ne sont téléchargées que depuis les hôtes connus des sources.
 pub fn allowed_image_host(url: &str) -> bool {
     let Ok(u) = reqwest::Url::parse(url) else { return false };
-    u.scheme() == "https" && u.host_str().is_some_and(|h| IMAGE_HOSTS.contains(&h) || crate::metadata::steam_art::allowed_host(h))
+    // GitHub : seulement le miroir de libretro-thumbnails (`libretro_thumbs::mirror_url`)
+    u.scheme() == "https"
+        && (super::libretro_thumbs::is_mirror_url(url) || u.host_str().is_some_and(|h| IMAGE_HOSTS.contains(&h) || crate::metadata::steam_art::allowed_host(h)))
 }
 
 #[cfg(test)]

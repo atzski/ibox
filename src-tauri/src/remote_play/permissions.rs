@@ -79,7 +79,7 @@ impl Profile {
         match self {
             Profile::Spectator => Grants::of(&[View, Audio]),
             Profile::Player => Grants::of(&[View, Audio, Gamepad]),
-            Profile::Collaborator => Grants::of(&[View, Audio, Keyboard, Mouse]),
+            Profile::Collaborator => Grants::of(&[View, Audio, Gamepad, Keyboard, Mouse]),
             Profile::FullControl => Grants::of(&[View, Audio, Gamepad, Keyboard, Mouse, SwitchScreen]),
         }
     }
@@ -398,6 +398,19 @@ mod tests {
         assert_eq!(s.authorize(1, Message::MouseAbs { seq: 1, x: 0, y: 0 }), Err(Denied::Missing(Permission::Mouse)));
         assert_eq!(s.authorize(1, Message::Chat { text: "a".into() }), Err(Denied::Missing(Permission::TextChat)));
         assert_eq!(s.authorize(2, key(0x1E, true)), Err(Denied::UnknownParticipant));
+    }
+
+    /// Le Collaborateur joue aussi à la manette, écran entier ou fenêtre de jeu.
+    #[test]
+    fn collaborator_also_plays_with_a_pad() {
+        for mode in [Mode::DesktopShare, Mode::GameShare] {
+            let mut s = Session::new(mode, []);
+            s.join(1, "ami").unwrap();
+            s.set_profile(1, Profile::Collaborator, false).unwrap();
+            assert!(s.effective(1).has(Permission::Gamepad));
+            s.assign_pad(1, Some(0)).unwrap();
+            assert!(s.authorize(1, pad(0, 1)).is_ok());
+        }
     }
 
     #[test]

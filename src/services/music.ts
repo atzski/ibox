@@ -10,6 +10,17 @@ const LOOKAHEAD = 3;
 const DUCK = 0.25;
 /** Une piste enregistrée est bien plus dense que l'air synthétisé : on la baisse d'autant. */
 const TRACK_GAIN = 0.32;
+/** Fondu entre les deux pistes d'un pack (constante de temps, en secondes). */
+const ALT_FADE = 0.25;
+
+/**
+ * Fin de boucle commune à deux pistes faites pour se fondre (deux arrangements du même air, à moins
+ * d'une seconde près) : sans elle, elles se décaleraient un peu plus à chaque tour. `0` : durées
+ * trop différentes, chacune boucle à sa fin (pure, testée).
+ */
+export function loopEnd(a: number, b: number): number {
+  return Math.abs(a - b) < 1 ? Math.min(a, b) : 0;
+}
 
 /**
  * Ambiance sonore des menus (le nom du fichier et de l'export date de la musique des menus
@@ -61,6 +72,12 @@ class AmbiencePlayer {
     return this.customTrack ?? this.packTrack;
   }
   private trackSource: AudioBufferSourceNode | null = null;
+  /** Seconde piste du pack (la place du thème Wii U), jouée en même temps que la première et fondue avec elle. */
+  private packAlt: AudioBuffer | null = null;
+  private altRequest = 0;
+  private altSource: AudioBufferSourceNode | null = null;
+  private altGains: [GainNode, GainNode] | null = null;
+  private altOn = false;
   /** Change à chaque `setTrack` : une piste encore en lecture pour un pack retiré ne démarre pas. */
   private trackRequest = 0;
   /** Un pack va fournir sa piste : l'air synthétisé se tait en attendant (jamais la musique d'iBox entre-temps). */
@@ -94,6 +111,33 @@ class AmbiencePlayer {
     // la piste est là (ou on revient à l'air d'iBox) : plus d'attente
     this.holding = false;
     this.switchSource();
+  }
+
+  /** Seconde piste du pack (`null` : aucune, la première joue partout). */
+  async setAltTrack(url: string | null): Promise<void> {
+    const mine = ++this.altRequest;
+    let buffer: AudioBuffer | null = null;
+    if (url) {
+      const ctx = this.context();
+      if (!ctx) return;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Piste introuvable : ${url}`);
+      buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+      if (mine !== this.altRequest) return;
+    }
+    if (buffer === this.packAlt) return;
+    this.packAlt = buffer;
+    this.switchSource();
+  }
+
+  /** Passe à la seconde piste, ou revient à la première, en fondu. */
+  setAlt(on: boolean): void {
+    if (this.altOn === on) return;
+    this.altOn = on;
+    const { ctx, altGains } = this;
+    if (!ctx || !altGains) return;
+    altGains[0].gain.setTargetAtTime(on ? 0 : TRACK_GAIN, ctx.currentTime, ALT_FADE);
+    altGains[1].gain.setTargetAtTime(on ? TRACK_GAIN : 0, ctx.currentTime, ALT_FADE);
   }
 
   /** Musique des menus choisie par l'utilisateur (`null` : celle du pack ou l'air d'iBox). */
@@ -140,15 +184,18 @@ class AmbiencePlayer {
   }
 
   private stopTrack(): void {
-    const src = this.trackSource;
-    this.trackSource = null;
-    if (!src) return;
-    try {
-      src.stop();
-    } catch {
-      // déjà arrêtée
+    for (const src of [this.trackSource, this.altSource]) {
+      if (!src) continue;
+      try {
+        src.stop();
+      } catch {
+        // déjà arrêtée
+      }
+      src.disconnect();
     }
-    src.disconnect();
+    this.trackSource = null;
+    this.altSource = null;
+    this.altGains = null;
   }
 
   /**
@@ -277,14 +324,29 @@ class AmbiencePlayer {
     if (this.track) {
       // piste du pack : une seule source en boucle, figée avec le moteur quand il dort
       if (!this.trackSource) {
-        const src = ctx.createBufferSource();
-        src.buffer = this.track;
-        src.loop = true;
-        const gain = ctx.createGain();
-        gain.gain.value = TRACK_GAIN;
-        src.connect(gain).connect(this.bus.master);
-        src.start();
-        this.trackSource = src;
+        const { master } = this.bus;
+        // la seconde piste n'accompagne que celle du pack, pas une musique choisie
+        const alt = this.track === this.packTrack ? this.packAlt : null;
+        const at = ctx.currentTime + 0.05;
+        const end = alt ? loopEnd(this.track.duration, alt.duration) : 0;
+        const play = (buffer: AudioBuffer, level: number) => {
+          const src = ctx.createBufferSource();
+          src.buffer = buffer;
+          src.loop = true;
+          if (end) src.loopEnd = end;
+          const gain = ctx.createGain();
+          gain.gain.value = level;
+          src.connect(gain).connect(master);
+          src.start(at);
+          return { src, gain };
+        };
+        const main = play(this.track, alt && this.altOn ? 0 : TRACK_GAIN);
+        this.trackSource = main.src;
+        if (alt) {
+          const other = play(alt, this.altOn ? TRACK_GAIN : 0);
+          this.altSource = other.src;
+          this.altGains = [main.gain, other.gain];
+        }
       }
       return;
     }

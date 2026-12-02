@@ -10,6 +10,19 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.54",
+    date: "2026-12-02",
+    highlights: [
+      { icon: "front", title: "Les bonnes images pour toutes les consoles", text: "Dans Images du jeu, iBox recommande d’abord les images de la bonne console et au format de sa boîte, pour toutes les consoles et le PC : face, dos, tranche et disque. Les autres sont toutes là, juste en dessous. Les boîtes Game Boy Advance, Game Gear et Saturn prennent leurs vraies proportions. Un jeu japonais ou renommé retrouve aussi les boîtes de ses autres titres : Mario Tennis 64, celles de Mario Tennis." },
+      { icon: "gamepad", title: "Remote Play : la manette du Collaborateur", text: "Un ami Collaborateur joue aussi avec sa manette, en plus du clavier et de la souris. Les sticks de la manette virtuelle sont au centre dès le branchement." },
+      { icon: "power", title: "Démarrer en plein écran avec Windows", text: "Paramètres › Système › Démarrage : quand iBox se lance avec Windows, il peut s’ouvrir directement en plein écran au lieu d’attendre dans la zone de notification." },
+      { icon: "grid", title: "Glissez vos favoris dans l’ordre", text: "Dans l’ordre des favoris et des jeux d’une collection, faites glisser les jeux à la souris ou au doigt. Les flèches restent là pour le clavier et la manette." },
+      { icon: "disc", title: "Music in the Box plus fiable", text: "Le fondu enchaîné revient après une pause de Windows, les grandes playlists défilent mieux, et une commande qui échoue vous le dit." },
+      { icon: "sparkle", title: "Des packs de thème plus riches", text: "Un pack de thème local peut maintenant apporter sa police, son logo, plusieurs sons par geste et un accueil en icônes avec une place où se promènent vos amis. Les thèmes Wii et Wii U s’affichent seulement avec un pack : sans pack, iBox reprend son apparence." },
+      { icon: "download", title: "Les icônes de vos jeux Wii U", text: "Avec l’accueil en icônes, un jeu Wii U en .wua ou en dossier montre son icône et son écran de démarrage, lus dans votre propre fichier. Rien n’est téléchargé." },
+    ],
+  },
+  {
     version: "1.0.53",
     date: "2026-12-02",
     highlights: [

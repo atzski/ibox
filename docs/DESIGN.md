@@ -160,7 +160,12 @@ les polices, les rayons, les ombres, les sons, la forme des icônes, les scènes
 Un thème complet passe par le même contrat (`vars`), avec en plus les jetons de forme, de police
 et de vitrine ci-dessous, et un fichier `styles/themes/<id>.css` pour ce qui n'est pas une valeur
 (survol, focus), sous `html[data-palette="<id>"]`. Premier thème complet : **Wii** (`id: "wii"`,
-`styles/themes/wii.css`), jour et nuit.
+`styles/themes/wii.css`), jour et nuit. Second : **Wii U** (`id: "wiiu"`, `styles/themes/wiiu.css`), dont l'accueil
+est `home: "pad"` (`components/home/PadHome.tsx` : icônes carrées, 5 × 3 par page, rangée de touches en couleurs).
+Un jeu Wii U en `.wua` ou en dossier y montre son icône officielle, et son écran de démarrage au
+lancement, lus dans le fichier du jeu (`src-tauri/src/wiiu_meta.rs`, `services/wiiuImages.ts`).
+Seconde vue, « La place » (`PadPlaza.tsx`, calculs purs dans `plaza.ts`) : F, bouton du haut ou pastille du
+coin. Chaque ami y a son personnage, photo de profil ronde en guise de tête, cliquable (`PlazaFriends.tsx`). Un seul canevas, arrêté hors de l'écran, et en veille ; image fixe en mouvement réduit et en mode allégé.
 
 Un thème peut aussi choisir la **disposition de l'accueil** (`home`) : `tiles` (cases de
 tailles libres, par défaut) ou `channels` (`components/home/ChannelHome.tsx` : chaînes de même
@@ -245,4 +250,4 @@ interface AppTheme {
 - sons : bips synthétisés (le moteur Web Audio actuel suffit, avec d'autres timbres) ;
 - mouvement : peu ou pas de ressort, déplacements nets (le thème choisit ses `SPRING`).
 
-Wii : premier jet codé (`theme/appThemes.ts`, `styles/themes/wii.css`). Rétro : pas encore codé.
+Wii et Wii U : codés (`theme/appThemes.ts`, `styles/themes/`). Rétro : pas encore codé.

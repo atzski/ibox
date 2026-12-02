@@ -46,7 +46,7 @@ import { useLibrary } from "@/services/library";
 import { scheduleManualFetch } from "@/services/manuals";
 import { useLauncher } from "@/services/launcher";
 import { usePlatformArtStore } from "@/services/platformArt";
-import { applyAppTheme } from "@/theme/appThemes";
+import { applyAppTheme, effectiveTheme } from "@/theme/appThemes";
 import { backdropLevel, clearGlassAlpha, glassAlpha } from "@/theme/backdropMix";
 import { loadThemePack } from "@/services/themePack";
 import { useMenuMusicRuntime } from "@/services/menuMusic";
@@ -482,7 +482,7 @@ export function App() {
   }, [backdropVisibility]);
 
   // Palette et taille de l'interface (Paramètres › Apparence, Thèmes)
-  const appTheme = useSettings((s) => s.appTheme ?? "ibox");
+  const appTheme = useSettings(effectiveTheme);
   const uiScale = useSettings((s) => s.uiScale ?? 1);
   // `dark` : sur une WebView ancienne, les light-dark() du thème sont résolus à l'application
   useEffect(() => applyAppTheme(appTheme), [appTheme, dark]);
@@ -512,13 +512,21 @@ export function App() {
   const fullscreen = useSettings((s) => s.fullscreen);
   // aperçu Steam Deck sur PC : fenêtre 1280×800, jamais plein écran
   const preview = usePlatform((p) => p.preview);
-  useEffect(() => void (preview ? undefined : setFullscreen(fullscreen)), [fullscreen, preview]);
+  // lancé par Windows avec « Ouvrir en plein écran au démarrage » : plein écran pour cette session, quel
+  // que soit le réglage ; `null` tant qu'on ne sait pas (la fenêtre naît en plein écran, pas d'aller-retour)
+  const [boot, setBoot] = useState<boolean | null>(null);
+  const bootRef = useRef(boot);
+  bootRef.current = boot;
+  useEffect(() => void shellApi.startedFullscreen().then((v) => setBoot(!!v), () => setBoot(false)), []);
+  useEffect(() => void (preview || boot === null ? undefined : setFullscreen(fullscreen || boot)), [fullscreen, preview, boot]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "F11") return;
       e.preventDefault();
       const { fullscreen: on, set } = useSettings.getState();
-      set("fullscreen", !on);
+      const full = on || !!bootRef.current;
+      setBoot(false);
+      set("fullscreen", !full);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

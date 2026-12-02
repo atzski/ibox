@@ -197,7 +197,7 @@ export function RemotePlaySession() {
             <select className="rounded-lg bg-white px-2 py-1 text-ink" value={profile} onChange={(e) => setProfile(e.target.value as GuestProfile)}>
               <option value="spectator">Spectateur</option>
               <option value="player">Joueur (manette)</option>
-              <option value="collaborator">Collaborateur (clavier, souris)</option>
+              <option value="collaborator">Collaborateur (manette, clavier, souris)</option>
             </select>
           </label>
           {profile !== "spectator" && (

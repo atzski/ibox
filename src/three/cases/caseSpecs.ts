@@ -200,9 +200,9 @@ SPECS.ps5 = keep({ kind: "ps5", width: 1.35, height: 1.71, depth: 0.13, plastic:
 SPECS.xboxseries = keep({ kind: "xbox-series", width: 1.35, height: 1.71, depth: 0.13, plastic: "#1f6b2a", plasticInner: "#287a33", media: BD_DISC, glb: "/models/cases/ps2.glb" });
 // applications Android : même boîtier DVD que le PC (bandeau « ANDROID », art/covers.ts)
 SPECS.android = SPECS.pc;
-for (const id of ["saturn", "dreamcast"]) {
-  SPECS[id] = { ...(SPECS.ps1 as KeepCaseSpec), glb: "/models/cases/ps1.glb" };
-}
+SPECS.dreamcast = { ...(SPECS.ps1 as KeepCaseSpec), glb: "/models/cases/ps1.glb" };
+// Saturn : boîte européenne et américaine, haute (0,60 à 0,71) ; la japonaise (cristal) va sous « Autres formats »
+SPECS.saturn = keep({ kind: "ps2", width: 1.27, height: 1.95, depth: 0.16, plastic: "#16181d", plasticInner: "#22252c", media: DVD_DISC, glb: "/models/cases/ps2.glb" });
 
 /** Tous les modèles GLB de boîtiers (préchargement). */
 export const CASE_MODELS: string[] = Object.values(SPECS).flatMap((s) => (s.model === "keep" && s.glb ? [s.glb] : []));
@@ -253,8 +253,9 @@ const BOXES: Record<string, BoxSpec> = {
   gba: {
     model: "box",
     kind: "cartridge",
-    width: 1.12,
-    height: 1.3,
+    // presque carrée : 1,01 (Europe) à 1,12 (Amérique), mesuré sur LaunchBox
+    width: 1.31,
+    height: 1.26,
     depth: 0.28,
     cardboard: "#ece8df",
     tray: "#f4f1ea",
@@ -278,7 +279,8 @@ BOXES.mastersystem = tallBox("#e9e6e1", "#2b2d33");
 BOXES.megadrive = tallBox("#e6e6e8", "#26282d");
 BOXES.atari2600 = tallBox("#efe6d6", "#2a2b2e");
 BOXES.jaguar = tallBox("#e6e3e3", "#1f2023");
-BOXES.gamegear = { ...BOXES.gb, cartridge: { ...BOXES.gb.cartridge, color: "#2b2d33" } };
+// boîte européenne et américaine, en hauteur comme la Mega Drive (0,72), plus petite
+BOXES.gamegear = { ...tallBox("#e9e6e1", "#2b2d33"), kind: "cartridge", width: 1.15, height: 1.6, depth: 0.26, cartridge: { ...(BOXES.gb as BoxSpec).cartridge, color: "#2b2d33" } };
 
 /** Modèle 3D d'une console (repli : boîtier GameCube générique). */
 export function caseFor(platform: Platform | string): CaseSpec {

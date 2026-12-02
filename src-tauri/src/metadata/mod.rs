@@ -109,6 +109,9 @@ pub struct Candidate {
     pub source_game: Option<u64>,
     /// Console dont l'image habille la boîte (identifiant iBox), si elle est connue.
     pub console: Option<String>,
+    /// Origine particulière de l'image : « reconstructed » (boîte reconstituée) ou « fanart »
+    /// (création de fan) ; absente pour un vrai scan ou une image officielle.
+    pub variant: Option<&'static str>,
 }
 
 /// Réglages transmis par l'interface (les clés restent dans le coffre Windows).

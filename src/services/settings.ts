@@ -135,6 +135,13 @@ export interface SettingsState {
   appTheme: string;
   /** Pack de thème local actif (identifiant, `services/themePack.ts`) ; absent : thème par défaut. */
   themePack?: string | null;
+  /**
+   * Le pack actif a ses images du mode sombre (`packSupportsDark`, `services/themePack.ts`) ;
+   * sinon iBox reste en clair tant qu'il est actif (`useIsDark`), sans toucher au réglage `theme`.
+   */
+  themePackDark?: boolean;
+  /** Thème déclaré par le pack choisi, s'il est bien installé (sinon `null`) : seul lui ouvre un thème réservé aux packs. */
+  themePackTheme?: string | null;
   /** Musique des menus choisie (fichier gardé par `menu_music.rs`, `services/menuMusic.ts`) ; absent : celle du pack ou d'iBox. */
   menuMusic?: string | null;
   /** Nom du fichier d'origine de `menuMusic`, pour l'afficher. */

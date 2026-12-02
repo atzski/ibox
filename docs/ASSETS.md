@@ -90,8 +90,11 @@ Switch, Switch 2, PC, PS1, PS2, PSP.
 - **Sélecteur d'images d'un jeu** (`MediaModal.tsx`, `metadata/formats.rs`, `domain/coverFormats.ts`) :
   choix du **format de la boîte** (console du jeu par défaut, consoles où iiDB a des jaquettes du
   jeu, « Autre console… »). Ordre : image trouvée par iBox au départ (`media.auto_source/auto_ref`,
-  migration 020), galerie iiDB du format choisi, vraies boîtes libretro/LaunchBox de cette console,
-  Steam et SteamGridDB (format PC, ou console du jeu), puis iiDB des autres consoles. Le jeu est
+  migration 020), galerie iiDB du format choisi, vraies boîtes libretro/LaunchBox de cette console
+  (toutes les consoles depuis la 1.0.54 ; puis boîtes reconstituées et créations de fans),
+  Steam et SteamGridDB (format PC, ou console du jeu), puis iiDB des autres consoles. Les images
+  qui n'ont pas les proportions de la boîte sont rangées à part, sous « Autres formats »
+  (`domain/coverFit.ts`) ; tableau console par console dans docs/PROVIDERS.md. Le jeu est
   reconnu par iiDB à la demande s'il ne l'a jamais été. (Retiré par erreur le 13/11/2026, rétabli en 1.0.40.)
 - Crédit « Images : iiDB (iisu.network) » sur les fiches concernées.
 

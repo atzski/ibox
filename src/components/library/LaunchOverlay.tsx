@@ -12,11 +12,15 @@ import { input } from "@/input/InputController";
 import { consoleInfo } from "@/domain/platformCatalog";
 import { capabilities } from "@/services/capabilities";
 import { usePlatform } from "@/services/platform";
+import { useSettings } from "@/services/settings";
+import { effectiveTheme } from "@/theme/appThemes";
+import { useWiiuImage } from "@/services/wiiuImages";
 
 /**
  * Transition de lancement : la jaquette s'avance, le disque en sort et tourne,
  * puis l'émulateur démarre. Désactivable (Paramètres › Animation de lancement)
  * et absente en mode « animations réduites ». Affiche aussi les erreurs.
+ * Thème Wii U : l'écran de démarrage officiel d'un jeu Wii U prend toute la place, en fondu (0,25 s).
  */
 export function LaunchOverlay() {
   const { phase, current, error, dismiss } = useLauncher();
@@ -84,6 +88,8 @@ export function LaunchOverlay() {
 
   const animating = phase === "animating" || phase === "starting" || (phase === "running" && celebrate);
   const showLaunch = animating && !!game && wasAnimated;
+  const padTheme = useSettings((s) => effectiveTheme(s) === "wiiu");
+  const boot = useWiiuImage(game, "boot", padTheme && showLaunch);
 
   return (
     <AnimatePresence>
@@ -95,6 +101,16 @@ export function LaunchOverlay() {
           exit={{ opacity: 0, transition: { duration: 0.5 } }}
           className="fixed inset-0 z-[60] grid place-items-center bg-[color-mix(in_oklab,var(--ibox-cream)_94%,transparent)]"
         >
+          {boot && (
+            <motion.img
+              src={boot}
+              alt=""
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.25, ease: "linear" }}
+              className="absolute inset-0 z-[1] size-full bg-[#000000] object-contain"
+            />
+          )}
           <div className="relative flex flex-col items-center">
             <div className="relative h-[22rem] w-[30rem]">
               {/* disque qui sort de derrière la jaquette */}

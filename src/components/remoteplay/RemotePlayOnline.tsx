@@ -104,7 +104,7 @@ function NotEnabled({ onClose }: { onClose: () => void }) {
 const PROFILES: { id: GuestProfile; label: string; note: string }[] = [
   { id: "spectator", label: "Spectateur", note: "Regarde seulement : aucune commande." },
   { id: "player", label: "Joueur", note: "Joue avec sa manette sur ce PC." },
-  { id: "collaborator", label: "Collaborateur", note: "Clavier et souris sur l'écran partagé (pas sur une fenêtre de jeu)." },
+  { id: "collaborator", label: "Collaborateur", note: "Joue avec sa manette et utilise le clavier et la souris de ce PC." },
 ];
 
 /** Case à cocher iBox : toute la carte se coche (souris, clavier, manette). */

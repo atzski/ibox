@@ -93,7 +93,9 @@ export const LEGAL: LegalSection[] = [
           "ed25519-dalek — BSD 3-Clause",
           "vigem-client — MIT ; pilote ViGEmBus — BSD 3-Clause",
           "sevenz-rust2 — Apache 2.0",
+          "ruzstd — MIT",
           "Polices Nunito, Fredoka et Cal Sans — SIL Open Font License 1.1",
+          "Police Noto Sans JP — SIL Open Font License 1.1",
         ],
       },
       {

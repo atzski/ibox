@@ -5,7 +5,7 @@ vi.mock("./settings", () => ({ useSettings: { getState: () => ({ appTheme: "wii"
 vi.mock("./native", () => ({ isTauri: () => false }));
 vi.mock("./music", () => ({ music: { setTrack: vi.fn(async () => undefined), duck: () => () => undefined } }));
 
-const { parseManifest } = await import("./themePack");
+const { parseManifest, packSupportsDark } = await import("./themePack");
 
 describe("pack de thème local", () => {
   it("lit un pack.json complet", () => {
@@ -44,6 +44,26 @@ describe("pack de thème local", () => {
   it("lit les jingles d'écran, en ignorant les clés douteuses", () => {
     const m = parseManifest(JSON.stringify({ jingles: { settings: "music/t.mp3", friends: "music/m.mp3", "../x": "y.mp3", vide: "" } }))!;
     expect(m.jingles).toEqual({ settings: "music/t.mp3", friends: "music/m.mp3" });
+  });
+
+  it("lit les images du mode sombre, mêmes emplacements et mêmes règles que les images", () => {
+    const m = parseManifest(JSON.stringify({
+      images: { background: "images/fond.png", buttonMain: "images/touche.png" },
+      imagesDark: { background: "images/dark/fond.png", channelEmpty: ["a.png", "b.png"], inconnu: "x.png", clock1: 42 },
+    }))!;
+    expect(m.imagesDark).toEqual({ background: "images/dark/fond.png", channelEmpty: ["a.png", "b.png"] });
+    expect(parseManifest("{}")!.imagesDark).toEqual({});
+  });
+
+  it("un pack suit le mode sombre seulement si ses images montrées telles quelles ont leur version sombre", () => {
+    const pack = (o: object) => parseManifest(JSON.stringify(o))!;
+    // sons, pochoirs, chaînes vides : rien à redessiner
+    expect(packSupportsDark(pack({ sounds: { move: "m.wav" } }))).toBe(true);
+    expect(packSupportsDark(pack({ images: { clock0: "0.png", channelEmpty: "e.png", channelShape: "s.png", arrowLeft: "g.png" } }))).toBe(true);
+    // fond ou touche ronde clairs, sans version sombre : le pack reste en clair
+    expect(packSupportsDark(pack({ images: { background: "fond.png" } }))).toBe(false);
+    expect(packSupportsDark(pack({ images: { background: "fond.png", buttonMain: "t.png" }, imagesDark: { background: "d/fond.png" } }))).toBe(false);
+    expect(packSupportsDark(pack({ images: { background: "fond.png", buttonMain: "t.png", buttonRound: "r.png" }, imagesDark: { background: "d/fond.png", buttonMain: "d/t.png", buttonRound: "d/r.png" } }))).toBe(true);
   });
 
   it("refuse un pack.json illisible", () => {

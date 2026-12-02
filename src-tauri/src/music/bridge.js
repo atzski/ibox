@@ -7,7 +7,7 @@
 
   var P = ytmParse;
   var results = {};
-  var VERSION = 14;
+  var VERSION = 17;
   /** Pages lues au plus pour une playlist (environ 100 titres par page). */
   var MAX_PAGES = 10;
 
@@ -156,6 +156,32 @@
   function store(key, value) {
     try { if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, String(value)); } catch (e) { /* stockage refusé */ }
   }
+  var VOLUME_KEY = 'ibox.music.volume';
+  var preferredVolume = stored(VOLUME_KEY);
+  preferredVolume = preferredVolume != null && /^\d+(\.\d+)?$/.test(preferredVolume) && Number(preferredVolume) <= 100
+    ? Number(preferredVolume) : null;
+
+  function rememberVolume(p) {
+    if (preferredVolume != null || !p || !p.getVolume) return;
+    var v = fade.user != null ? fade.user : fade.lost != null ? fade.lost : p.getVolume();
+    if (typeof v !== 'number' || !isFinite(v) || v < 0 || v > 100) return;
+    preferredVolume = v;
+    store(VOLUME_KEY, v);
+  }
+
+  function restoreVolume(p) {
+    if (preferredVolume == null || fade.user != null || fade.lost != null || !p || !p.getVolume || !p.setVolume) return;
+    if (Math.abs(p.getVolume() - preferredVolume) > 0.5) p.setVolume(preferredVolume);
+  }
+
+  // Le lecteur peut recréer sa balise vidéo ou réappliquer son propre volume après la navigation.
+  if (document.addEventListener) ['loadstart', 'loadedmetadata', 'play', 'volumechange'].forEach(function (name) {
+    document.addEventListener(name, function (e) {
+      var p = player();
+      if (p && p.contains && p.contains(e.target)) restoreVolume(p);
+    }, true);
+  });
+
   function ms(v, max) { v = Number(v); return v > 0 && isFinite(v) ? Math.min(v, max) : 0; }
   function cleanPlan(p) {
     var out = p ? ms(p.out, 30000) : 0;
@@ -216,7 +242,7 @@
     if (fade.user == null) {
       // on commence à baisser : le volume de l'utilisateur est mis de côté (et noté, au cas où
       // la page serait rechargée ou iBox fermé en plein fondu)
-      fade.user = fade.lost != null ? fade.lost : p.getVolume();
+      fade.user = preferredVolume != null ? preferredVolume : fade.lost != null ? fade.lost : p.getVolume();
       fade.lost = null;
       store(FADE_USER_KEY, fade.user);
     }
@@ -294,6 +320,7 @@
       ms.setActionHandler = function (action, handler) {
         if (typeof handler !== 'function') return set(action, handler);
         return set(action, function (details) {
+          if (action === 'pause') watchMain.systemPause = Date.now();
           note('ordre du système : ' + action + (details && details.seekTime != null ? ' à ' + Number(details.seekTime).toFixed(1) : ''));
           return handler.apply(this, arguments);
         });
@@ -313,6 +340,7 @@
   // Repli automatique sur le fondu simple : cadre impossible, publicités dans l'écho, ou compte
   // qui met une lecture en pause quand l'autre démarre (« utilisé à un autre endroit »).
   var ECHO_KEY = 'ibox.fade.echo', ECHO_PREP = 12000, ECHO_IDLE = 180000, ECHO_RETRY = 86400000;
+  var SYSTEM_PAUSE_WINDOW = 6000;
   // fondu enchaîné interrompu (déplacement, écho arrêté trop tôt) : l'écho s'éteint et le titre en
   // cours rejoint son plein volume en courbe, sur ces durées (ms), jamais d'un saut
   var CROSS_ABORT = 800, CROSS_RECOVER = 1000;
@@ -328,6 +356,7 @@
     norm: 1,        // volume de la balise / volume du lecteur, pour le titre en cours
     lat: 0.5,       // temps (s) entre « suivant » et le son du nouveau titre, appris à chaque fondu
     failed: null,   // raison du repli : 'compte', 'pub', 'indisponible'
+    retryAt: 0,
     ads: 0,
     userPause: 0,   // dernière pause demandée par l'utilisateur
     route: null,    // son de l'écho par Web Audio : {ctx, gain, el, win}
@@ -337,9 +366,19 @@
     var s = null;
     try { s = JSON.parse(stored(ECHO_KEY) || 'null'); } catch (e) { s = null; }
     // un compte ou des publicités qui empêchaient l'écho : on réessaie au bout d'un jour
-    if (s && typeof s.reason === 'string' && Date.now() - Number(s.at) < ECHO_RETRY) echo.failed = s.reason;
-    else store(ECHO_KEY, null);
+    if (s && (s.reason === 'pub' || (s.reason === 'compte' && s.version === 2)) && Number(s.at) + ECHO_RETRY > Date.now()) {
+      echo.failed = s.reason;
+      echo.retryAt = Number(s.at) + ECHO_RETRY;
+    } else store(ECHO_KEY, null);
   })();
+  function recentSystemPause(now) {
+    return watchMain.systemPause != null && now - watchMain.systemPause < SYSTEM_PAUSE_WINDOW;
+  }
+  function rememberEchoFailure(reason, now) {
+    echo.failed = reason;
+    echo.retryAt = now + ECHO_RETRY;
+    store(ECHO_KEY, JSON.stringify({ reason: reason, at: now, version: 2 }));
+  }
   function riseAt(x) {
     if (!(x > 0)) return 0;
     if (x >= 1) return 1;
@@ -510,7 +549,7 @@
   function echoFail(reason, keep) {
     note('écho : repli sur le fondu simple (' + reason + ')');
     echo.failed = reason;
-    if (keep) store(ECHO_KEY, JSON.stringify({ reason: reason, at: Date.now() }));
+    if (keep) rememberEchoFailure(reason, Date.now());
     echoStop(true);
   }
   // volume de l'écho pour un gain ``g`` : celui de l'utilisateur, à la normalisation du titre près
@@ -591,6 +630,12 @@
   // fondu simple garde la main (pas de fondu enchaîné en cours).
   function crossStep(p, st, id, pos, dur, now) {
     var cfg = fade.cfg, j = echo.job;
+    if (echo.retryAt && now >= echo.retryAt) {
+      echo.failed = null;
+      echo.retryAt = 0;
+      echo.ads = 0;
+      store(ECHO_KEY, null);
+    }
     if (st === 1 || st === 3) echo.used = now;
     // repli décidé en plein fondu : le titre en cours finit d'abord de remonter (plus bas)
     var finishing = j && (j.phase === 'cross' || j.phase === 'abort') && j.recover;
@@ -665,11 +710,18 @@
       }
       if (st === 2) {
         if (now - echo.userPause < 2000) { echoStop(false); return null; }
+        if (recentSystemPause(now)) { echoStop(false); return null; }
         // le lecteur s'est mis en pause tout seul quand l'écho a démarré : le compte n'accepte
         // qu'une lecture à la fois. La musique repart, le fondu simple prend le relais.
         if (j.started) { echoFail('compte', true); p.playVideo(); return null; }
       }
-      if (es === 2 && j.started) { echoFail('compte', true); return null; }
+      if (es === 2 && j.started) {
+        if (recentSystemPause(now)) {
+          echo.skip = { id: id, since: fade.since };
+          echoStop(false);
+        } else echoFail('compte', true);
+        return null;
+      }
       if (!echoRouted() && !echoRoute()) { echo.skip = { id: id, since: fade.since }; note('écho : son non branché, fondu simple'); echoStop(false); return null; }
       echoGain(0, true);
       if (es === 1) {
@@ -789,10 +841,10 @@
     if (echo.speaking) {
       var x = j.S ? Math.max(0, (et - j.et0) / j.S) : 0;
       if (es === 2 && st !== 2 && now - echo.userPause > 2000) {
-        // le compte a mis l'écho en pause : repli durable, mais le titre en cours remonte en courbe
-        echo.failed = 'compte';
-        store(ECHO_KEY, JSON.stringify({ reason: 'compte', at: now }));
-        crossRecover(j, now, 'mis en pause par le compte');
+        // Une pause du système pendant la transition ne prouve pas une limite du compte.
+        var systemPause = recentSystemPause(now);
+        if (!systemPause) rememberEchoFailure('compte', now);
+        crossRecover(j, now, systemPause ? 'pause système pendant le fondu' : 'mis en pause par le compte');
       } else if (x >= 0.98) echoHalt();
       // un peu avant la fin du fichier : arrêté avant que YouTube ne fasse quoi que ce soit après
       else if (es === 0 || et >= j.end - 0.3 || (es === 3 && now - (j.stall || (j.stall = now)) > 2000)) {
@@ -991,12 +1043,24 @@
   }
   // pause et reprise : pendant un fondu enchaîné, l'écho suit le lecteur
   function pauseAll(p) {
+    navigationRevision++;
+    if (navigationTarget) pauseDuringNavigationUntil = Date.now() + 8000;
+    navigationTarget = null;
+    if (fade.hold && fade.hold.run) {
+      fade.hold = null;
+      fadeRelease(p);
+    }
+    userPaused = true;
+    resumeGuard = null;
     echo.userPause = Date.now();
     p.pauseVideo();
     var ep = echo.job && echo.speaking ? echoPlayer() : null;
     if (ep) ep.pauseVideo();
   }
   function playAll(p) {
+    userPaused = false;
+    pauseDuringNavigationUntil = 0;
+    restoreVolume(p);
     p.playVideo();
     var ep = echo.job && echo.speaking ? echoPlayer() : null;
     if (ep && ep.getPlayerState() === 2) ep.playVideo();
@@ -1005,12 +1069,20 @@
     return echo.failed || (fade.cfg && fade.cfg.cross ? 'ok' : null);
   }
   // passage manuel (suivant, précédent, autre titre) : courte sortie, l'action, courte entrée
-  function fadeThen(run) {
+  function fadeThen(run, relative) {
     var p = player();
+    navigationRevision++;
+    navigationTarget = null;
+    pauseDuringNavigationUntil = 0;
+    rememberVolume(p);
     crossAbort();
-    runHeld();
+    if (fade.hold && fade.hold.run) {
+      if (relative && fade.hold.relative) runHeld();
+      else fade.hold = null;
+    }
+    userPaused = false;
     if (!fade.cfg || !fade.cfg.base || !p || !p.getPlayerState || p.getPlayerState() !== 1 || adPlaying(p)) return run();
-    fade.hold = { manual: true, run: run, until: 0 };
+    fade.hold = { manual: true, run: run, until: 0, relative: relative };
     // la sortie part de maintenant (et non du dernier calcul, parfois vieux d'un quart de seconde)
     fade.at = Date.now();
     if (fade.timer != null) clearTimeout(fade.timer);
@@ -1042,19 +1114,19 @@
   };
   function autoWanted() {
     var r = repeatMode();
-    return auto.on && r !== 'one' && r !== 'all';
+    return auto.on && !userPaused && r !== 'one' && r !== 'all';
   }
   // file du titre `id` (une requête par titre), puis la suite si elle s'arrête après lui
   function autoLoad(p, id) {
     var list = (p.getPlaylistId && p.getPlaylistId()) || null;
-    if (auto.id === id && auto.listId === list && auto.info) return Promise.resolve(auto.info);
     if (auto.id === id && auto.listId === list && auto.loading) return auto.loading;
+    if (auto.id === id && auto.listId === list && auto.info) return Promise.resolve(auto.info);
     auto.id = id; auto.listId = list; auto.info = null; auto.list = null;
     var body = { videoId: id, isAudioOnly: true };
     if (list) body.playlistId = list;
-    auto.loading = innertube('next', body).then(function (json) {
+    var request = innertube('next', body).then(function (json) {
       var info = P.queueInfo(json);
-      if (auto.id !== id) return info;
+      if (auto.loading !== request) return info;
       auto.info = info;
       var at = -1;
       info.items.forEach(function (q, i) { if (q.selected) at = i; });
@@ -1067,16 +1139,19 @@
       var b = { videoId: id, playlistId: mix.playlistId, isAudioOnly: true };
       if (mix.params) b.params = mix.params;
       return innertube('next', b).then(function (j2) {
-        if (auto.id !== id) return info;
+        if (auto.loading !== request) return info;
         var items = P.queue(j2).filter(function (q) { return !seen[q.videoId]; }).slice(0, 25);
         if (items.length) auto.list = { id: id, playlistId: mix.playlistId, params: mix.params, items: items, used: false };
         return info;
       });
-    }, function () { return { items: [], more: false, automix: null }; }).then(function (info) {
-      if (auto.id === id) auto.loading = null;
-      return info;
+    }).catch(function () {
+      if (auto.loading === request) auto.info = null;
+      return { items: [], more: false, automix: null };
+    }).finally(function () {
+      if (auto.loading === request) auto.loading = null;
     });
-    return auto.loading;
+    auto.loading = request;
+    return request;
   }
   // ——— File du lecteur ———
   // La vraie file de YouTube Music, celle que « suivant » parcourt, lue dans l'état de la page.
@@ -1111,6 +1186,7 @@
   // passe au titre suivant : la suite automatique quand la file est finie, sinon « suivant »
   function advance(p) {
     var d = p.getVideoData ? p.getVideoData() : {}, a = auto.list;
+    rememberVolume(p);
     // un titre ajouté à la file passe avant la suite automatique
     watchMain.asked = Date.now();
     if (a && a.id === d.video_id && !a.used && autoWanted() && !clientAhead()) {
@@ -1123,6 +1199,7 @@
     }
     note('le pont passe au titre suivant');
     p.nextVideo();
+    restoreVolume(player());
     return 'next';
   }
   // veille légère, fondu ou pas : la file du titre est lue à son début ; à sa fin, si rien n'a
@@ -1131,16 +1208,19 @@
     try {
       var p = player();
       // note en continu le dernier instant où la musique s'entendait (voir heardState)
-      if (p && p.getPlayerState) { heardState(p); resumeWatch(p); watchMainTick(p); }
+      if (p && p.getPlayerState) { restoreVolume(p); heardState(p); resumeWatch(p); watchMainTick(p); }
       echoWatch();
       if (!p || !p.getPlayerState || !auto.on || adPlaying(p)) return;
       var st = p.getPlayerState(), d = p.getVideoData ? p.getVideoData() : {}, id = d && d.video_id;
       if (!id) return;
-      if ((st === 1 || st === 2) && (auto.id !== id || auto.listId !== ((p.getPlaylistId && p.getPlaylistId()) || null))) autoLoad(p, id);
+      if ((st === 1 || st === 2 || st === 0) && !auto.info && !auto.loading && Date.now() >= (auto.retryAt || 0)) {
+        auto.retryAt = Date.now() + 5000;
+        autoLoad(p, id);
+      } else if ((st === 1 || st === 2) && (auto.id !== id || auto.listId !== ((p.getPlaylistId && p.getPlaylistId()) || null))) autoLoad(p, id);
       if (st !== 0) { auto.ended = null; return; }
       if (!auto.ended || auto.ended.id !== id) { auto.ended = { id: id, at: Date.now() }; return; }
       // un court instant d'abord : si YouTube Music enchaîne de lui-même, le titre aura déjà changé
-      if (Date.now() - auto.ended.at > 900 && auto.list && auto.list.id === id && !auto.list.used && !clientAhead()) {
+      if (Date.now() - auto.ended.at > 900 && !navigationTarget && autoWanted() && auto.list && auto.list.id === id && !auto.list.used && !clientAhead()) {
         auto.ended = null;
         advance(p);
       }
@@ -1164,6 +1244,10 @@
   function state() {
     var p = player(), m = navigator.mediaSession && navigator.mediaSession.metadata;
     fadeRecover(p);
+    restoreVolume(p);
+    if (navigationTarget && p && p.getPlayerState && p.getPlayerState() === 1 && matchesTarget(p, navigationTarget)) {
+      navigationTarget = null;
+    }
     var art = m && m.artwork && m.artwork.length ? m.artwork[m.artwork.length - 1].src : null;
     var data = p && p.getVideoData ? p.getVideoData() : {};
     if (cfg('LOGGED_IN')) refreshLike(data.video_id);
@@ -1183,7 +1267,7 @@
       position: p && p.getCurrentTime ? p.getCurrentTime() : 0,
       duration: p && p.getDuration ? trackDuration(p) : 0,
       // pendant un fondu : le volume choisi par l'utilisateur, pas celui de la rampe
-      volume: fade.user != null ? fade.user : fade.lost != null ? fade.lost : p && p.getVolume ? p.getVolume() : null,
+      volume: preferredVolume != null ? preferredVolume : fade.user != null ? fade.user : fade.lost != null ? fade.lost : p && p.getVolume ? p.getVolume() : null,
       muted: p && p.isMuted ? p.isMuted() : null,
       liked: data.video_id && likes[data.video_id] != null ? likes[data.video_id] : null,
       shuffle: shuffleState(),
@@ -1199,29 +1283,80 @@
     if (!p || !p.getPlayerState) throw new Error('lecteur-absent');
     return p;
   }
+  var navigationRevision = 0;
+  var userPaused = false;
+  var navigationTarget = null;
+  var pauseDuringNavigationUntil = 0;
+  var controlledUnloadUntil = 0;
+
+  if (window.addEventListener) {
+    // Le pont est injecté avant les scripts de la page. Ce garde ne couvre que son repli
+    // vers /watch et expire si le navigateur n'effectue pas la navigation.
+    window.addEventListener('beforeunload', function (event) {
+      if (controlledUnloadUntil && Date.now() <= controlledUnloadUntil) {
+        controlledUnloadUntil = 0;
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  }
+  if (document.addEventListener) {
+    document.addEventListener('play', function (event) {
+      if (!userPaused || Date.now() >= pauseDuringNavigationUntil) return;
+      var p = player();
+      if (p && p.contains && p.contains(event.target)) p.pauseVideo();
+    }, true);
+  }
+  function matchesTarget(p, want) {
+    if (!p) return false;
+    var now = p.getVideoData ? p.getVideoData().video_id : null;
+    var list = p.getPlaylistId ? p.getPlaylistId() : null;
+    var index = p.getPlaylistIndex ? p.getPlaylistIndex() : null;
+    return !!now && (!want.videoId || now === want.videoId)
+      && (!want.playlistId || list === String(want.playlistId).replace(/^VL/, ''))
+      && (typeof want.index !== 'number' || index == null || index === want.index);
+  }
   function navigate(endpoint, href) {
+    var revision = ++navigationRevision;
+    var want = endpoint.watchEndpoint || {};
+    navigationTarget = want;
+    rememberVolume(player());
     var app = document.querySelector('ytmusic-app');
     if (app) app.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint: endpoint } }));
+    restoreVolume(player());
     // Repli : rechargement complet si la navigation interne n'a rien donné.
-    var want = endpoint.watchEndpoint && endpoint.watchEndpoint.videoId;
     setTimeout(function () {
-      var p = player(), now = p && p.getVideoData ? p.getVideoData().video_id : null;
-      if (!app || (want && now !== want)) location.href = href;
+      if (revision !== navigationRevision) return;
+      if (app && matchesTarget(player(), want)) return;
+      if (!/^\/watch\?/.test(href) || userPaused) return;
+      controlledUnloadUntil = Date.now() + 1000;
+      note('repli de navigation du lecteur');
+      location.href = href;
     }, 2500);
+    setTimeout(function () {
+      if (revision === navigationRevision) navigationTarget = null;
+    }, 8000);
   }
 
   // « Vidéo mise en pause. Continuer ? » : apparaît après une longue écoute sans interaction (dans
   // iBox, personne ne touche jamais cette page), souvent au démarrage d'un titre. Le bouton est
   // cliqué, et la lecture relancée si le clic n'a pas suffi (sauf pause demandée par l'utilisateur).
+  var answeredPrompt = null;
   setInterval(function () {
     var d = document.querySelector('ytmusic-you-there-renderer');
-    if (d && d.offsetParent !== null) {
+    if (!d || d.offsetParent === null) {
+      answeredPrompt = null;
+      return;
+    }
+    if (!userPaused && answeredPrompt !== d) {
       var b = d.querySelector('button, tp-yt-paper-button, yt-button-renderer');
+      if (!b) return;
+      answeredPrompt = d;
+      var revision = navigationRevision;
       note('« Vous écoutez toujours ? » : réponse donnée');
-      if (b) b.click();
+      b.click();
       setTimeout(function () {
         var p = player();
-        if (p && p.getPlayerState && p.getPlayerState() === 2 && Date.now() - echo.userPause > 3000) p.playVideo();
+        if (revision === navigationRevision && !userPaused && p && p.getPlayerState && p.getPlayerState() === 2 && Date.now() - echo.userPause > 3000) p.playVideo();
       }, 400);
     }
   }, 1000);
@@ -1232,7 +1367,7 @@
   var resumeGuard = null;
   function resumeWatch(p) {
     var g = resumeGuard, now = Date.now();
-    if (!g) return;
+    if (!g || userPaused) return;
     if (now > g.until) { resumeGuard = null; return; }
     if (p.getPlayerState() !== 2) { g.pausedAt = 0; g.user = false; return; }
     // une pause demandée par l'utilisateur (dans les 3 s qui la précèdent) n'est jamais relancée
@@ -1279,15 +1414,27 @@
 
   var COMMANDS = {
     state: function () { return state(); },
-    toggle: function () { var p = needPlayer(); asked('lecture/pause'); if (p.getPlayerState() === 1) pauseAll(p); else playAll(p); return true; },
+    playbackTarget: function (a) {
+      var p = player();
+      return !!a && !!p && matchesTarget(p, a) && p.getPlayerState && p.getPlayerState() === 1;
+    },
+    toggle: function () {
+      var p = needPlayer(), st = p.getPlayerState();
+      asked('lecture/pause');
+      if (!userPaused && (st === 1 || st === 3 || navigationTarget || (fade.hold && fade.hold.run))) pauseAll(p);
+      else playAll(p);
+      return true;
+    },
     play: function () { asked('lecture'); playAll(needPlayer()); return true; },
     pause: function () { asked('pause'); pauseAll(needPlayer()); return true; },
     // au bout de la file, « suivant » passe à la suite automatique (titres proches)
-    next: function () { needPlayer(); asked('suivant'); fadeThen(function () { watchMain.asked = Date.now(); advance(needPlayer()); }); return true; },
-    prev: function () { needPlayer(); asked('précédent'); fadeThen(function () { watchMain.asked = Date.now(); needPlayer().previousVideo(); }); return true; },
+    next: function () { needPlayer(); asked('suivant'); fadeThen(function () { watchMain.asked = Date.now(); advance(needPlayer()); }, true); return true; },
+    prev: function () { needPlayer(); asked('précédent'); fadeThen(function () { watchMain.asked = Date.now(); needPlayer().previousVideo(); restoreVolume(player()); }, true); return true; },
     seek: function (a) { var p = needPlayer(); asked('déplacement à ' + (Number(a && a.seconds) || 0).toFixed(1)); crossAbort(); p.seekTo(Number(a && a.seconds) || 0, true); return true; },
     volume: function (a) {
       var p = needPlayer(), v = Math.max(0, Math.min(100, Number(a && a.value) || 0));
+      preferredVolume = v;
+      store(VOLUME_KEY, v);
       // un choix de l'utilisateur prime sur tout volume « à rendre »
       fade.lost = null;
       if (fade.user != null) {
@@ -1429,10 +1576,16 @@
     queuePlay: function (a) {
       var c = clientQueue(), i = Number(a && a.index), id = String((a && a.videoId) || '');
       var item = c && c.items[i], r = item && P.panelVideo(item);
-      // la file a changé entre-temps : le titre est lancé seul
-      if (!r || r.videoId !== id) return COMMANDS.playItem({ videoId: id });
+      if (!r || r.videoId !== id) throw new Error('file-modifiee');
       asked('titre de la file');
-      fadeThen(function () { watchMain.asked = Date.now(); c.svc.selectQueueItem(item); });
+      fadeThen(function () {
+        var current = clientQueue();
+        var selected = current && current.items[i];
+        if (!selected || P.panelVideo(selected)?.videoId !== id) return;
+        watchMain.asked = Date.now();
+        current.svc.selectQueueItem(selected);
+        restoreVolume(player());
+      });
       return true;
     },
     // suite automatique : {on} ; rend l'état retenu

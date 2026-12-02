@@ -1,9 +1,9 @@
 import { EASE as EASES, SPRING, TWEEN } from "@/motion/tokens";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { animate, AnimatePresence, motion, useAnimationFrame, useMotionValue, useSpring, useTransform } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { DEFAULT_POSITION, FADE_MAX_S, cardAlbum, compactSize, crossNote, formatTime, loadPlaylist, lyricsLineAt, lyricsProgress, lyricsSynced, music, parseFade, parseLaunches, placeCard, positionAt, positionOf, pushLaunch, radioOf, seekBy, setTransitionFade, stepFade, transitionFade, upNext, type Album, type AlbumPage, type Artist, type ArtistCard, type ArtistPage, type ArtistRef, type CrossStatus, type FadeSettings, type Launch, type Lyrics, type MusicAction, type MusicState, type Playlist, type QueueItem, type Track } from "@/services/musicBox";
+import { DEFAULT_POSITION, FADE_MAX_S, cardAlbum, compactSize, formatTime, loadPlaylist, lyricsLineAt, lyricsProgress, lyricsSynced, music, parseFade, parseLaunches, placeCard, positionAt, positionOf, pushLaunch, radioOf, seekBy, setTransitionFade, stepFade, transitionFade, upNext, type Album, type AlbumPage, type Artist, type ArtistCard, type ArtistPage, type ArtistRef, type FadeSettings, type Launch, type Lyrics, type MusicAction, type MusicState, type Playlist, type QueueItem, type Track } from "@/services/musicBox";
 import { sound } from "@/services/sound";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { Switch } from "@/components/ui/Switch";
@@ -12,6 +12,7 @@ import { input } from "@/input/InputController";
 import { useBack } from "@/input/useInput";
 import { useSettings } from "@/services/settings";
 import { Logo } from "./Logo";
+import { confirmPlayback, playbackCommands, type PlaybackTarget } from "@/services/musicBox";
 
 const MINI_W = 380;
 /** Mode réduit : une barre fine, de taille fixe (la carte s'y anime d'un seul geste). */
@@ -152,6 +153,9 @@ export function MusicWindow() {
   const [open, setOpen] = useState(true);
   const [view, setView] = useState<View>("mini");
   const [error, setError] = useState<string | null>(null);
+  const [launching, setLaunching] = useState(false);
+  const launchSequence = useRef(0);
+  const [sendPlayback] = useState(playbackCommands);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[] | null>(cachedPlaylists);
   const [listsError, setListsError] = useState<string | null>(null);
@@ -165,8 +169,6 @@ export function MusicWindow() {
   /** Fondus entre les titres ; `fadeOld` : le plugin installé est trop ancien pour les faire. */
   const [fade, setFade] = useState<FadeSettings>(readFade);
   const [fadeOld, setFadeOld] = useState(false);
-  /** Fondu enchaîné : « ok », ou la raison du repli sur le fondu simple (rendue par le pont). */
-  const [cross, setCross] = useState<CrossStatus | null>(null);
   /** Suite automatique ; `autoplayOld` : le plugin installé ne la connaît pas (réglage caché). */
   const [autoplay, setAutoplay] = useState(readAutoplay);
   const [autoplayOld, setAutoplayOld] = useState(false);
@@ -176,7 +178,8 @@ export function MusicWindow() {
   const [moving, setMoving] = useState<{ left: number; top: number } | null>(null);
   /** Sens de la dernière navigation (1 : on avance, -1 : on revient) : oriente les fondus. */
   const [dir, setDir] = useState<1 | -1>(1);
-  const busy = useRef(false);
+  const volumeInFlight = useRef(false);
+  const queuedVolume = useRef<number | undefined>(undefined);
   const card = useRef<HTMLElement>(null);
   // historique du panneau : chaque fiche ouverte (playlist, artiste, album) retient l'écran d'où
   // l'on vient, avec son défilement et l'élément choisi ; Retour (bouton, B, Échap) y revient d'un
@@ -259,17 +262,13 @@ export function MusicWindow() {
 
   // fondus entre les titres : réglés ici, faits par le pont (qui les garde pour continuer
   // panneau fermé) ; renvoyés dès qu'un titre YouTube Music joue, à chaque changement de réglage
-  // et de titre (le pont rend alors l'état du fondu enchaîné, qui peut s'être replié entre-temps)
+  // et de titre.
   const fadeTrack = youtube ? (n?.id ?? null) : null;
   useEffect(() => {
     if (!fadeTrack) return;
     let alive = true;
     music.fade(fade).then(
-      (r) => {
-        if (!alive) return;
-        setFadeOld(false);
-        setCross(r?.cross ?? null);
-      },
+      () => alive && setFadeOld(false),
       (e) => alive && e === "commande-inconnue" && setFadeOld(true),
     );
     return () => {
@@ -433,6 +432,10 @@ export function MusicWindow() {
       return;
     }
     const scroller = pane?.querySelector<HTMLElement>("[data-music-scroll]");
+    if (scroller && tries > 0 && at.scroll > scroller.scrollHeight - scroller.clientHeight + 1 && pane?.querySelector("[data-playlist-loading]")) {
+      requestAnimationFrame(() => restore(at, tries - 1));
+      return;
+    }
     if (scroller) scroller.scrollTop = at.scroll;
     const el = pane && at.focus >= 0 ? input.focusables().filter((e) => pane.contains(e))[at.focus] : undefined;
     if (el) input.focus(el, { instant: true });
@@ -462,17 +465,36 @@ export function MusicWindow() {
     return "quiet";
   });
   const act = useCallback(async (action: MusicAction, value?: number) => {
-    if (busy.current && action !== "volume") return;
-    busy.current = true;
+    if (action === "volume") {
+      queuedVolume.current = value;
+      if (volumeInFlight.current) return;
+      volumeInFlight.current = true;
+      try {
+        while (queuedVolume.current !== undefined) {
+          const next = queuedVolume.current;
+          queuedVolume.current = undefined;
+          await music.sendControl(action, next);
+        }
+      } catch {
+        queuedVolume.current = undefined;
+        setError("Réglage du volume impossible.");
+      } finally {
+        volumeInFlight.current = false;
+      }
+      return;
+    }
+    if (action === "play" || action === "pause" || action === "toggle" || action === "next" || action === "prev") {
+      launchSequence.current++;
+      setLaunching(false);
+    }
+    const revision = launchSequence.current;
     setError(null);
     try {
-      setState(await music.control(action, value));
-    } catch (e) {
-      setError(typeof e === "string" ? e : "Action impossible.");
-    } finally {
-      busy.current = false;
+      await sendPlayback(() => music.sendControl(action, value));
+    } catch {
+      if (revision === launchSequence.current) setError("Commande indisponible. Réessayez.");
     }
-  }, []);
+  }, [sendPlayback]);
 
   // LB / RB : vue précédente / suivante ; en mode réduit, titre précédent / suivant
   useEffect(
@@ -493,11 +515,17 @@ export function MusicWindow() {
     [act, compact, go, n, state?.youtube, view, youtube],
   );
 
-  const play = useCallback(async (item: { videoId?: string; playlistId?: string; index?: number }, memo?: Launch) => {
+  const play = useCallback(async (item: PlaybackTarget, memo?: Launch) => {
+    const id = ++launchSequence.current;
+    const active = () => id === launchSequence.current;
     sound.play("select");
     setError(null);
+    setLaunching(true);
     try {
-      await music.play(item);
+      await sendPlayback(() => music.play(item));
+      if (!active()) return;
+      await confirmPlayback(item, active);
+      if (!active()) return;
       // une playlist ou un album lancé sera proposé la prochaine fois que rien ne joue
       if (memo) {
         saveLaunch(memo);
@@ -510,33 +538,49 @@ export function MusicWindow() {
       setDetail(null);
       setArtist(null);
       setAlbum(null);
-      window.setTimeout(() => void music.state().then(setState).catch(() => undefined), 1200);
     } catch {
-      setError("Lecture impossible.");
+      if (active()) setError("YouTube Music n’a pas démarré la lecture. Réessayez.");
+    } finally {
+      if (active()) setLaunching(false);
     }
-  }, []);
+  }, [sendPlayback]);
   // titre de la file du lecteur : on y saute, la file (et ce qu'on y a ajouté) reste
   const playInQueue = useCallback(async (q: { queueIndex: number; videoId: string }) => {
+    const id = ++launchSequence.current;
+    setLaunching(true);
     sound.play("select");
     setError(null);
     try {
-      await music.queuePlay(q);
+      await sendPlayback(() => music.queuePlay(q));
+      if (id !== launchSequence.current) return;
+      await confirmPlayback({ videoId: q.videoId }, () => id === launchSequence.current);
+      if (id !== launchSequence.current) return;
       history.current = [];
       setDir(-1);
       setView("mini");
-      window.setTimeout(() => void music.state().then(setState).catch(() => undefined), 1200);
-    } catch {
-      setError("Lecture impossible.");
+    } catch (error) {
+      if (id !== launchSequence.current) return;
+      if (error === "file-modifiee") {
+        setError("La file a changé. Choisissez de nouveau un titre.");
+        void music.queue().then((items) => {
+          if (id === launchSequence.current) setQueue(items);
+        }).catch(() => undefined);
+      } else setError("Lecture impossible.");
+    } finally {
+      if (id === launchSequence.current) setLaunching(false);
     }
-  }, []);
+  }, [sendPlayback]);
 
   const openList = useCallback((list: Playlist) => {
     remember();
     setDir(1);
     // déjà ouverte : affichée tout de suite, puis relue (titres aimés ou retirés entre-temps)
-    setDetail({ list, tracks: cachedTracks.get(list.id) ?? null });
-    const show = (tracks: Track[]) => setDetail((d) => (d?.list.id === list.id ? { list, tracks } : d));
-    fetchTracks(list.id, show).catch(() => setDetail((d) => (d?.list.id === list.id ? { list, tracks: d.tracks ?? [] } : d)));
+    const cached = cachedTracks.get(list.id) ?? null;
+    setDetail({ list, tracks: cached });
+    const show = (tracks: Track[]) => setDetail((d) => (d?.list.id === list.id && d.tracks !== tracks ? { list, tracks } : d));
+    fetchTracks(list.id, cached ? undefined : show).then(show, () => {
+      setDetail((d) => (d?.list.id === list.id && d.tracks === null ? { list, tracks: [] } : d));
+    });
   }, [remember]);
 
   /** Fiche d'artiste ; Retour ramène à l'écran d'où on l'a ouverte. */
@@ -574,18 +618,26 @@ export function MusicWindow() {
   const searchSeq = useRef(0);
   const runSearch = useCallback((q: string) => {
     const text = q.trim();
-    if (!text) return setSearch((s) => ({ ...s, songs: null, videos: null, artists: null, albums: null, loading: false }));
     const id = ++searchSeq.current;
+    if (!text) return setSearch((s) => ({ ...s, songs: null, videos: null, artists: null, albums: null, loading: false }));
     setSearch((s) => ({ ...s, loading: true }));
-    void Promise.all([
-      music.search(text).catch(() => [] as Track[]),
-      music.searchVideos(text).catch(() => [] as Track[]),
-      music.searchArtists(text).catch(() => [] as Artist[]),
-      music.searchAlbums(text).catch(() => [] as Album[]),
-    ]).then(([songs, videos, artists, albums]) => {
+    void Promise.allSettled([
+      music.search(text),
+      music.searchVideos(text),
+      music.searchArtists(text),
+      music.searchAlbums(text),
+    ]).then(([songResult, videoResult, artistResult, albumResult]) => {
       if (id !== searchSeq.current) return;
+      const songs = songResult.status === "fulfilled" ? songResult.value : [];
+      const videos = videoResult.status === "fulfilled" ? videoResult.value : [];
+      const artists = artistResult.status === "fulfilled" ? artistResult.value : [];
+      const albums = albumResult.status === "fulfilled" ? albumResult.value : [];
+      const failed = { songs: songResult, videos: videoResult, artists: artistResult, albums: albumResult };
       // aucun titre officiel (son de fan, extrait de jeu, remix…) : on montre aussitôt les vidéos
-      setSearch((s) => ({ ...s, songs, videos, artists, albums, loading: false, kind: s.kind === "songs" && !songs.length && videos.length ? "videos" : s.kind }));
+      setSearch((s) => ({
+        ...s, songs, videos, artists, albums, failed, loading: false,
+        kind: s.kind === "songs" && songResult.status === "fulfilled" && !songs.length && videos.length ? "videos" : s.kind,
+      }));
     });
   }, []);
   useEffect(() => {
@@ -814,7 +866,6 @@ export function MusicWindow() {
                               current={n}
                               fade={fade}
                               fadeOld={fadeOld}
-                              crossNote={fade.seconds || Object.keys(fade.pairs).length ? crossNote(cross) : null}
                               autoplay={autoplayOld ? null : autoplay}
                               onAutoplay={changeAutoplay}
                               onFade={changeFade}
@@ -843,7 +894,10 @@ export function MusicWindow() {
                               <Search
                                 search={search}
                                 current={n}
-                                onQuery={(query) => setSearch((s) => ({ ...s, query }))}
+                                onQuery={(query) => {
+                                  searchSeq.current++;
+                                  setSearch((s) => ({ ...s, query }));
+                                }}
                                 onKind={(kind) => setSearch((s) => ({ ...s, kind }))}
                                 onSubmit={() => runSearch(search.query)}
                                 onPlay={(t) => void play({ videoId: t.videoId })}
@@ -852,7 +906,7 @@ export function MusicWindow() {
                               />
                             )
                           ) : detail ? (
-                            <PlaylistDetail detail={detail} current={n} onPlay={play} />
+                            <PlaylistDetail detail={detail} currentId={youtube ? n?.id : undefined} playing={!!n?.playing} onPlay={play} />
                           ) : listsError ? (
                             <p className="py-10 text-center text-[0.9rem] font-bold text-white/55">{listsError}</p>
                           ) : !playlists ? (
@@ -874,15 +928,15 @@ export function MusicWindow() {
               )}
             </AnimatePresence>
             <AnimatePresence>
-              {error && (
+              {(error || launching) && (
                 <motion.p
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 8 }}
-                  className="absolute right-5 bottom-5 left-5 rounded-xl bg-[#E8433A]/30 px-3 py-2 text-[0.85rem] font-bold backdrop-blur-md"
+                  className={`pointer-events-none absolute right-5 bottom-5 left-5 rounded-xl px-3 py-2 text-[0.85rem] font-bold backdrop-blur-md ${error ? "bg-[#692923]/95" : "bg-black/75"}`}
                   role="status"
                 >
-                  {error}
+                  {error || "Lancement de la lecture…"}
                 </motion.p>
               )}
             </AnimatePresence>
@@ -1613,7 +1667,8 @@ function VolumeBar({ value, onChange }: { value: number; onChange: (v: number) =
     e.preventDefault();
     e.stopPropagation();
     const v = Math.max(0, Math.min(100, shown + step));
-    set(v);
+    window.clearTimeout(release.current);
+    setLocal(v);
     send(v, true);
     release.current = window.setTimeout(() => setLocal(null), 900);
   };
@@ -1775,11 +1830,11 @@ function Marquee({ text, className = "", center }: { text: string; className?: s
   );
 }
 
-function Thumb({ src, fill, size, round }: { src: string | null; fill?: boolean; size?: number; round?: boolean }) {
+function Thumb({ src, fill, size, round, lazy }: { src: string | null; fill?: boolean; size?: number; round?: boolean; lazy?: boolean }) {
   const style = fill ? undefined : { width: size, height: size };
   const cls = fill ? "size-full" : `flex-none ${round ? "rounded-full" : "rounded-xl"}`;
   return src ? (
-    <img src={src} alt="" draggable={false} className={`${cls} object-cover`} style={style} />
+    <img src={src} alt="" draggable={false} loading={lazy ? "lazy" : undefined} decoding={lazy ? "async" : undefined} className={`${cls} object-cover`} style={style} />
   ) : (
     <div className={`${cls} grid place-items-center bg-white/8 text-white/40`} style={style}>
       <Icon name="sound" size="40%" />
@@ -1794,11 +1849,12 @@ function Thumb({ src, fill, size, round }: { src: string | null; fill?: boolean;
  * souris d'un clic, au clavier et à la manette par → depuis la ligne (puis ← → entre les noms,
  * ↑ ↓ pour en sortir). Le reste de la ligne lance le titre.
  */
-function Row({ title, artist, artists, duration, thumbnail, index, current, playing, first, round, onClick }: { title: string; artist: string; artists?: ArtistRef[]; duration?: string | null; thumbnail: string | null; index: number; current?: boolean; playing?: boolean; first?: boolean; round?: boolean; onClick: () => void }) {
+function Row({ title, artist, artists, duration, thumbnail, index, current, playing, first, round, lazy, onClick }: { title: string; artist: string; artists?: ArtistRef[]; duration?: string | null; thumbnail: string | null; index: number; current?: boolean; playing?: boolean; first?: boolean; round?: boolean; lazy?: boolean; onClick: () => void }) {
   const open = useContext(ArtistOpen);
   const linked = !!open && !!artists?.some((a) => a.id);
+  const Item = lazy ? "div" : motion.div;
   return (
-    <motion.div
+    <Item
       role="button"
       tabIndex={0}
       data-focusable
@@ -1820,18 +1876,17 @@ function Row({ title, artist, artists, duration, thumbnail, index, current, play
           else input.dispatch(e.key === "ArrowRight" ? "right" : "left");
         }
       }}
-      {...rise(index)}
-      whileTap={{ scale: 0.98 }}
+      {...(!lazy && { ...rise(index), whileTap: { scale: 0.98 } })}
       className={`ibox-focusable flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-2xl p-2 text-left transition-colors [--ring-radius:1rem] ${current ? "bg-white/12" : "hover:bg-white/10"}`}
     >
-      <Thumb src={thumbnail} size={44} round={round} />
+      <Thumb src={thumbnail} size={44} round={round} lazy={lazy} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[0.9rem] font-bold">{title}</div>
         {artist && <ArtistLine artists={artists} text={artist} inner className="truncate text-[0.78rem] font-bold text-white/50" />}
       </div>
       {current && <Equalizer playing={!!playing} />}
       {duration && <span className="flex-none text-[0.75rem] font-bold tracking-[-0.04em] text-white/45 tabular-nums">{duration}</span>}
-    </motion.div>
+    </Item>
   );
 }
 
@@ -1986,7 +2041,7 @@ function Card({ list, index, onClick }: { list: Playlist; index: number; onClick
 }
 
 /** En-tête d'une fiche (playlist, artiste) : image, nom, gros bouton lecture. */
-function DetailHeader({ image, round, title, subtitle, onPlay, playLabel }: { image: string | null; round?: boolean; title: string; subtitle?: string; onPlay: () => void; playLabel: string }) {
+function DetailHeader({ image, round, title, subtitle, onPlay, playLabel }: { image: string | null; round?: boolean; title: string; subtitle?: string; onPlay?: () => void; playLabel: string }) {
   return (
     <div className="flex items-center gap-4">
       <motion.div initial={reduced() ? false : { scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={SPRING.smooth} className={`size-20 flex-none overflow-hidden ring-1 ring-white/10 ${round ? "rounded-full" : "rounded-2xl"}`}>
@@ -1996,7 +2051,7 @@ function DetailHeader({ image, round, title, subtitle, onPlay, playLabel }: { im
         <div className="truncate font-display text-[1.2rem] font-semibold">{title}</div>
         {subtitle && <div className="truncate text-[0.78rem] font-bold text-white/50">{subtitle}</div>}
       </div>
-      <motion.button type="button" data-focusable data-autofocus aria-label={playLabel} title={playLabel} whileTap={{ scale: 0.88 }} onClick={onPlay} className="ibox-focusable ibox-btn ibox-btn-primary grid size-14 flex-none place-items-center rounded-full [--ring-radius:999px]">
+      <motion.button type="button" data-focusable data-autofocus aria-label={playLabel} title={playLabel} disabled={!onPlay} whileTap={onPlay ? { scale: 0.88 } : undefined} onClick={onPlay} className="ibox-focusable ibox-btn ibox-btn-primary grid size-14 flex-none place-items-center rounded-full [--ring-radius:999px] disabled:opacity-40">
         <Icon name="play" size="1.4rem" />
       </motion.button>
     </div>
@@ -2005,27 +2060,38 @@ function DetailHeader({ image, round, title, subtitle, onPlay, playLabel }: { im
 
 type PlayItem = (i: { videoId?: string; playlistId?: string; index?: number }, memo?: Launch) => void;
 
-function PlaylistDetail({ detail, current, onPlay }: { detail: { list: Playlist; tracks: Track[] | null }; current: MusicState["now"]; onPlay: PlayItem }) {
-  const { list, tracks } = detail;
+const PlaylistTrack = memo(function PlaylistTrack({ track, index, current, playing, launch, onPlay }: { track: Track; index: number; current: boolean; playing: boolean; launch: Launch; onPlay: PlayItem }) {
+  const lazy = index >= 12;
+  return (
+    <div className={lazy ? "[contain-intrinsic-block-size:auto_calc(44px_+_1rem)] [content-visibility:auto]" : undefined}>
+      <TrackRow videoId={track.videoId} index={index} title={track.title} artist={track.artist} artists={track.artists} duration={track.duration} thumbnail={track.thumbnail} current={current} playing={playing} lazy={lazy} onClick={() => onPlay({ videoId: track.videoId, playlistId: launch.playlistId, index }, launch)} />
+    </div>
+  );
+});
+
+const PlaylistDetail = memo(function PlaylistDetail({ detail, currentId, playing, onPlay }: { detail: { list: Playlist; tracks: Track[] | null }; currentId: string | undefined; playing: boolean; onPlay: PlayItem }) {
+  const { list } = detail;
+  const tracks = useDeferredValue(detail.tracks, (detail.tracks?.length ?? 0) > 48 ? null : detail.tracks);
+  const launch = useMemo(() => launchOf(list), [list]);
   return (
     <>
-      <DetailHeader image={list.thumbnail} title={list.title} subtitle={list.subtitle} playLabel="Lire la playlist" onPlay={() => onPlay({ playlistId: list.playlistId }, launchOf(list))} />
+      <DetailHeader image={list.thumbnail} title={list.title} subtitle={list.subtitle} playLabel="Lire la playlist" onPlay={() => onPlay({ playlistId: list.playlistId }, launch)} />
       <Scroll>
-        <div className="mt-2 flex flex-col gap-0.5">
+        <div data-playlist-loading={tracks === null || undefined} className="mt-2 flex flex-col gap-0.5">
           {tracks === null ? (
             <Loading />
           ) : tracks.length === 0 ? (
             <p className="py-6 text-center text-[0.9rem] font-bold text-white/55">Aucun titre à afficher.</p>
           ) : (
             tracks.map((t, i) => (
-              <TrackRow key={t.videoId} videoId={t.videoId} index={i} title={t.title} artist={t.artist} artists={t.artists} duration={t.duration} thumbnail={t.thumbnail} current={current?.source === "youtube" && current.id === t.videoId} playing={!!current?.playing} onClick={() => onPlay({ videoId: t.videoId, playlistId: list.playlistId, index: i }, launchOf(list))} />
+              <PlaylistTrack key={`${i}-${t.videoId}`} track={t} index={i} current={currentId === t.videoId} playing={playing && currentId === t.videoId} launch={launch} onPlay={onPlay} />
             ))
           )}
         </div>
       </Scroll>
     </>
   );
-}
+});
 
 /** Fiche d'artiste ouverte, avec tous ses titres une fois lus, et l'artiste d'où l'on vient. */
 type ArtistView = {
@@ -2073,7 +2139,7 @@ function ArtistDetail({ artist, current, onPlay, onRadio, onCard }: { artist: Ar
   return (
     <>
       {/* le gros bouton lance le titre le plus populaire, puis la radio qui en découle : la musique ne s'arrête pas au bout d'un titre */}
-      <DetailHeader image={page?.thumbnail ?? artist.preview.thumbnail} round title={page?.name || artist.preview.name} subtitle={page?.subtitle || artist.preview.subtitle} playLabel="Lancer la radio de l’artiste" onPlay={() => top?.[0] && onRadio(top[0])} />
+      <DetailHeader image={page?.thumbnail ?? artist.preview.thumbnail} round title={page?.name || artist.preview.name} subtitle={page?.subtitle || artist.preview.subtitle} playLabel="Lancer la radio à partir du titre populaire" onPlay={top?.[0] ? () => onRadio(top[0]) : undefined} />
       <Scroll>
         <div className="mt-2 flex flex-col gap-0.5">
           {shown === null ? (
@@ -2198,7 +2264,7 @@ function AlbumDetail({ album, current, onPlay }: { album: { preview: Album; page
   };
   return (
     <>
-      <DetailHeader image={page?.thumbnail ?? album.preview.thumbnail} title={page?.title || album.preview.title} subtitle={albumLine(page ? { ...page, type: album.preview.type } : album.preview)} playLabel="Lire l’album" onPlay={() => playAt(0)} />
+      <DetailHeader image={page?.thumbnail ?? album.preview.thumbnail} title={page?.title || album.preview.title} subtitle={albumLine(page ? { ...page, type: album.preview.type } : album.preview)} playLabel="Lire l’album" onPlay={list || tracks?.[0] ? () => playAt(0) : undefined} />
       <Scroll>
         <div className="mt-2 flex flex-col gap-0.5">
           {tracks === null ? (
@@ -2300,7 +2366,7 @@ function FadeStepper({ value, own, label, autoFocus, onChange }: { value: number
   );
 }
 
-function QueueList({ items, current, fade, fadeOld, crossNote, autoplay, onAutoplay, onFade, onPlay, onRadio }: { items: QueueItem[]; current: MusicState["now"]; fade: FadeSettings; fadeOld: boolean; crossNote: string | null; autoplay: boolean | null; onAutoplay: (on: boolean) => void; onFade: (next: FadeSettings) => void; onPlay: (q: QueueItem) => void; onRadio?: () => void }) {
+function QueueList({ items, current, fade, fadeOld, autoplay, onAutoplay, onFade, onPlay, onRadio }: { items: QueueItem[]; current: MusicState["now"]; fade: FadeSettings; fadeOld: boolean; autoplay: boolean | null; onAutoplay: (on: boolean) => void; onFade: (next: FadeSettings) => void; onPlay: (q: QueueItem) => void; onRadio?: () => void }) {
   /** Titre dont on règle la transition (celle qui mène à lui). */
   const [editing, setEditing] = useState<string | null>(null);
   const shown = editing !== null && items.some((q) => q.videoId === editing) ? editing : null;
@@ -2321,9 +2387,11 @@ function QueueList({ items, current, fade, fadeOld, crossNote, autoplay, onAutop
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[0.9rem] font-bold">Fondu entre les titres</span>
-        <span className={`block text-[0.78rem] font-bold text-white/55 ${fadeOld || crossNote ? "" : "truncate"}`}>
-          {fadeOld ? "Mettez à jour le plugin Music in the Box (Paramètres › Plugins) pour régler les fondus." : (crossNote ?? "Le suivant démarre pendant que le titre finit")}
-        </span>
+        {fadeOld && (
+          <span className="block text-[0.78rem] font-bold text-white/55">
+            Mettez à jour le plugin Music in the Box (Paramètres › Plugins) pour régler les fondus.
+          </span>
+        )}
       </span>
       {!fadeOld && <FadeStepper value={fade.seconds} label="Fondu entre les titres" onChange={(v) => onFade({ ...fade, seconds: v ?? 0 })} />}
     </div>
@@ -2336,7 +2404,7 @@ function QueueList({ items, current, fade, fadeOld, crossNote, autoplay, onAutop
       data-autofocus={!items.length || undefined}
       whileTap={{ scale: 0.97 }}
       onClick={onRadio}
-      title="Remplace la file par des titres proches de celui-ci, sans fin"
+      title="Remplace la file d’attente"
       className="ibox-focusable tone-green flex w-full items-center gap-3 rounded-2xl bg-[color-mix(in_srgb,var(--tone)_26%,transparent)] p-2 pr-4 text-left shadow-[inset_0_-3px_0_color-mix(in_srgb,var(--tone)_40%,transparent)] transition-colors [--ring-radius:1rem] hover:bg-[color-mix(in_srgb,var(--tone)_38%,transparent)]"
     >
       <span className="grid size-11 flex-none place-items-center rounded-xl bg-white/12">
@@ -2347,7 +2415,6 @@ function QueueList({ items, current, fade, fadeOld, crossNote, autoplay, onAutop
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[0.9rem] font-bold">Radio de ce titre</span>
-        <span className="block truncate text-[0.78rem] font-bold text-white/55">Des titres proches, à la suite, sans fin</span>
       </span>
     </motion.button>
   );
@@ -2362,7 +2429,6 @@ function QueueList({ items, current, fade, fadeOld, crossNote, autoplay, onAutop
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[0.9rem] font-bold">Lecture automatique</span>
-              <span className="block truncate text-[0.78rem] font-bold text-white/55">Des titres proches quand la file est finie</span>
             </span>
             <Switch checked={autoplay} onChange={onAutoplay} label="Lecture automatique" />
           </div>
@@ -2663,7 +2729,7 @@ const SEARCH_TABS: { value: SearchKind; label: string; tone: string; icon: React
   },
 ];
 
-type SearchState = { query: string; kind: SearchKind; songs: Track[] | null; videos: Track[] | null; artists: Artist[] | null; albums: Album[] | null; loading: boolean };
+type SearchState = { query: string; kind: SearchKind; songs: Track[] | null; videos: Track[] | null; artists: Artist[] | null; albums: Album[] | null; loading: boolean; failed?: Record<SearchKind, { status: "fulfilled" | "rejected" }> };
 
 /** Recherche : titres, vidéos (sons de fans, extraits, remix…), artistes ou albums (onglets en icônes). Clavier virtuel d'iBox à la manette. */
 function Search({ search, current, onQuery, onKind, onSubmit, onPlay, onArtist, onAlbum }: {
@@ -2722,6 +2788,11 @@ function Search({ search, current, onQuery, onKind, onSubmit, onPlay, onArtist, 
               ))}
             </div>
           )
+        ) : !search.loading && search.failed?.[search.kind]?.status === "rejected" ? (
+          <div className="grid justify-items-center gap-2 py-8 text-center" role="status">
+            <p>Recherche indisponible.</p>
+            <button type="button" data-focusable className="ibox-focusable ibox-btn ibox-btn-primary rounded-full px-4 py-2" onClick={onSubmit}>Réessayer</button>
+          </div>
         ) : list.length === 0 && !search.loading ? (
           <p className="py-8 text-center text-[0.9rem] font-bold text-white/55">Aucun résultat.</p>
         ) : (

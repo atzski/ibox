@@ -65,3 +65,14 @@ export function formatName(id: PlatformId): string {
 export function consoleTag(c: WithConsole, format: PlatformId): string | null {
   return c.console && c.console !== format ? formatName(c.console) : null;
 }
+
+/**
+ * Consoles dont une source libre publie le scan complet (dos | tranche | face) : GameTDB,
+ * par l'identifiant du jeu (`gametdb::art_root`). Ailleurs, la face, le dos et la tranche
+ * se choisissent séparément.
+ */
+const FULL_SCANS: readonly PlatformId[] = ["gamecube", "wii", "3ds", "switch"];
+
+export function hasFullScans(format: PlatformId): boolean {
+  return FULL_SCANS.includes(format);
+}

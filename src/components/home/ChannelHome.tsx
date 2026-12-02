@@ -1,4 +1,5 @@
 import { uiLocale } from "@/i18n";
+import { useWheelTurn } from "@/app/useWheelTurn";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { create } from "zustand";
@@ -46,19 +47,19 @@ const CHANNEL_MOVE_FAST = { type: "spring" as const, stiffness: 520, damping: 34
 
 export const PER_PAGE = 12;
 
-/** Chaînes (déjà ordonnées, `channelTiles`) par pages de douze, complétées par des places vides (pure). */
-export function channelPages(list: Tile[]): (Tile | null)[][] {
+/** Chaînes (déjà ordonnées, `channelTiles`) par pages de douze (quinze icônes pour `PadHome`), complétées par des places vides (pure). */
+export function channelPages(list: Tile[], perPage = PER_PAGE): (Tile | null)[][] {
   const pages: (Tile | null)[][] = [];
-  for (let i = 0; i < Math.max(1, list.length); i += PER_PAGE) {
-    const page: (Tile | null)[] = list.slice(i, i + PER_PAGE);
-    while (page.length < PER_PAGE) page.push(null);
+  for (let i = 0; i < Math.max(1, list.length); i += perPage) {
+    const page: (Tile | null)[] = list.slice(i, i + perPage);
+    while (page.length < perPage) page.push(null);
     pages.push(page);
   }
   return pages;
 }
 
 /** Glisser-déposer : la chaîne portée se place avant la chaîne survolée (moitié gauche) ou après. */
-function aimChannel({ base, id, x, y }: AimContext): HomeLayout | null {
+export function aimChannel({ base, id, x, y }: AimContext): HomeLayout | null {
   const over = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-tile-box]");
   const overId = over?.dataset.tileBox;
   if (!over || !overId || overId === id) return null;
@@ -67,7 +68,7 @@ function aimChannel({ base, id, x, y }: AimContext): HomeLayout | null {
 }
 
 /** Pose : la place de la chaîne à l'écran (les pages ne sont pas des enfants directs de la grille). */
-function channelLanding(id: string) {
+export function channelLanding(id: string) {
   const r = document.querySelector<HTMLElement>(`[data-tile-box="${id}"]`)?.getBoundingClientRect();
   return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
 }
@@ -169,6 +170,8 @@ export function ChannelHome({ onSearch, editing, onEditingChange, canCustomize }
     );
   };
 
+  const onWheel = useWheelTurn((d) => turn(at + d));
+
   return (
     <div
       className="ibox-channels flex h-full flex-col"
@@ -184,7 +187,7 @@ export function ChannelHome({ onSearch, editing, onEditingChange, canCustomize }
       <div
         ref={setArea}
         className={`relative min-h-0 flex-1 px-[max(4.5%,calc((100%-var(--w169)*0.91)/2))] pt-3 pb-4 ${editing ? "touch-none overflow-y-auto overscroll-contain select-none" : "overflow-hidden"}`}
-        onWheel={editing ? undefined : (e) => { if (Math.abs(e.deltaY) > 30 || Math.abs(e.deltaX) > 30) turn(at + Math.sign(e.deltaX || e.deltaY)); }}
+        onWheel={editing ? undefined : onWheel}
       >
         {editing ? (
           // personnalisation : toutes les pages l'une sous l'autre, pour porter une chaîne de l'une à l'autre

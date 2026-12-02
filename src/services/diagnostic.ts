@@ -1,3 +1,4 @@
+import { effectiveTheme } from "@/theme/appThemes";
 import { useLibrary } from "./library";
 import { useLauncher } from "./launcher";
 import { useSettings } from "./settings";
@@ -34,7 +35,7 @@ export async function buildDiagnostic(): Promise<string> {
   lines.push(`Appareil : ${p.device ? `${p.device.name} (${p.device.id}, GPU ${p.device.gpu})` : p.steamDeck ?? (p.handheld ? "console portable sans fiche" : "PC")} · palier ${perfTier()} · Mode Jeu ${p.gameMode} · texte ${getComputedStyle(document.documentElement).fontSize} · peinture des boîtiers ${casePaintPath()}`);
 
   h("Réglages");
-  lines.push(`Thème ${s.theme} · palette ${s.appTheme} · taille ${s.uiScale} · plein écran ${s.fullscreen} · animations ${s.motion}`);
+  lines.push(`Thème ${s.theme} · palette ${[s.appTheme, effectiveTheme(s), s.themePack ?? "-"].join(" / ")} · taille ${s.uiScale} · plein écran ${s.fullscreen} · animations ${s.motion}`);
   lines.push(`Arrière-plan ${s.keepInTray} · effacer en jeu ${s.hideOnLaunch} · « Qui joue ? » ${s.askProfileOnStart} · profils ${s.profiles.length}`);
   lines.push(`Sources : ${Object.entries({ ...({ launchbox: true } as Record<string, boolean>), ...s.metadataProviders }).map(([k, v]) => `${k}=${v}`).join(", ")} · région ${s.preferredRegion}`);
   lines.push(`Clé SteamGridDB enregistrée : ${meta ? (meta.steamgriddbKey ? "oui" : "non") : "?"}`);

@@ -239,6 +239,53 @@ pub fn started_hidden() -> bool {
     std::env::args().any(|a| a == HIDDEN_ARG)
 }
 
+/// Témoin du réglage « Ouvrir en plein écran au démarrage » : un fichier, lisible avant que
+/// l'interface (et ses réglages) soit chargée. Absent : iBox attend dans la zone de notification.
+fn autostart_window_flag(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_data_dir().ok().map(|d| d.join("autostart-window"))
+}
+
+fn autostart_window(app: &AppHandle) -> bool {
+    autostart_window_flag(app).is_some_and(|f| f.exists())
+}
+
+/// Écrit ou retire le témoin ; le retirer deux fois n'est pas une erreur.
+fn write_flag(flag: &std::path::Path, enabled: bool) -> std::io::Result<()> {
+    if enabled {
+        if let Some(dir) = flag.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        return std::fs::write(flag, b"");
+    }
+    match std::fs::remove_file(flag) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Ouverture de session : iBox prend tout l'écran. Windows refuse souvent le premier plan à un
+/// programme lancé au démarrage : la fenêtre passe un instant au-dessus de tout, puis redevient normale.
+fn open_fullscreen(app: &AppHandle) {
+    #[cfg(desktop)]
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_fullscreen(true);
+        let _ = w.set_always_on_top(true);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            let _ = w.set_always_on_top(false);
+            let _ = w.set_focus();
+        });
+    }
+    show_main(app);
+}
+
+/// Ce lancement est-il celui de Windows, avec « Ouvrir en plein écran au démarrage » ?
+/// L'interface garde alors le plein écran, même si le réglage ordinaire est la fenêtre.
+#[tauri::command]
+pub fn started_fullscreen(app: AppHandle) -> bool {
+    started_hidden() && autostart_window(&app)
+}
+
 /// Premier affichage : la fenêtre est créée invisible (aucun éclair plein écran
 /// au démarrage avec Windows), puis montrée seulement si l'utilisateur a ouvert iBox.
 /// Une version publiée réécrit aussi l'entrée de démarrage : chemin de
@@ -246,6 +293,8 @@ pub fn started_hidden() -> bool {
 pub fn startup(app: &AppHandle) {
     if !started_hidden() {
         show_main(app);
+    } else if autostart_window(app) {
+        open_fullscreen(app);
     }
     #[cfg(all(desktop, not(debug_assertions)))]
     {
@@ -298,6 +347,18 @@ pub fn autostart_set(app: AppHandle, enabled: bool) -> Result<bool, String> {
         if enabled { l.enable() } else { l.disable() }.map_err(|e| e.to_string())?;
         l.is_enabled().map_err(|e| e.to_string())
     }
+}
+
+#[tauri::command]
+pub fn autostart_window_get(app: AppHandle) -> bool {
+    autostart_window(&app)
+}
+
+#[tauri::command]
+pub fn autostart_window_set(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    let flag = autostart_window_flag(&app).ok_or("Dossier de données introuvable.")?;
+    write_flag(&flag, enabled).map_err(|e| e.to_string())?;
+    Ok(flag.exists())
 }
 
 // ——— Rapport de problème ———
@@ -530,6 +591,21 @@ async fn run_update(app: &AppHandle, emit: &impl Fn(UpdateProgress)) -> Result<(
 pub fn shell_minimize(app: AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.minimize();
+    }
+}
+
+#[cfg(test)]
+mod autostart_window_tests {
+    #[test]
+    fn temoin_pose_puis_retire() {
+        let tmp = tempfile::tempdir().unwrap();
+        let flag = tmp.path().join("donnees").join("autostart-window");
+        super::write_flag(&flag, false).unwrap();
+        super::write_flag(&flag, true).unwrap();
+        super::write_flag(&flag, true).unwrap();
+        assert!(flag.exists());
+        super::write_flag(&flag, false).unwrap();
+        assert!(!flag.exists());
     }
 }
 

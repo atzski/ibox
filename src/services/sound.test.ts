@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SOUND_CUES, VOICES, type Tone, type Voice } from "./sound";
+import { PARENT, SOUND_CUES, VOICES, type Tone, type Voice } from "./sound";
 
 const isTone = (v: Voice): v is Tone => !("noise" in v);
 const length = (cue: (typeof SOUND_CUES)[number]) => Math.max(...VOICES[cue].map((v) => v.at + v.dur));
@@ -9,6 +9,8 @@ const degree = (freq: number) => ((Math.round(12 * Math.log2(freq / 293.66)) % 1
 describe("sons d'interface", () => {
   it("chaque cue a au moins une voix", () => {
     for (const cue of SOUND_CUES) expect(VOICES[cue].length, cue).toBeGreaterThan(0);
+    // cues précises : la voix de leur cue générale, rien de nouveau à l'oreille sans pack
+    for (const [cue, parent] of Object.entries(PARENT)) expect(VOICES[cue as keyof typeof PARENT], cue).toBe(VOICES[parent]);
   });
 
   it("des signaux, pas des musiques : tout tient en moins de 1,3 s", () => {

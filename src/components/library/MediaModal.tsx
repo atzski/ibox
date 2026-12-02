@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import type { Game } from "@/domain/types";
-import { metadataApi, type CandidatesPage, type MediaKind } from "@/services/metadata";
-import { consoleTag, coverAspect, coverShaped, formatChoices, formatName, hasFormat, otherFormats } from "@/domain/coverFormats";
+import { metadataApi, type Candidate, type CandidatesPage, type MediaKind } from "@/services/metadata";
+import { consoleTag, coverAspect, coverShaped, formatChoices, formatName, hasFormat, hasFullScans, otherFormats } from "@/domain/coverFormats";
+import { hasDisc, splitByFit } from "@/domain/coverFit";
 import { useLibrary } from "@/services/library";
 import { Modal } from "@/components/ui/Modal";
 import { Button, Segmented } from "@/components/ui/Button";
@@ -22,9 +23,20 @@ const KINDS: { value: MediaKind; label: string }[] = [
   { value: "disc", label: "Disque" },
 ];
 
+/** Images dont la source ne dit pas la taille, mesurées avant d'afficher les propositions. */
+const MEASURED_FIRST = 40;
+/** Attente maximale de ces mesures : passé ce délai, les propositions s'affichent telles quelles. */
+const MEASURE_WAIT_MS = 2200;
+/** Nouvel essai tant que la base des vraies boîtes se télécharge. */
+const PENDING_RETRY_MS = 6000;
+
 /**
  * Choix des images d'un jeu : propositions des sources (jamais appliquées
  * sans votre clic), import d'une image personnelle, retour à l'habillage.
+ *
+ * Les propositions arrivent de la plus adaptée à la moins adaptée (`metadata/formats.rs`).
+ * Pour les images qui dépendent de la boîte, la fenêtre montre d'abord celles qui en ont
+ * les proportions, puis à part celles d'un autre format (`domain/coverFit.ts`).
  */
 export function MediaModal({ game, onClose, initialKind = "front" }: { game: Game; onClose: () => void; initialKind?: MediaKind }) {
   const reload = useLibrary((s) => s.reload);
@@ -40,6 +52,10 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
   const [seen, setSeen] = useState<string[]>([]);
   // vignettes que la source n'a pas pu servir (scan absent, adresse devinée) : retirées et non comptées
   const [broken, setBroken] = useState<string[]>([]);
+  // proportions (largeur / hauteur) des images dont la source ne dit pas la taille
+  const [measured, setMeasured] = useState<Record<string, number>>({});
+  // liste dont la mesure a assez duré : elle s'affiche telle quelle
+  const [gaveUp, setGaveUp] = useState<CandidatesPage | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,8 +66,16 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
   const [query, setQuery] = useState("");
   const searchable = kind !== "title";
   const formatted = hasFormat(kind);
+  // console sans disque (cartouche, carte de jeu) : rien à chercher, iBox dessine le support
+  const noDisc = kind === "disc" && !hasDisc(format);
   const choices = formatChoices(game.platformId, seen.map((console) => ({ provider: "box", console })), format);
   const shown = candidates?.filter((c) => !broken.includes(c.url)) ?? null;
+  // d'abord les recommandées (bonne console, proportions de la boîte), puis toutes les autres
+  const groups = shown ? (formatted ? splitByFit(shown, format, kind, measured) : { fit: shown, other: [], near: 0 }) : null;
+  // les premières images sans taille annoncée sont mesurées avant d'être montrées
+  const toMeasure = formatted && page ? page.items.filter((c) => !(c.width && c.height)).slice(0, MEASURED_FIRST) : [];
+  const measuring = gaveUp !== page && toMeasure.some((c) => measured[c.url] === undefined && !broken.includes(c.url));
+  const waiting = loading || measuring;
   // sources qui n'ont pas répondu (les autres propositions restent)
   const silent = page?.notes.join(" · ") ?? "";
   // jaquette et dos : vignettes à la forme de la boîte choisie (DS plus large que haute, Switch étroite…)
@@ -94,24 +118,60 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
   // Propositions des sources
   useEffect(() => {
     let alive = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     setPage(null);
     setError(null);
     setBroken([]);
+    setMeasured({});
+    if (noDisc) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    metadataApi
-      .candidates(dbId, kind, searchable ? query : undefined, formatted ? format : undefined)
-      .then((p) => {
-        if (!alive) return;
-        setPage(p);
-        const found = formatChoices(p.format, p.items, p.format).slice(1);
-        if (found.length) setSeen((s) => [...new Set([...s, ...found])]);
-      })
+    const ask = () => metadataApi.candidates(dbId, kind, searchable ? query : undefined, formatted ? format : undefined, coverShaped(kind) ? coverAspect(format) : undefined);
+    const show = (p: CandidatesPage) => {
+      if (!alive) return;
+      setPage(p);
+      const found = formatChoices(p.format, p.items, p.format).slice(1);
+      if (found.length) setSeen((s) => [...new Set([...s, ...found])]);
+      // la base des vraies boîtes se télécharge : les propositions se complètent toutes seules
+      if (p.pending) retry = setTimeout(() => void ask().then(show).catch(() => undefined), PENDING_RETRY_MS);
+    };
+    ask()
+      .then(show)
       .catch((e) => alive && setError(e instanceof Error ? e.message : String(e)))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
+      clearTimeout(retry);
     };
-  }, [dbId, kind, query, searchable, formatted, format]);
+  }, [dbId, kind, query, searchable, formatted, format, noDisc]);
+
+  // Mesure des images sans taille annoncée (les premières), pour les ranger par format
+  // avant de les montrer ; le navigateur les garde, la vignette s'affiche ensuite aussitôt.
+  useEffect(() => {
+    if (!page || !formatted) return;
+    const todo = page.items.filter((c) => !(c.width && c.height)).slice(0, MEASURED_FIRST);
+    if (todo.length === 0) return;
+    let alive = true;
+    const lost = (url: string) => setBroken((b) => (b.includes(url) ? b : [...b, url]));
+    for (const c of todo) {
+      const img = new Image();
+      img.onload = () => {
+        if (!alive) return;
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) setMeasured((m) => ({ ...m, [c.url]: img.naturalWidth / img.naturalHeight }));
+        else lost(c.url);
+      };
+      // scan absent chez la source (adresse devinée) : la proposition disparaît
+      img.onerror = () => alive && lost(c.url);
+      img.src = c.thumb;
+    }
+    const timer = setTimeout(() => alive && setGaveUp(page), MEASURE_WAIT_MS);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [page, formatted]);
 
   const run = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
@@ -126,6 +186,66 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
     } finally {
       setBusy(null);
     }
+  };
+
+  // Une proposition : vignette à la forme de la boîte, origine, console si elle diffère
+  const card = (c: Candidate, i: number) => {
+    const auto = c.url === page?.autoUrl;
+    const isCurrent = c.url === page?.currentUrl;
+    const tag = consoleTag(c, format);
+    const label = auto ? (tag ? `Trouvée par iBox · ${tag}` : "Trouvée par iBox") : tag ? `${tag} · ${c.label}` : c.label;
+    return (
+      <motion.button
+        key={c.url}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: Math.min(i, 12) * 0.03 }}
+        data-focusable
+        data-autofocus={i === 0 || undefined}
+        disabled={!!busy}
+        onClick={() => void run(c.url, () => metadataApi.apply(dbId, kind, c))}
+        aria-current={isCurrent || undefined}
+        className="ibox-focusable group flex flex-col overflow-hidden rounded-lg bg-cream-deep text-left disabled:opacity-60 [--ring-radius:var(--radius-lg)]"
+        title={label}
+      >
+        {/* pas de fond plein sous la vignette : une image transparente (galette, logo) reste détourée */}
+        <span className={`relative grid ${shape} place-items-center overflow-hidden`} style={aspect}>
+          {/* scintillement tant que la vignette arrive, puis fondu */}
+          <span className="ibox-shimmer absolute inset-0" />
+          <img
+            src={c.thumb}
+            alt=""
+            // les images sans taille annoncée sont déjà chargées (mesure) ; les autres à la demande
+            loading={c.width && c.height ? "lazy" : undefined}
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              img.classList.remove("opacity-0");
+              img.previousElementSibling?.remove();
+              // image pas encore mesurée (au-delà des premières) : elle rejoint son groupe
+              if (formatted && !(c.width && c.height) && measured[c.url] === undefined && img.naturalWidth > 0 && img.naturalHeight > 0) {
+                setMeasured((m) => ({ ...m, [c.url]: img.naturalWidth / img.naturalHeight }));
+              }
+            }}
+            // scan absent chez la source (adresse devinée) : la proposition disparaît et n'est plus comptée
+            onError={() => setBroken((b) => (b.includes(c.url) ? b : [...b, c.url]))}
+            // en absolu : une hauteur en % dans une grille sans rangée fixe vaut « auto », et une image
+            // plus haute que la vignette y était rognée au lieu d'être montrée entière
+            className="absolute inset-0 h-full w-full object-contain opacity-0 transition-[opacity,transform] duration-300 group-hover:scale-105"
+          />
+          {busy === c.url && <span className="ibox-shimmer absolute inset-0 opacity-70" />}
+          {isCurrent && (
+            <span className="absolute top-1.5 left-1.5 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[0.65rem] font-extrabold text-[#ffffff]">Actuelle</span>
+          )}
+          {/* boîte reconstituée ou création de fan : dite, pour ne pas la prendre pour un vrai scan */}
+          {c.variant && (
+            <span className="absolute bottom-1.5 left-1.5 rounded-full bg-[#14161b]/70 px-2 py-0.5 text-[0.62rem] font-extrabold text-[#ffffff]">
+              {c.variant === "fanart" ? "Création de fan" : "Reconstituée"}
+            </span>
+          )}
+        </span>
+        <span className={`px-2 py-1.5 text-[0.72rem] leading-tight font-bold line-clamp-2 ${auto ? "text-accent-text" : "text-ink"}`}>{label}</span>
+      </motion.button>
+    );
   };
 
   return (
@@ -262,7 +382,7 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
               </button>
             )}
           </div>
-          {searchable && (
+          {searchable && !noDisc && (
             <form
               className="mt-2 flex gap-2"
               onSubmit={(e) => {
@@ -283,65 +403,58 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
               </Button>
             </form>
           )}
-          {sourcesHint && <p className="mt-2 text-[0.8rem] font-semibold text-ink-soft">Propositions : {sourcesHint}.</p>}
-          {loading ? (
+          {sourcesHint && !noDisc && !(kind === "full" && !hasFullScans(format)) && <p className="mt-2 text-[0.8rem] font-semibold text-ink-soft">Propositions : {sourcesHint}.</p>}
+          {page?.pending && (
+            <p className="mt-2 rounded-lg bg-cream-deep px-4 py-2.5 text-[0.8rem] font-semibold text-ink-soft" role="status">
+              iBox télécharge la base des vraies boîtes (LaunchBox, une fois par mois). Les propositions se complètent toutes seules.
+            </p>
+          )}
+          {waiting ? (
             <div className={`mt-2 grid ${cols} gap-3`}>
               {Array.from({ length: 8 }, (_, i) => (
                 <div key={i} className={`ibox-shimmer ${shape} rounded-lg`} style={aspect} />
               ))}
             </div>
-          ) : shown && shown.length > 0 ? (
-            <div className={`mt-2 grid max-h-[26rem] ${cols} gap-3 overflow-y-auto p-1`} data-nav-group="media-candidates">
-              {shown.map((c, i) => {
-                const auto = c.url === page?.autoUrl;
-                const isCurrent = c.url === page?.currentUrl;
-                const tag = consoleTag(c, format);
-                const label = auto ? (tag ? `Trouvée par iBox · ${tag}` : "Trouvée par iBox") : tag ? `${tag} · ${c.label}` : c.label;
-                return (
-                <motion.button
-                  key={c.url}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: Math.min(i, 12) * 0.03 }}
-                  data-focusable
-                  data-autofocus={i === 0 || undefined}
-                  disabled={!!busy}
-                  onClick={() => void run(c.url, () => metadataApi.apply(dbId, kind, c))}
-                  aria-current={isCurrent || undefined}
-                  className="ibox-focusable group flex flex-col overflow-hidden rounded-lg bg-cream-deep text-left disabled:opacity-60 [--ring-radius:var(--radius-lg)]"
-                  title={label}
-                >
-                  {/* pas de fond plein sous la vignette : une image transparente (galette, logo) reste détourée */}
-                  <span className={`relative grid ${shape} place-items-center overflow-hidden`} style={aspect}>
-                    {/* scintillement tant que la vignette arrive, puis fondu */}
-                    <span className="ibox-shimmer absolute inset-0" />
-                    <img
-                      src={c.thumb}
-                      alt=""
-                      loading="lazy"
-                      onLoad={(e) => {
-                        e.currentTarget.classList.remove("opacity-0");
-                        e.currentTarget.previousElementSibling?.remove();
-                      }}
-                      // scan absent chez la source (adresse devinée) : la proposition disparaît et n'est plus comptée
-                      onError={() => setBroken((b) => (b.includes(c.url) ? b : [...b, c.url]))}
-                      className="relative h-full w-full object-contain opacity-0 transition-[opacity,transform] duration-300 group-hover:scale-105"
-                    />
-                    {busy === c.url && <span className="ibox-shimmer absolute inset-0 opacity-70" />}
-                    {isCurrent && (
-                      <span className="absolute top-1.5 left-1.5 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[0.65rem] font-extrabold text-[#ffffff]">Actuelle</span>
-                    )}
-                  </span>
-                  <span className={`px-2 py-1.5 text-[0.72rem] leading-tight font-bold line-clamp-2 ${auto ? "text-accent-text" : "text-ink"}`}>{label}</span>
-                </motion.button>
-                );
-              })}
+          ) : groups && shown && shown.length > 0 ? (
+            <div className="mt-2 max-h-[26rem] overflow-y-auto p-1" data-nav-group="media-candidates">
+              {formatted && groups.fit.length > 0 && <div className="mb-2 text-[0.75rem] font-extrabold text-ink-soft">Recommandées{` · ${groups.fit.length}`}</div>}
+              {groups.fit.length > 0 ? (
+                <div className={`grid ${cols} gap-3`}>{groups.fit.map((c, i) => card(c, i))}</div>
+              ) : (
+                // repli : rien aux proportions de la boîte, les images d'un autre format sont dites telles
+                <p className="mb-3 rounded-lg bg-cream-deep px-4 py-2.5 text-[0.8rem] font-semibold text-ink-soft">
+                  {groups.near > 0
+                    ? "Aucune image de cette console au bon format pour ce jeu. Les premières viennent d'ailleurs, mais ont les proportions attendues."
+                    : coverShaped(kind)
+                    ? "Aucune image aux proportions de cette boîte pour ce jeu. Celles-ci viennent d'un autre format : iBox les pose entières, sans les déformer."
+                    : "Aucune image aux proportions attendues pour ce jeu. iBox recadre celles-ci, sans les déformer."}
+                </p>
+              )}
+              {groups.other.length > 0 && (
+                <>
+                  {groups.fit.length > 0 && (
+                    <div className="mt-4 mb-2">
+                      <div className="text-[0.75rem] font-extrabold text-ink-soft">Autres images{` · ${groups.other.length}`}</div>
+                      <p className="text-[0.75rem] font-semibold text-ink-soft">
+                        {coverShaped(kind)
+                          ? "Boîtes d'une autre région ou d'une autre console, grilles PC : iBox les pose entières, sans les déformer."
+                          : "Leurs proportions ne sont pas celles attendues : iBox les recadre, sans les déformer."}
+                      </p>
+                    </div>
+                  )}
+                  <div className={`grid ${cols} gap-3`}>{groups.other.map((c, i) => card(c, groups.fit.length + i))}</div>
+                </>
+              )}
             </div>
           ) : (
-            !error && (
+            !error && !page?.pending && (
               <p className="mt-2 rounded-lg bg-cream-deep px-4 py-3 text-[0.9rem] font-semibold text-ink-soft">
-                {candidates && candidates.length > 0
+                {noDisc
+                  ? "Cette console n'a pas de disque : iBox dessine sa cartouche ou sa carte de jeu, il n'y a rien à choisir ici."
+                  : candidates && candidates.length > 0
                   ? "Les images proposées n'ont pas pu être chargées depuis leur source. Réessayez plus tard, cherchez un autre nom ou importez votre propre image."
+                  : kind === "full" && !hasFullScans(format) && !query
+                  ? "Aucune source libre n'a de scan complet pour cette console : la face, le dos et la tranche se choisissent chacun dans leur onglet."
                   : formatted && format !== game.platformId && !query
                   ? "Aucune image de cette console pour ce jeu. Essayez un autre nom, une autre console, ou importez votre propre image."
                   : kind === "back" || kind === "spine" || kind === "full" || kind === "disc"

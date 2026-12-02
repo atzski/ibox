@@ -3,10 +3,18 @@
 //! habillé d'une jaquette DS, un jeu Switch d'une jaquette 3DS…). Fonctions pures, testées.
 //!
 //! - iiDB : galerie du jeu reconnu, toutes consoles ; celles du format demandé en tête.
-//! - libretro, LaunchBox : vraies boîtes de la console demandée.
+//! - libretro, LaunchBox : vraies boîtes de la console demandée (LaunchBox : toutes les
+//!   consoles d'iBox, avec dos, tranche et galette ; aussi des boîtes reconstituées et des
+//!   créations de fans, classées après les vrais scans).
 //! - GameTDB (scans complets, galettes) : seulement la console du jeu (recherche par identifiant).
 //! - Steam, SteamGridDB : grilles au format d'un boîtier PC (600×900). Proposées pour le
-//!   format PC, et pour la console du jeu quand aucun autre format n'est demandé.
+//!   format PC, et pour la console du jeu quand aucun autre format n'est demandé ; pour une
+//!   boîte presque carrée (DS, Game Boy, boîtier cristal), SteamGridDB donne aussi ses
+//!   grilles carrées.
+//!
+//! L'ordre rendu (`arrange`) va de la proposition la plus adaptée à la moins adaptée ; la
+//! fenêtre sépare ensuite celles dont l'image n'a pas les proportions de la boîte
+//! (`src/domain/coverFit.ts`). Tableau console par console : docs/PROVIDERS.md.
 
 use super::{libretro_system, Candidate, MediaKind};
 
@@ -41,7 +49,14 @@ pub fn plan(game_platform: &str, format: &str, kind: MediaKind) -> Plan {
     }
 }
 
-/// Titre sans la mention de la version du jeu (« Super Mario 64 PC » → « Super Mario 64 »),
+/// Boîte presque carrée (DS, 3DS, Game Boy, boîtier cristal PS1/Saturn/Dreamcast) : les
+/// grilles carrées de SteamGridDB lui vont mieux que ses grilles verticales. `aspect` :
+/// largeur / hauteur de la jaquette, donné par l'interface (`src/domain/platforms.ts`).
+pub fn squarish(aspect: Option<f32>) -> bool {
+    aspect.is_some_and(|a| (0.85..=1.2).contains(&a))
+}
+
+// Titre sans la mention de la version du jeu (« Super Mario 64 PC » → « Super Mario 64 »),
 /// qui écarterait la vraie boîte. Inchangé s'il ne resterait presque rien.
 pub fn strip_version(title: &str) -> String {
     const TAILS: [&str; 10] = ["pc port", "pc edition", "pc version", "port", "pc", "windows", "steam edition", "recomp", "recompiled", "remastered"];
@@ -77,13 +92,32 @@ pub fn title_variants(title: &str, game_platform: &str, format: &str) -> Vec<Str
     out
 }
 
-/// Ordre final des propositions : celle trouvée par iBox au départ, les images iiDB
-/// du format demandé, les vraies boîtes (libretro, LaunchBox, GameTDB), Steam,
-/// SteamGridDB, puis les images iiDB des autres consoles. Une adresse n'apparaît qu'une fois.
-pub fn arrange(format: &str, auto: Option<Candidate>, iidb: Vec<Candidate>, boxes: Vec<Candidate>, grids: Vec<Candidate>) -> Vec<Candidate> {
-    let (mine, others): (Vec<_>, Vec<_>) = iidb.into_iter().partition(|c| c.console.as_deref() == Some(format));
+//// Rang d'une proposition pour un format (plus petit = plus adaptée) :
+/// 1. image iiDB de cette console ; 2. image officielle Steam (format PC) ;
+/// 3. vraie boîte de cette console (libretro, LaunchBox, GameTDB) ; 4. boîte reconstituée ;
+/// 5. création de fan au format de la boîte ; 6. grilles Steam et SteamGridDB (format PC) ;
+/// 7. vraie boîte du même jeu sur une autre console ; 8. images iiDB des autres consoles.
+pub fn tier(format: &str, c: &Candidate) -> u8 {
+    let mine = c.console.as_deref() == Some(format);
+    match c.provider {
+        "iidb" => if mine { 1 } else { 8 },
+        "steam" => if pc_like(format) { 2 } else { 6 },
+        "steamgriddb" => 6,
+        _ if !mine => 7,
+        _ => match c.variant {
+            None => 3,
+            Some(super::launchbox::RECONSTRUCTED) => 4,
+            Some(_) => 5,
+        },
+    }
+}
+
+/// Ordre final des propositions : celle trouvée par iBox au départ, puis par rang (`tier`),
+/// l'ordre de chaque source étant gardé à rang égal. Une adresse n'apparaît qu'une fois.
+pub fn arrange(format: &str, auto: Option<Candidate>, mut items: Vec<Candidate>) -> Vec<Candidate> {
+    items.sort_by_key(|c| tier(format, c));
     let mut out: Vec<Candidate> = Vec::new();
-    for c in auto.into_iter().chain(mine).chain(boxes).chain(grids).chain(others) {
+    for c in auto.into_iter().chain(items) {
         if !out.iter().any(|o| o.url == c.url) {
             out.push(c);
         }
@@ -107,14 +141,19 @@ mod tests {
             score: 1.0,
             source_game: None,
             console: console.map(Into::into),
+            variant: None,
         }
     }
 
     #[test]
-    fn jeu_pc_au_format_pc_grilles_steamgriddb() {
+    fn jeu_pc_au_format_pc_grilles_et_vraies_boites() {
         let p = plan("pc", "pc", MediaKind::Front);
-        assert!(p.iidb && p.steam && p.steamgriddb);
-        assert!(!p.libretro && !p.launchbox && !p.gametdb);
+        assert!(p.iidb && p.steam && p.steamgriddb && p.launchbox);
+        assert!(!p.libretro && !p.gametdb);
+        // dos, tranche et galette d'une vraie boîte PC
+        for kind in [MediaKind::Back, MediaKind::Spine, MediaKind::Disc] {
+            assert!(plan("pc", "pc", kind).launchbox, "{kind:?}");
+        }
     }
 
     #[test]
@@ -132,10 +171,23 @@ mod tests {
     fn jeu_de_console_garde_ses_sources_et_steamgriddb_en_secours() {
         let p = plan("ds", "ds", MediaKind::Front);
         assert!(p.iidb && p.libretro && p.launchbox && p.steamgriddb && !p.steam);
-        // un jeu DS habillé au format PC : les grilles reviennent, pas les boîtes DS
+        // un jeu DS habillé au format PC : les grilles reviennent, pas les jaquettes DS de libretro
         let p = plan("ds", "pc", MediaKind::Front);
-        assert!(p.steamgriddb && p.steam && !p.libretro && !p.launchbox);
+        assert!(p.steamgriddb && p.steam && !p.libretro);
         assert!(plan("android", "android", MediaKind::Front).steamgriddb);
+    }
+
+    /// Chaque console d'iBox a de vraies boîtes pour la face, le dos, la tranche et la galette.
+    #[test]
+    fn toutes_les_consoles_ont_leurs_vraies_boites() {
+        let formats: serde_json::Value = serde_json::from_str(include_str!("../../../shared/platform-formats.json")).unwrap();
+        let mut ids: Vec<&str> = formats["platforms"].as_object().unwrap().keys().map(String::as_str).collect();
+        ids.push("android");
+        for id in ids {
+            for kind in [MediaKind::Front, MediaKind::Back, MediaKind::Spine, MediaKind::Disc] {
+                assert!(plan(id, id, kind).launchbox, "{id} {kind:?}");
+            }
+        }
     }
 
     #[test]
@@ -150,6 +202,16 @@ mod tests {
         assert!(!plan("pc", "pc", MediaKind::Spine).steamgriddb);
         assert!(plan("pc", "pc", MediaKind::Back).steamgriddb);
         assert!(!plan("pc", "pc", MediaKind::Back).iidb);
+    }
+
+    #[test]
+    fn grilles_carrees_pour_les_boites_presque_carrees() {
+        assert!(squarish(Some(137.0 / 125.0)), "DS");
+        assert!(squarish(Some(127.0 / 129.0)), "Game Boy");
+        assert!(squarish(Some(142.0 / 125.0)), "boîtier cristal");
+        assert!(!squarish(Some(2.0 / 3.0)), "PC");
+        assert!(!squarish(Some(1.38)), "boîte N64, plus large");
+        assert!(!squarish(None));
     }
 
     #[test]
@@ -173,10 +235,46 @@ mod tests {
     #[test]
     fn ordre_des_propositions() {
         let auto = cand("iidb", "a", Some("ds"));
-        let iidb = vec![cand("iidb", "n64", Some("n64")), cand("iidb", "ds1", Some("ds")), cand("iidb", "a", Some("ds")), cand("iidb", "x", None)];
-        let boxes = vec![cand("libretro", "lr", Some("ds"))];
-        let grids = vec![cand("steamgriddb", "sg", Some("pc")), cand("steamgriddb", "lr", Some("pc"))];
-        let urls: Vec<String> = arrange("ds", Some(auto), iidb, boxes, grids).into_iter().map(|c| c.url).collect();
+        let items = vec![
+            cand("iidb", "n64", Some("n64")),
+            cand("iidb", "ds1", Some("ds")),
+            cand("iidb", "a", Some("ds")),
+            cand("iidb", "x", None),
+            cand("libretro", "lr", Some("ds")),
+            cand("steamgriddb", "sg", Some("pc")),
+            cand("steamgriddb", "lr", Some("pc")),
+        ];
+        let urls: Vec<String> = arrange("ds", Some(auto), items).into_iter().map(|c| c.url).collect();
         assert_eq!(urls, ["a", "ds1", "lr", "sg", "n64", "x"]);
+    }
+
+    /// De la plus adaptée à la moins adaptée : vrai scan, reconstituée, création de fan,
+    /// grilles PC, boîte d'une autre console.
+    #[test]
+    fn vraies_boites_avant_reconstituees_fans_puis_grilles() {
+        let with = |mut c: Candidate, v: &'static str| {
+            c.variant = Some(v);
+            c
+        };
+        let items = vec![
+            cand("steamgriddb", "grille", Some("pc")),
+            cand("launchbox", "autre-console", Some("ps2")),
+            with(cand("launchbox", "fan", Some("saturn")), crate::metadata::launchbox::FANART),
+            with(cand("launchbox", "reconstituee", Some("saturn")), crate::metadata::launchbox::RECONSTRUCTED),
+            cand("launchbox", "scan-eu", Some("saturn")),
+            cand("libretro", "scan-libretro", Some("saturn")),
+        ];
+        let urls: Vec<String> = arrange("saturn", None, items).into_iter().map(|c| c.url).collect();
+        assert_eq!(urls, ["scan-eu", "scan-libretro", "reconstituee", "fan", "grille", "autre-console"]);
+    }
+
+    /// Format PC : l'image officielle Steam d'abord, puis les vraies boîtes PC, puis SteamGridDB.
+    #[test]
+    fn format_pc_image_steam_en_tete() {
+        let items = vec![cand("launchbox", "boite-pc", Some("pc")), cand("steam", "steam", Some("pc")), cand("steamgriddb", "grille", Some("pc"))];
+        let urls: Vec<String> = arrange("pc", None, items.clone()).into_iter().map(|c| c.url).collect();
+        assert_eq!(urls, ["steam", "boite-pc", "grille"]);
+        // même jeu habillé au format DS : l'image Steam n'est plus qu'une grille parmi d'autres
+        assert!(tier("ds", &items[1]) > tier("ds", &cand("launchbox", "ds", Some("ds"))));
     }
 }

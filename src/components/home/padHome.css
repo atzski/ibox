@@ -1,0 +1,663 @@
+/* Accueil en icônes (`PadHome.tsx`, thème complet `home: "pad"`). Couleurs : variables du thème. */
+
+.ibox-pad {
+  --pad-orange: #ef7d1a;
+  --pad-green: #3fa82f;
+  --pad-yellow: #e0a100;
+  --pad-blue: #2273cf;
+  --pad-teal: #0597a8;
+  --pad-grey: #74828b;
+  position: relative;
+}
+/* pictogrammes blancs : leur facette reste blanche, plus pâle */
+:is(.ibox-pad-art, .ibox-pad-key) {
+  --icon-facet: rgba(255, 255, 255, 0.38);
+}
+
+/* ——— fond : formes en relief, très pâles ——— */
+.ibox-pad-sky {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ibox-pad-sky svg {
+  position: absolute;
+  width: 4.5rem;
+  height: 4.5rem;
+  overflow: visible;
+  animation: ibox-pad-drift 26s ease-in-out infinite alternate;
+}
+.ibox-pad-sky path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ibox-ink) 5%, transparent);
+  stroke-width: 13;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@keyframes ibox-pad-drift {
+  to { transform: translate(2.6rem, -3.2rem) rotate(50deg); }
+}
+html[data-perf="lite"] .ibox-pad-sky {
+  display: none;
+}
+
+/* ——— deux vues : la sortante part par le bas (0,2 s), puis l'autre entre par le bas (0,35 s) ——— */
+.ibox-pad-view {
+  position: absolute;
+  inset: 0;
+  transition: transform 350ms cubic-bezier(0.15, 0.75, 0.3, 1) 270ms, visibility 0s;
+}
+.ibox-pad[data-view="menu"] > .ibox-pad-view[data-side="plaza"],
+.ibox-pad[data-view="plaza"] > .ibox-pad-view[data-side="menu"] {
+  transform: translateY(calc(100% + 6rem));
+  visibility: hidden;
+  transition: transform 200ms cubic-bezier(0.6, 0, 0.9, 0.5), visibility 0s 200ms;
+}
+.ibox-pad-swap {
+  position: absolute;
+  right: 1.4rem;
+  bottom: 0.7rem;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  width: clamp(4rem, 10.5vh, 5.8rem);
+  aspect-ratio: 1;
+  border-radius: 999px;
+  background: linear-gradient(150deg, var(--ibox-white), var(--ibox-cream-deep));
+  box-shadow: inset 0 0 0 2px var(--pad-rim), 0 2px 10px color-mix(in srgb, #14232d 26%, transparent);
+}
+.ibox-pad-swap svg {
+  width: 52%;
+  fill: none;
+  stroke: var(--ibox-ink-soft);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.ibox-pad-swap path {
+  stroke: var(--brand);
+}
+/* tout au bord droit : la bulle s'aligne sur la pastille au lieu de déborder */
+.ibox-pad-swap .ibox-pad-balloon {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+.ibox-pad-swap .ibox-pad-balloon::before {
+  right: 1.6rem;
+  left: auto;
+  transform: none;
+}
+
+/* ——— la place ——— */
+.ibox-plaza {
+  --pad-slot: min(9.4cqw, 17cqh);
+  --pad-radius: calc(var(--pad-slot) * 0.19);
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  container-type: size;
+}
+/* sol : un quadrillage fuyant qui se perd vers l'horizon */
+.ibox-plaza-floor {
+  position: absolute;
+  inset: 0 -20%;
+  background:
+    repeating-linear-gradient(60deg, color-mix(in srgb, var(--ibox-ink) 6%, transparent) 0 1.5px, transparent 1.5px 3.4rem),
+    repeating-linear-gradient(-60deg, color-mix(in srgb, var(--ibox-ink) 6%, transparent) 0 1.5px, transparent 1.5px 3.4rem);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 8%, #000 60%);
+  mask-image: linear-gradient(to bottom, transparent 8%, #000 60%);
+}
+.ibox-plaza-crowd {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.ibox-pad .ibox-plaza-cube {
+  position: absolute;
+  background: linear-gradient(145deg, var(--ibox-white), var(--ibox-cream-deep));
+  translate: -50% -50%;
+  animation: ibox-plaza-float 4.2s ease-in-out var(--wait) infinite;
+}
+@keyframes ibox-plaza-float {
+  50% { transform: translateY(-0.45rem); }
+}
+[inert] .ibox-plaza-cube {
+  animation-play-state: paused;
+}
+/* un ami : corps de personnage, photo de profil ronde en guise de tête */
+.ibox-plaza-friend {
+  --tall: clamp(4.4rem, 11cqh, 7rem);
+  --ring-radius: 1.2rem;
+  position: absolute;
+  width: calc(var(--tall) * 0.6);
+  height: var(--tall);
+  border-radius: 1.2rem;
+  translate: -50% -100%;
+  transform-origin: 50% 100%;
+  transition: scale 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  cursor: pointer;
+}
+.ibox-plaza-friend::before {
+  content: "";
+  position: absolute;
+  bottom: -4%;
+  left: 18%;
+  width: 64%;
+  height: 9%;
+  border-radius: 50%;
+  background: rgb(20 35 45 / 0.24);
+}
+.ibox-plaza-friend-move {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+  animation: ibox-plaza-friend 3.4s ease-in-out var(--wait) infinite;
+}
+@keyframes ibox-plaza-friend {
+  0%, 100% { transform: rotate(-1.4deg); }
+  50% { transform: translateY(-2.5%) rotate(1.4deg); }
+}
+.ibox-plaza-friend-body {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  height: 51%;
+  width: auto;
+  max-width: none;
+  transform: translateX(-50%);
+}
+.ibox-plaza-friend-head {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: calc(var(--tall) * 0.52);
+  height: calc(var(--tall) * 0.52);
+  transform: translateX(-50%);
+}
+.ibox-plaza-friend:is(:hover, :focus-visible, [data-open]) {
+  scale: 1.35;
+}
+/* la photo garde sa taille en pixels (lettre, pictogramme) : elle est mise à l'échelle de la tête */
+.ibox-plaza-friend-head > .ibox-plaza-friend-face {
+  width: 100% !important;
+  height: 100% !important;
+  box-shadow: 0 0 0 0.16rem #ffffff, 0 0.2rem 0.6rem rgb(20 35 45 / 0.35);
+}
+.ibox-plaza-friend-head > i {
+  position: absolute;
+  right: 2%;
+  bottom: 2%;
+  width: 24%;
+  height: 24%;
+  border: 0.14rem solid #ffffff;
+  border-radius: 50%;
+}
+.ibox-plaza-friend[data-off] .ibox-plaza-friend-move {
+  filter: saturate(0.35) brightness(0.92);
+}
+.ibox-plaza-friend .ibox-pad-balloon {
+  top: auto;
+  bottom: calc(100% + 0.6rem);
+  font-size: 0.82rem;
+}
+.ibox-plaza-friend .ibox-pad-balloon::before {
+  top: 100%;
+  bottom: auto;
+  border: 0.6rem solid transparent;
+  border-bottom: 0;
+  border-top-color: var(--ibox-white);
+}
+.ibox-plaza-friend:is(:hover, :focus-visible) {
+  z-index: 20 !important;
+}
+.ibox-plaza-friend:is(:hover, :focus-visible) .ibox-pad-balloon {
+  opacity: 1;
+}
+[inert] .ibox-plaza-friend-move {
+  animation-play-state: paused;
+}
+/* sa carte, au-dessus de lui */
+.ibox-plaza-card {
+  position: absolute;
+  width: min(21rem, calc(100vw - 24px));
+  filter: drop-shadow(0 0.8rem 1.6rem rgb(20 35 45 / 0.35));
+}
+.ibox-plaza-card::after {
+  content: "";
+  position: absolute;
+  top: calc(100% - 1px);
+  left: var(--tip);
+  border: 0.7rem solid transparent;
+  border-bottom: 0;
+  border-top-color: var(--ibox-cream-deep);
+  transform: translateX(-50%);
+}
+.ibox-plaza-card[data-beside]::after {
+  display: none;
+}
+.ibox-plaza-card-in {
+  overflow-y: auto;
+  border-radius: 1.8rem;
+  scrollbar-width: thin;
+}
+/* bannière plus basse : la carte tient aussi au-dessus des amis du fond */
+.ibox-plaza-card-in > div > div:first-child {
+  height: 4.8rem;
+}
+
+/* écran très large (32:9) : la scène d'iBox est centrée, la place et les pages s'y fondent sur les côtés */
+@media (min-aspect-ratio: 5 / 2) {
+  .ibox-pad-view {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 5%, #000 95%, transparent);
+    mask-image: linear-gradient(to right, transparent, #000 5%, #000 95%, transparent);
+  }
+}
+
+/* ——— pages ——— */
+.ibox-pad-area {
+  container-type: size;
+  overflow: clip;
+  overflow-clip-margin: 0px;
+}
+.ibox-pad-strip,
+.ibox-pad-page-edit {
+  /* une icône : 11,6 % de la largeur sur la console, sans dépasser le tiers de la hauteur */
+  --pad-slot: min(11.6cqw, 27cqh);
+  --pad-pitch: calc(var(--pad-slot) * 1.267);
+  --pad-radius: calc(var(--pad-slot) * 0.17);
+}
+.ibox-pad-strip {
+  position: absolute;
+  /* sous les flèches et les points de page */
+  inset: max(4cqh, 2.6rem) auto 0 calc(50cqw - 2.5 * var(--pad-pitch));
+  display: flex;
+  transform: translateX(calc(var(--pad-at) * -5 * var(--pad-pitch)));
+  transition: transform 370ms cubic-bezier(0.35, 0.1, 0.25, 1);
+}
+.ibox-pad-strip[data-still] {
+  transition: none;
+}
+.ibox-pad-page {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(5, var(--pad-pitch));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  place-items: center;
+  height: 100%;
+}
+.ibox-pad-page-edit {
+  justify-content: center;
+  height: 100cqh;
+}
+.ibox-pad-pager {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  transform: translateX(-50%);
+}
+.ibox-pad-dots {
+  display: flex;
+  gap: 1rem;
+}
+.ibox-pad-dots i {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 0.16rem;
+  background: color-mix(in srgb, var(--ibox-ink) 22%, transparent);
+}
+.ibox-pad-dots i[data-on] {
+  background: var(--brand);
+  scale: 1.35;
+}
+
+/* ——— place en verre ——— */
+.ibox-pad-slot {
+  position: relative;
+  width: var(--pad-slot);
+  height: var(--pad-slot);
+  border-radius: var(--pad-radius);
+  background: linear-gradient(145deg, var(--pad-glass-a), var(--pad-glass-b));
+  box-shadow:
+    inset 0 0 0 2px var(--pad-rim),
+    inset 0 -6px 12px color-mix(in srgb, var(--ibox-ink) 6%, transparent),
+    0 2px 7px color-mix(in srgb, var(--ibox-ink) 16%, transparent);
+}
+/* outils de la case choisie : plus larges que l'icône, sur une seule ligne */
+.ibox-pad-slot > [data-nav-group^="tools-"] {
+  width: max-content;
+  white-space: nowrap;
+}
+.ibox-pad-add {
+  border-radius: var(--pad-radius);
+  color: var(--ibox-ink-faint);
+  border: 2px dashed color-mix(in srgb, var(--ibox-ink) 22%, transparent);
+}
+
+/* ——— icône ——— */
+.ibox-pad-icon {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--pad-radius);
+}
+.ibox-pad-art {
+  position: absolute;
+  inset: 7%;
+  overflow: hidden;
+  border-radius: calc(var(--pad-radius) * 0.78);
+  transition: transform 120ms var(--ease-out-soft);
+}
+/* trait intérieur : une jaquette blanche reste lisible sur le verre */
+.ibox-pad-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(20, 35, 45, 0.16);
+  pointer-events: none;
+}
+.ibox-pad-start {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  padding: 0.25em 0;
+  background: #086f87;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: calc(var(--pad-slot) * 0.1);
+  line-height: 1.2;
+  text-align: center;
+  opacity: 0;
+}
+/* cadre choisi : une face cyan et quatre coins clairs */
+.ibox-pad-frame {
+  position: absolute;
+  inset: -5%;
+  border-radius: calc(var(--pad-radius) * 1.2);
+  background: linear-gradient(160deg, var(--brand-rim), var(--brand));
+  box-shadow: 0 0 1.1rem var(--accent-glow);
+  opacity: 0;
+}
+.ibox-pad-frame::before {
+  content: "";
+  position: absolute;
+  inset: -0.5rem;
+  border: 0.28rem solid var(--brand-rim);
+  border-radius: calc(var(--pad-radius) * 1.45);
+  --corner: linear-gradient(#000 0 0);
+  -webkit-mask: var(--corner) 0 0 / 25% 25% no-repeat, var(--corner) 100% 0 / 25% 25% no-repeat, var(--corner) 0 100% / 25% 25% no-repeat, var(--corner) 100% 100% / 25% 25% no-repeat;
+  mask: var(--corner) 0 0 / 25% 25% no-repeat, var(--corner) 100% 0 / 25% 25% no-repeat, var(--corner) 0 100% / 25% 25% no-repeat, var(--corner) 100% 100% / 25% 25% no-repeat;
+}
+/* collection : son logo au centre, sinon son nom */
+.ibox-pad-logo {
+  position: absolute;
+  inset: 12%;
+  width: 76%;
+  height: 76%;
+  max-width: none;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 7px rgba(0, 0, 0, 0.5));
+}
+.ibox-pad-name {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 10%;
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: calc(var(--pad-slot) * 0.13);
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+/* ——— bulle du titre ——— */
+.ibox-pad-balloon {
+  position: absolute;
+  top: calc(100% + 0.95rem);
+  left: 50%;
+  z-index: 6;
+  max-width: 22rem;
+  width: max-content;
+  padding: 0.5rem 1.1rem;
+  border-radius: 0.9rem;
+  background: var(--ibox-white);
+  color: var(--ibox-ink);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.15rem;
+  line-height: 1.25;
+  text-align: center;
+  box-shadow: 0 2px 12px color-mix(in srgb, #14232d 28%, transparent);
+  transform: translateX(-50%);
+  opacity: 0;
+  pointer-events: none;
+}
+.ibox-pad-balloon::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  border: 0.6rem solid transparent;
+  border-top: 0;
+  border-bottom-color: var(--ibox-white);
+  transform: translateX(-50%);
+}
+/* dernière rangée et rangée du bas : la bulle passe au-dessus */
+:is(.ibox-pad-slot[data-low], .ibox-pad-key, .ibox-pad-swap) .ibox-pad-balloon {
+  top: auto;
+  bottom: calc(100% + 0.95rem);
+}
+:is(.ibox-pad-slot[data-low], .ibox-pad-key, .ibox-pad-swap) .ibox-pad-balloon::before {
+  top: 100%;
+  bottom: auto;
+  border: 0.6rem solid transparent;
+  border-bottom: 0;
+  border-top-color: var(--ibox-white);
+}
+
+/* ——— choisie (clavier, manette) ou survolée (souris) ——— */
+html[data-input="keyboard"] .ibox-pad-slot:has(.ibox-pad-icon:focus) {
+  z-index: 3;
+}
+html[data-input="keyboard"] .ibox-pad-icon:focus :is(.ibox-pad-frame, .ibox-pad-start, .ibox-pad-balloon),
+html[data-input="keyboard"] :is(.ibox-pad-key, .ibox-pad-swap):focus .ibox-pad-balloon {
+  opacity: 1;
+}
+html[data-input="keyboard"] .ibox-pad-icon:focus .ibox-pad-art {
+  transform: scale(1.12);
+}
+@media (hover: hover) {
+  html[data-input="pointer"] .ibox-pad-slot:has(.ibox-pad-icon:hover) {
+    z-index: 3;
+  }
+  html[data-input="pointer"] .ibox-pad-icon:hover :is(.ibox-pad-frame, .ibox-pad-start, .ibox-pad-balloon),
+  html[data-input="pointer"] :is(.ibox-pad-key, .ibox-pad-swap):hover .ibox-pad-balloon {
+    opacity: 1;
+  }
+  html[data-input="pointer"] .ibox-pad-icon:hover .ibox-pad-art {
+    transform: scale(1.12);
+  }
+}
+.ibox-pad-icon:active .ibox-pad-art {
+  transform: scale(1.04) !important;
+}
+
+/* ——— flèches ——— */
+.ibox-pad-arrow {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.2rem;
+  padding: 0.3rem;
+  border-radius: 0.8rem;
+  transition: opacity 160ms, scale 160ms var(--ease-out-soft);
+}
+.ibox-pad-arrow:hover { scale: 1.15; }
+.ibox-pad-arrow:disabled { opacity: 0.25; scale: 1; }
+.ibox-pad-arrow svg {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  filter: drop-shadow(0 1px 2px color-mix(in srgb, #14232d 34%, transparent));
+}
+.ibox-pad-arrow[data-side="left"] svg { transform: scaleX(-1); }
+.ibox-pad-arrow path {
+  fill: var(--brand);
+}
+
+/* ——— rangée du bas ——— */
+.ibox-pad-row {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(1.6rem, 6.4vw, 7rem);
+  padding: 0.6rem 1rem 1.1rem;
+}
+.ibox-pad-key {
+  position: relative;
+  width: clamp(3.4rem, 8.6vh, 4.8rem);
+  aspect-ratio: 1;
+  border-radius: 28%;
+  color: #ffffff;
+  transition: transform 140ms var(--ease-out-soft);
+}
+.ibox-pad-key-face {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 92%;
+  border-radius: 28%;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--key) 78%, #ffffff), var(--key) 46%);
+  box-shadow: 0 0.32rem 0 color-mix(in srgb, var(--key) 72%, #000000), 0 0.5rem 0.7rem color-mix(in srgb, #14232d 26%, transparent);
+}
+html[data-input="keyboard"] .ibox-pad-key:focus {
+  transform: translateY(-0.35rem);
+}
+.ibox-pad-key[aria-pressed="true"] .ibox-pad-key-face {
+  box-shadow: 0 0 0 0.25rem var(--ibox-white), 0 0 0 0.5rem var(--brand);
+}
+.ibox-pad-key:disabled {
+  opacity: 0.35;
+}
+.ibox-pad-badge {
+  position: absolute;
+  top: -0.4rem;
+  right: -0.5rem;
+  min-width: 1.5rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: #cf2e26;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.9rem;
+  line-height: 1.5rem;
+  text-align: center;
+}
+
+/* mouvement réduit (réglage d'iBox, ou celui du système s'il le suit : `App.tsx` pose l'attribut) */
+html[data-motion="reduced"] :is(.ibox-pad-sky svg, .ibox-pad .ibox-plaza-cube, .ibox-plaza-friend-move) {
+  animation: none;
+}
+html[data-motion="reduced"] .ibox-pad :is(.ibox-pad-view, .ibox-pad-strip, .ibox-pad-art, .ibox-pad-key, .ibox-plaza-friend) {
+  transition: none;
+}
+html[data-perf="lite"] .ibox-pad :is(.ibox-plaza-cube, .ibox-plaza-friend-move) {
+  animation: none;
+}
+
+/* ——— pack de thème local : chaque image remplace le dessin d'iBox, l'une sans l'autre ——— */
+.ibox-pad[data-pack~="slot-glass"] .ibox-pad-slot {
+  background: var(--pack-slot-glass) center / 100% 100% no-repeat;
+  box-shadow: none;
+}
+.ibox-pad[data-pack~="active-frame"] .ibox-pad-frame {
+  background: var(--pack-active-frame) center / 100% 100% no-repeat;
+  box-shadow: none;
+}
+.ibox-pad[data-pack~="select-frame"] .ibox-pad-frame::before {
+  border: 0;
+  background: var(--pack-select-frame) center / 100% 100% no-repeat;
+  -webkit-mask: none;
+  mask: none;
+}
+/* la barre d'aide coupait le sol net : la place s'efface juste au-dessus */
+.ibox-pad[data-pack~="plaza-floor"] .ibox-plaza {
+  -webkit-mask-image: linear-gradient(to bottom, #000 90%, transparent);
+  mask-image: linear-gradient(to bottom, #000 90%, transparent);
+}
+/* sol du pack : couché en perspective, il fuit vers l'horizon au lieu de faire papier peint */
+.ibox-pad[data-pack~="plaza-floor"] .ibox-plaza-floor {
+  inset: -10% -60% -70%;
+  background: var(--pack-plaza-floor) center / 34rem repeat;
+  transform: perspective(52rem) rotateX(46deg);
+  transform-origin: 50% 35%;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 4%, #000 42%);
+  mask-image: linear-gradient(to bottom, transparent 4%, #000 42%);
+}
+.ibox-pad[data-pack~="plaza-cube"] .ibox-plaza-cube {
+  background: var(--pack-plaza-cube) center / 100% 100% no-repeat;
+  box-shadow: none;
+}
+.ibox-pad-arrow img,
+.ibox-pad-key-art,
+.ibox-pad-swap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.ibox-pad-swap[data-art] {
+  background: none;
+  box-shadow: none;
+}
+
+/* icône déjà découpée (iiDB) : entière, ses coins à elle */
+.ibox-pad-art[data-bare] {
+  inset: 6%;
+  overflow: visible;
+  border-radius: 0;
+}
+.ibox-pad-art[data-bare]::after {
+  display: none;
+}
+.ibox-pad-art[data-bare] .ibox-pad-start {
+  inset: auto 8% 6%;
+  border-radius: calc(var(--pad-radius) * 0.4);
+}
+
+/* touches du bas : elles flottent sous le pointeur, ou quand la manette les choisit */
+@keyframes ibox-pad-hover {
+  0%, 100% { transform: translateY(-0.25rem) rotate(-1.5deg); }
+  50% { transform: translateY(-0.95rem) rotate(1.5deg); }
+}
+html[data-input="keyboard"] .ibox-pad-key:focus :is(.ibox-pad-key-face, .ibox-pad-key-art) {
+  animation: ibox-pad-hover 1.5s ease-in-out infinite;
+}
+html[data-input="keyboard"] .ibox-pad-key:focus {
+  transform: none;
+}
+@media (hover: hover) {
+  html[data-input="pointer"] .ibox-pad-key:hover:not(:disabled) :is(.ibox-pad-key-face, .ibox-pad-key-art) {
+    animation: ibox-pad-hover 1.5s ease-in-out infinite;
+  }
+}
+.ibox-pad-key-art {
+  filter: drop-shadow(0 0.35rem 0.3rem color-mix(in srgb, #14232d 30%, transparent));
+}
+.ibox-pad-key .ibox-pad-balloon {
+  bottom: calc(100% + 1.5rem);
+}
+html[data-motion="reduced"] .ibox-pad-key :is(.ibox-pad-key-face, .ibox-pad-key-art) {
+  animation: none !important;
+}

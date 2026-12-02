@@ -1,0 +1,57 @@
+/*
+ * Thème Wii U (`theme/appThemes.ts`, id `wiiu`) : seulement ce que les variables ne disent pas.
+ * L'accueil en icônes a ses propres règles (`components/home/padHome.css`).
+ */
+
+/* Noto Sans JP (OFL), caractères latins seulement : le japonais garde la police du système */
+@font-face {
+  font-family: "Noto Sans JP Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/noto-sans-jp/files/noto-sans-jp-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0;
+}
+@font-face {
+  font-family: "Noto Sans JP Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/noto-sans-jp/files/noto-sans-jp-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* décor : ni taches de couleur, ni formes flottantes d'iBox, ni illustration du jeu mis en avant */
+html[data-palette="wiiu"] :is(.ibox-drift-a, .ibox-drift-b, .ibox-drift-c, .ibox-shapes),
+html[data-palette="wiiu"][data-home="pad"] [data-ambient-game] {
+  display: none;
+}
+
+/* survol : la touche ne monte pas, son liseré passe au cyan */
+@media (hover: hover) {
+  html[data-palette="wiiu"] :is(.ibox-btn-soft, .ibox-chip, .ibox-key):hover:not(:disabled, :active) {
+    transform: none;
+    --line: var(--brand);
+  }
+}
+
+/* focus : un liseré cyan épais, presque collé au bord */
+html[data-palette="wiiu"][data-input="keyboard"] .ibox-focusable:focus {
+  outline: 4px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+/* l'icône choisie a déjà son cadre */
+html[data-palette="wiiu"][data-input="keyboard"] .ibox-pad-icon:focus {
+  outline-color: transparent;
+}
+
+/* surfaces toujours claires (bannière du profil, carte iNetbox) : l'encre grise du thème */
+html[data-palette="wiiu"] .ibox-light-surface {
+  --ibox-ink: #3b444b;
+  --ibox-ink-soft: #5f6a72;
+  --ibox-ink-faint: #a2adb4;
+  --color-ink: #3b444b;
+  --color-ink-soft: #5f6a72;
+  --color-ink-faint: #a2adb4;
+  color: #3b444b;
+}

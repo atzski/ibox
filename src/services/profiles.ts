@@ -9,7 +9,7 @@ import { isTauri } from "./native";
  * fichiers de fond suivent côté natif (`profile_activate`).
  */
 export const PROFILE_PREF_KEYS = [
-  "theme", "appTheme", "themePack", "paletteBeforePack", "uiScale", "motion", "animatedBackground", "backgroundStyle", "customBackground", "backdropVisibility", "clearSheet",
+  "theme", "appTheme", "themePack", "themePackDark", "themePackTheme", "paletteBeforePack", "uiScale", "motion", "animatedBackground", "backgroundStyle", "customBackground", "backdropVisibility", "clearSheet",
   "homeBackground", "homeBlocks", "homeLayout", "libraryView", "gridDensity", "coverZoom", "librarySort", "consoleFrames", "classicCases",
   "avatarFavorites", "riotAvatars", "raUsername", "soundEnabled", "soundVolume",
   "ambienceEnabled", "ambienceVolume", "jingleVolume", "gameSounds", "clock12h", "friendAlerts",

@@ -33,6 +33,7 @@ pub mod shell;
 #[cfg(not(target_os = "android"))]
 mod game_watch;
 pub mod theme_pack;
+mod wiiu_meta;
 pub mod home_share;
 pub mod menu_music;
 pub mod wallpaper;
@@ -368,6 +369,9 @@ pub fn run() {
             shell::open_help_page,
             shell::autostart_get,
             shell::autostart_set,
+            shell::autostart_window_get,
+            shell::started_fullscreen,
+            shell::autostart_window_set,
             shell::shell_visible,
             shell::diagnostic_save,
             crash::crash_log_tail,
@@ -385,6 +389,7 @@ pub fn run() {
             theme_pack::theme_pack_list,
             theme_pack::theme_pack_read,
             theme_pack::theme_pack_remove,
+            wiiu_meta::wiiu_image,
             home_share::home_share_folder,
             home_share::home_share_export,
             home_share::home_share_read,

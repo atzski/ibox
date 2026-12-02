@@ -2,8 +2,8 @@ import { createContext, useContext, useEffect, useSyncExternalStore } from "reac
 import { create } from "zustand";
 import { useIsPresent } from "motion/react";
 import type { Game, Platform } from "@/domain/types";
-import { useSettings } from "@/services/settings";
-import { APP_THEMES } from "@/theme/appThemes";
+import { useSettings, type SettingsState } from "@/services/settings";
+import { APP_THEMES, effectiveTheme } from "@/theme/appThemes";
 
 /** Indication de commande affichée dans la barre du bas. */
 export interface Hint {
@@ -77,18 +77,27 @@ function subscribeDark(cb: () => void) {
   return () => darkMq?.removeEventListener("change", cb);
 }
 
+/**
+ * Qu'est-ce qui garde iBox en clair, quel que soit le réglage Clair / Sombre (laissé tel quel) ?
+ * `pack` : le pack de thème actif n'a pas d'images pour le mode sombre (`themePackDark`), et ses
+ * textures claires jureraient sur une interface sombre. `theme` : un thème pensé pour le clair seul.
+ */
+export function forcedLightBy(s: Pick<SettingsState, "appTheme" | "themePack" | "themePackDark"> & Partial<Pick<SettingsState, "themePackTheme">>): "pack" | "theme" | null {
+  if (s.themePack && s.themePackDark !== true) return "pack";
+  return APP_THEMES.find((t) => t.id === effectiveTheme(s))?.scheme === "light" ? "theme" : null;
+}
+
 /** true si l'interface est actuellement en mode sombre (réglage ou thème Windows). */
 export function useIsDark(): boolean {
   const pref = useSettings((s) => s.theme);
   const system = useSyncExternalStore(subscribeDark, () => darkMq?.matches ?? false);
-  // un thème pensé pour le clair seul (Wii) l'impose, sans toucher au réglage
-  const forcedLight = useSettings((s) => APP_THEMES.find((t) => t.id === (s.appTheme ?? "ibox"))?.scheme === "light");
+  const forcedLight = useSettings((s) => forcedLightBy(s) !== null);
   return !forcedLight && (pref === "dark" || (pref === "system" && system));
 }
 
-/** Le thème choisi impose-t-il le mode clair ? (Paramètres : le réglage Clair / Sombre attend) */
-export function useForcedLight(): boolean {
-  return useSettings((s) => APP_THEMES.find((t) => t.id === (s.appTheme ?? "ibox"))?.scheme === "light");
+/** Ce qui impose le mode clair, s'il y a lieu (Paramètres : le réglage Clair / Sombre attend). */
+export function useForcedLight(): "pack" | "theme" | null {
+  return useSettings(forcedLightBy);
 }
 
 const mq = typeof window !== "undefined" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;

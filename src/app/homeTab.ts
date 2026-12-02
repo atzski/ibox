@@ -17,6 +17,12 @@ export const useHomeTab = create<{
   canCustomize: false,
 }));
 
+/** Accueil en icônes (thème Wii U) : le menu, ou la place ; gardé le temps de la session. */
+export const usePadView = create<{ view: "menu" | "plaza"; set: (view: "menu" | "plaza") => void }>((set) => ({
+  view: "menu",
+  set: (view) => set({ view }),
+}));
+
 /** Événement de `window` : ouvrir l'accueil en mode personnalisation (depuis les Paramètres). */
 export const CUSTOMIZE_HOME = "ibox:customize-home";
 

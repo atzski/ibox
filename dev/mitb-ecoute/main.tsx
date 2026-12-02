@@ -8,7 +8,7 @@ import "@/styles/global.css";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MusicWindow } from "@/components/music/MusicWindow";
-import { crossNote, formatTime, parseFade, type CrossStatus } from "@/services/musicBox";
+import { formatTime, parseFade } from "@/services/musicBox";
 import { useSettings } from "@/services/settings";
 import { emit, invoke } from "./backend";
 import { MUTE, bridgeState, echo, frame, player, prepare } from "./player";
@@ -135,7 +135,7 @@ function Desk() {
   const state = bridgeState();
   const song = player.song, pos = player.position(), user = state.volume ?? 0;
   const last = trace.length ? trace[trace.length - 1] : { gm: 1, ge: 0 };
-  const cross = state.cross === "ok" ? "actif" : state.cross ? `repli : ${crossNote(state.cross as CrossStatus) ?? state.cross}` : "désactivé";
+  const cross = state.cross === "ok" ? "actif" : state.cross ? `repli : ${state.cross}` : "désactivé";
   let fade = parseFade(null);
   try {
     fade = parseFade(localStorage.getItem("ibox.music.fade"));

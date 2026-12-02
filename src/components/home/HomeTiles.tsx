@@ -357,7 +357,7 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
     // bord tiré en cours : Retour annule ce geste seulement (la case reprend sa taille)
     const r = rz.current;
     if (r) { rz.current = null; setDraft(r.base); setResizing(null); sound.play("back"); return "quiet"; }
-    if (grabbed) { setGrabbed(null); sound.play("select"); return "quiet"; }
+    if (grabbed) { setGrabbed(null); sound.play("drop"); return "quiet"; }
     finish(true, "back");
     return true;
   }, editing);
@@ -535,7 +535,7 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
       // « Défaire » ne retient qu'une vraie nouvelle taille (un bord pris puis relâché ne compte pas)
       const changed = r.key !== `${r.start.x},${r.start.y},${r.start.w},${r.start.h}`;
       if (changed) setHistory((h) => [...h.slice(-49), r.base]);
-      sound.play(changed ? "select" : "tap");
+      sound.play(changed ? "drop" : "tap");
       // le cadre se pose sur la place définitive de la case (mesurée une fois la grille reposée), puis s'efface
       window.setTimeout(() => {
         const grid = gridRef.current;
@@ -858,11 +858,15 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
     onClick: () => {
       if (justDragged.current) { justDragged.current = false; return; }
       // un premier appui choisit la case, un second la saisit (flèches, croix) ; un troisième la pose
-      if (selected === tile.id) { setGrabbed((g) => (g === tile.id ? null : tile.id)); sound.play(grabbed === tile.id ? "select" : "open"); }
+      if (selected === tile.id) { setGrabbed((g) => (g === tile.id ? null : tile.id)); sound.play(grabbed === tile.id ? "drop" : "grab"); }
       else { setSelected(tile.id); setGrabbed(null); sound.play("select"); }
     },
     onFocus: () => { if (selected !== tile.id) { setSelected(tile.id); setGrabbed(null); } },
-    onKeyDown: (e: React.KeyboardEvent) => onTileKey(e, tile),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      // la case est un `div` : Entrée (et le bouton A, qui l'envoie) n'y fait pas de clic toute seule
+      if (e.key === "Enter" && e.target === e.currentTarget && !e.repeat) { e.preventDefault(); (e.currentTarget as HTMLElement).click(); return; }
+      onTileKey(e, tile);
+    },
     label: `${NOM[tile.type]}${tile.type === "image" ? `, ${TAILLE[SCALE_SIZE[imageScale(tile)]].toLowerCase()}` : sizes ? `, ${isFree(tile) ? "sur mesure" : TAILLE[tile.size].toLowerCase()}` : ""}${grabbed === tile.id ? (free && freeLimits(tile) ? ", saisie : flèches pour déplacer, Maj et flèches pour agrandir" : ", saisie : flèches pour déplacer") : ""}`,
   });
 

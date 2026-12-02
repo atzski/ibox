@@ -9,7 +9,8 @@
   box-shadow:
     inset 0 0 0 var(--key-stroke-bold) var(--key-line),
     inset 0 -10px 18px color-mix(in srgb, var(--ibox-ink) 4%, transparent),
-    0 1px 0 color-mix(in srgb, #ffffff 70%, transparent);
+    /* filet clair sous la chaîne : net le jour, à peine un reflet la nuit */
+    0 1px 0 light-dark(color-mix(in srgb, #ffffff 70%, transparent), color-mix(in srgb, #ffffff 7%, transparent));
 }
 /* le contenu remplit le cadre et en garde les coins ; le trait du cadre reste par-dessus */
 .ibox-channel > *:not([data-nav-group^="tools-"]) {

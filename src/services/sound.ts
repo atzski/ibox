@@ -26,6 +26,8 @@ export const SOUND_CUES = [
   "notify", "message", "success", "launch", "clip",
   // sons « physiques » des boîtiers et des carnets
   "caseOpen", "caseClose", "trayOpen", "trayClose", "mediaOut", "mediaIn", "pull", "page", "bookOpen", "bookClose",
+  // gestes plus précis, utiles surtout aux packs (sans fichier à eux : `PARENT`)
+  "pageTurn", "limit", "swap", "grab", "drop",
 ] as const;
 export type SoundCue = (typeof SOUND_CUES)[number];
 
@@ -95,7 +97,14 @@ const whoosh = (at: number, dur: number, from: number, to: number, gain = 0.08):
   noise: true, at, dur, gain, filter: "bandpass", freq: from, slideTo: to, q: 1.2, attack: dur * 0.35,
 });
 
-export const VOICES: Record<SoundCue, Voice[]> = {
+/**
+ * Cues précises → cue générale dont elles prennent la voix, et le fichier si un pack a remplacé l'une
+ * sans connaître l'autre : un pack d'avant ces cues garde exactement les mêmes sons.
+ */
+export const PARENT = { pageTurn: "tab", limit: "tap", swap: "view", grab: "open", drop: "select" } as const satisfies Partial<Record<SoundCue, SoundCue>>;
+const parentOf = (cue: SoundCue): SoundCue => (PARENT as Partial<Record<SoundCue, SoundCue>>)[cue] ?? cue;
+
+const OWN_VOICES: Record<Exclude<SoundCue, keyof typeof PARENT>, Voice[]> = {
   // ——— navigation ———
   // Déplacement : le plus discret, une lame de bois effleurée.
   move: [tick(0, 0.016), note(D5, 0, 0.065, 0.07, "wood")],
@@ -218,6 +227,15 @@ export const VOICES: Record<SoundCue, Voice[]> = {
   ],
   // Carnet refermé : papier, puis petit claquement de couverture
   bookClose: [{ noise: true, at: 0, dur: 0.14, gain: 0.085, filter: "bandpass", freq: 3200, slideTo: 1600, q: 0.9 }, thump(0.12, 0.16, 160, 90), click(0.12, 0.13, 2000)],
+};
+
+export const VOICES: Record<SoundCue, Voice[]> = {
+  ...OWN_VOICES,
+  pageTurn: OWN_VOICES[PARENT.pageTurn],
+  limit: OWN_VOICES[PARENT.limit],
+  swap: OWN_VOICES[PARENT.swap],
+  grab: OWN_VOICES[PARENT.grab],
+  drop: OWN_VOICES[PARENT.drop],
 };
 
 /** Part de résonance : presque sec pour les gestes répétés, plus ample pour les événements. */
@@ -366,7 +384,10 @@ export function renderCue(ctx: BaseAudioContext, cue: SoundCue, out: AudioNode, 
 
 class SoundManager {
   private ctx: AudioContext | null = null;
-  private files = new Map<SoundCue, AudioBuffer>();
+  private files = new Map<SoundCue, AudioBuffer[]>();
+  private filesEpoch = 0;
+  /** Dernier fichier joué de chaque cue. */
+  private readonly lastFile = new Map<SoundCue, number>();
   private lastPlayed = new Map<SoundCue, number>();
   private lastChime = 0;
   /** Horodatage du dernier son joué (sert au son par défaut des éléments cliquables). */
@@ -393,16 +414,33 @@ class SoundManager {
   }
 
   /** Remplace la voix synthétisée d'une cue par un fichier audio. */
-  async registerSoundFile(cue: SoundCue, url: string): Promise<void> {
+  async registerSoundFile(cue: SoundCue, url: string | string[]): Promise<void> {
     const ctx = this.context();
     if (!ctx) return;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Son introuvable : ${url}`);
-    this.files.set(cue, await ctx.decodeAudioData(await res.arrayBuffer()));
+    const epoch = this.filesEpoch;
+    const read = async (u: string) => {
+      const res = await fetch(u);
+      if (!res.ok) throw new Error(`Son introuvable : ${u}`);
+      return ctx.decodeAudioData(await res.arrayBuffer());
+    };
+    const buffers = await Promise.all((Array.isArray(url) ? url : [url]).map(read));
+    // pack retiré pendant le décodage : ses sons ne reviennent pas
+    if (epoch === this.filesEpoch) this.files.set(cue, buffers);
+  }
+
+  /** Un des fichiers de la cue (ou de sa cue générale), jamais deux fois de suite le même s'il y en a plusieurs. */
+  private pick(cue: SoundCue): AudioBuffer | undefined {
+    const list = this.files.get(cue) ?? this.files.get(parentOf(cue));
+    if (!list?.length) return undefined;
+    const last = this.lastFile.get(cue) ?? -1;
+    const i = list.length === 1 ? 0 : last < 0 ? Math.floor(Math.random() * list.length) : (last + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
+    this.lastFile.set(cue, i);
+    return list[i];
   }
 
   /** Rend leur voix synthétisée à toutes les cues remplacées par un fichier (pack de thème retiré). */
   clearSoundFiles(): void {
+    this.filesEpoch++;
     this.files.clear();
   }
 
@@ -424,9 +462,9 @@ class SoundManager {
 
     const ctx = this.context();
     if (!ctx) return;
-    const out = soundOutput(ctx, soundVolume * 0.9, cue);
+    const out = soundOutput(ctx, soundVolume * 0.9, parentOf(cue));
 
-    const file = this.files.get(cue);
+    const file = this.pick(cue);
     if (file) {
       const src = ctx.createBufferSource();
       src.buffer = file;
@@ -435,7 +473,7 @@ class SoundManager {
       return;
     }
 
-    const drift = DRIFT[cue] ?? 0;
+    const drift = DRIFT[parentOf(cue)] ?? 0;
     const detune = drift ? (Math.random() * 2 - 1) * drift : 0;
     const level = drift ? 0.94 + Math.random() * 0.12 : 1;
     renderCue(ctx, cue, out, ctx.currentTime + 0.005, detune, level);

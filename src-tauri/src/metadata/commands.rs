@@ -19,6 +19,10 @@ pub struct MetadataState {
     pub http: Arc<Http>,
     running: AtomicBool,
     cancel: Arc<AtomicBool>,
+    /// Base LaunchBox en cours de téléchargement pour la fenêtre « Images du jeu ».
+    launchbox_loading: Arc<AtomicBool>,
+    /// Ce téléchargement a échoué : pas de nouvel essai avant le prochain lancement d'iBox.
+    launchbox_failed: Arc<AtomicBool>,
 }
 
 impl MetadataState {
@@ -34,6 +38,8 @@ impl MetadataState {
             http: Arc::new(Http::new().map_err(|e| e.to_string())?),
             running: AtomicBool::new(false),
             cancel: Arc::new(AtomicBool::new(false)),
+            launchbox_loading: Arc::new(AtomicBool::new(false)),
+            launchbox_failed: Arc::new(AtomicBool::new(false)),
         })
     }
 }
@@ -116,6 +122,9 @@ pub struct CandidatesPage {
     pub current_url: Option<String>,
     /// Sources qui n'ont pas répondu (les autres propositions restent affichées).
     pub notes: Vec<String>,
+    /// La base LaunchBox (vraies boîtes) est en cours de téléchargement : la fenêtre
+    /// redemande les propositions un peu plus tard.
+    pub pending: bool,
 }
 
 /// Nom de source enregistré en base pour un fournisseur de propositions.
@@ -130,8 +139,9 @@ fn provider_id(provider: &str) -> &'static str {
     }
 }
 
-/// Propositions d'images pour le sélecteur (meilleures d'abord). `format` : console
-/// dont on veut la jaquette (celle du jeu si absent) ; voir `formats.rs`.
+/// Propositions d'images pour le sélecteur (de la plus adaptée à la moins adaptée). `format` :
+/// console dont on veut la jaquette (celle du jeu si absent) ; `aspect` : largeur / hauteur
+/// de la jaquette de cette console ; voir `formats.rs`.
 #[tauri::command]
 pub async fn media_candidates(
     app: AppHandle,
@@ -140,7 +150,9 @@ pub async fn media_candidates(
     options: FetchOptions,
     query: Option<String>,
     format: Option<String>,
+    aspect: Option<f32>,
 ) -> Res<CandidatesPage> {
+    let db_path = app.state::<LibraryState>().db_path().to_path_buf();
     blocking(&app, move |conn, st| {
         let pref = options.preferred_region();
         // un dos personnalisé peut venir d'une jaquette SteamGridDB (en attendant le vrai)
@@ -175,7 +187,7 @@ pub async fn media_candidates(
                 Some((source, url)) => {
                     // console de la boîte d'origine, quand la source la connaît (LaunchBox)
                     let console = launchbox::games_of_images(conn, std::slice::from_ref(&url))?.into_iter().next().map(|g| g.2);
-                    Some(Candidate { provider: provider_id(&source), kind, thumb: url.clone(), url, label: String::new(), width: None, height: None, score: 1.0, source_game: None, console })
+                    Some(Candidate { provider: provider_id(&source), kind, thumb: url.clone(), url, label: String::new(), width: None, height: None, score: 1.0, source_game: None, console, variant: None })
                 }
                 None => None,
             },
@@ -189,6 +201,34 @@ pub async fn media_candidates(
             match crate::assets::games::iidb_candidates(conn, game_id, kind) {
                 Ok(list) => iidb = list,
                 Err(e) => notes.push(format!("iiDB : {e}")),
+            }
+        }
+
+        // base LaunchBox jamais lue (première fois, ou vidée par une mise à jour d'iBox) : elle
+        // se télécharge à part (≈ 110 Mo), les autres sources répondent tout de suite
+        // (une base de plus de 30 jours se rafraîchit de la même façon, sans faire attendre)
+        let mut pending = false;
+        let lb_state = if options.uses("launchbox") && plan.launchbox { launchbox::index_state(conn)? } else { launchbox::IndexState::Fresh };
+        if lb_state != launchbox::IndexState::Fresh {
+            let absent = lb_state == launchbox::IndexState::Absent;
+            if st.launchbox_failed.load(Ordering::SeqCst) {
+                if absent {
+                    notes.push("LaunchBox : base des vraies boîtes indisponible pour l'instant".into());
+                }
+            } else {
+                pending = absent;
+                // une récupération en cours la télécharge déjà
+                if !st.running.load(Ordering::SeqCst) && !st.launchbox_loading.swap(true, Ordering::SeqCst) {
+                    let (http, loading, failed, path) = (st.http.clone(), st.launchbox_loading.clone(), st.launchbox_failed.clone(), db_path.clone());
+                    std::thread::spawn(move || {
+                        let done = db::open(&path).map_err(err).and_then(|c| launchbox::ensure(&http, &c, false, || false).map_err(err));
+                        if let Err(e) = done {
+                            eprintln!("iBox : base LaunchBox non téléchargée ({e})");
+                            failed.store(true, Ordering::SeqCst);
+                        }
+                        loading.store(false, Ordering::SeqCst);
+                    });
+                }
             }
         }
 
@@ -216,9 +256,18 @@ pub async fn media_candidates(
                         Decision::None => Vec::new(),
                     };
                     picked.truncate(16);
+                    // jeu connu sous un autre titre ailleurs : ses autres boîtes (N64 japonaise en
+                    // hauteur, américaine et européenne en largeur comme la boîte d'iBox)
+                    if query.is_none() && options.uses("launchbox") {
+                        if let Some(main) = launchbox::main_name(conn, &format, &wanted)? {
+                            let key = name_key(&main);
+                            let more: Vec<(String, f32)> = names.iter().filter(|n| name_key(n) == key && !picked.iter().any(|(p, _)| p == *n)).take(8).map(|n| (n.clone(), 0.9)).collect();
+                            picked.extend(more);
+                        }
+                    }
                     for (name, score) in picked {
-                        if let Some(url) = libretro_thumbs::url(&format, kind, &name) {
-                            boxes.push(Candidate { provider: "libretro", kind, thumb: url.clone(), url, label: name, width: None, height: None, score, source_game: None, console: Some(format.clone()) });
+                        if let Some(url) = libretro_thumbs::url_in(conn, &format, kind, &name)? {
+                            boxes.push(Candidate { provider: "libretro", kind, thumb: url.clone(), url, label: name, width: None, height: None, score, source_game: None, console: Some(format.clone()), variant: None });
                         }
                     }
                 }
@@ -236,7 +285,7 @@ pub async fn media_candidates(
             // puis par le titre : exact, puis sans mention de version (« … PC »), comme la recherche automatique
             let titles = match &query {
                 Some(q) => vec![q.clone()],
-                None => formats::title_variants(&title, &platform, &format),
+                None => launchbox::titles(conn, &title, &platform, &format)?,
             };
             for t in titles {
                 let found = launchbox::candidates(conn, &format, &t, kind, query.is_some(), pref)?;
@@ -253,7 +302,7 @@ pub async fn media_candidates(
             for url in gametdb::disc_urls(conn, &platform, serial.as_deref(), &title)? {
                 let region = url.split('/').rev().nth(1).unwrap_or("").to_string();
                 let label = format!("GameTDB · {region}{}", if url.contains("/disccustom/") { " · retouchée" } else { "" });
-                boxes.push(Candidate { provider: "gametdb", kind, thumb: url.clone(), url, label, width: None, height: None, score: 1.0, source_game: None, console: Some(platform.clone()) });
+                boxes.push(Candidate { provider: "gametdb", kind, thumb: url.clone(), url, label, width: None, height: None, score: 1.0, source_game: None, console: Some(platform.clone()), variant: None });
             }
         }
         if options.uses("gametdb") && plan.gametdb && query.is_none() && kind == MediaKind::Full {
@@ -271,6 +320,7 @@ pub async fn media_candidates(
                     score: 1.0,
                     source_game: None,
                     console: Some(platform.clone()),
+                    variant: None,
                 });
             }
         }
@@ -282,29 +332,31 @@ pub async fn media_candidates(
             if let Some(appid) = &appid {
                 if let Ok(Some(assets)) = steam_art::assets(&st.http, appid) {
                     if let Some(url) = assets.url(kind) {
-                        grids.push(Candidate { provider: steam_art::PROVIDER, kind, thumb: url.to_string(), url: url.to_string(), label: "Steam".into(), width: None, height: None, score: 1.0, source_game: None, console: Some("pc".into()) });
+                        grids.push(Candidate { provider: steam_art::PROVIDER, kind, thumb: url.to_string(), url: url.to_string(), label: "Steam".into(), width: None, height: None, score: 1.0, source_game: None, console: Some("pc".into()), variant: None });
                     }
                 }
             }
         }
         let sg_key = keys::has(steamgriddb::PROVIDER);
+        // boîte presque carrée (DS, Game Boy, boîtier cristal) : les grilles carrées d'abord
+        let square = matches!(kind, MediaKind::Front | MediaKind::Back) && formats::squarish(aspect);
         if options.uses("steamgriddb") && plan.steamgriddb && sg_key {
             // jeu Steam : d'abord les images du bon jeu, trouvé par son identifiant Steam
             if let Some(appid) = &appid {
                 if let Ok(Some(hit)) = steamgriddb::game_by_steam(&st.http, appid) {
-                    if let Ok(list) = steamgriddb::candidates(&st.http, &hit.id.to_string(), sg_kind) {
+                    if let Ok(list) = steamgriddb::candidates(&st.http, &hit.id.to_string(), sg_kind, square) {
                         grids.extend(as_kind(list));
                     }
                 }
             }
-            match steamgriddb::candidates(&st.http, &wanted, sg_kind) {
+            match steamgriddb::candidates(&st.http, &wanted, sg_kind, square) {
                 Ok(list) => grids.extend(as_kind(list)),
                 Err(e) => notes.push(format!("SteamGridDB : {e}")),
             }
         }
 
-        let items = formats::arrange(&format, auto, iidb, boxes, grids);
-        if items.is_empty() {
+        let items = formats::arrange(&format, auto, iidb.into_iter().chain(boxes).chain(grids).collect());
+        if items.is_empty() && !pending {
             if query.is_some() && plan.steamgriddb && !sg_key {
                 return Err(MetaError::MissingKey("SteamGridDB"));
             }
@@ -312,7 +364,7 @@ pub async fn media_candidates(
                 return Err(MetaError::Invalid(notes.join(" · ")));
             }
         }
-        Ok(CandidatesPage { items, format, auto_url, current_url, notes })
+        Ok(CandidatesPage { items, format, auto_url, current_url, notes, pending })
     })
     .await
 }

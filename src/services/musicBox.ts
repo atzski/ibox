@@ -369,14 +369,6 @@ export function stepFade(value: number | null, dir: 1 | -1, own = false): number
  */
 export type CrossStatus = "ok" | "compte" | "pub" | "indisponible";
 
-/** Note du panneau quand le fondu enchaîné se replie ; null : rien à dire. */
-export function crossNote(status: CrossStatus | null | undefined): string | null {
-  if (status === "compte") return "Fondu simple : ce compte ne permet qu’une lecture à la fois.";
-  if (status === "pub") return "Fondu simple : les publicités empêchent le fondu enchaîné.";
-  if (status === "indisponible") return "Fondu simple : le second lecteur n’a pas pu démarrer.";
-  return null;
-}
-
 /** Ce que le pont reçoit : tout est déjà calculé, il n'a plus qu'à suivre la position. */
 export interface FadeConfig {
   quick: number;
@@ -452,9 +444,49 @@ export async function loadPlaylist(id: string, onTracks: (tracks: Track[], done:
   return all;
 }
 
+export type PlaybackTarget = { videoId?: string; playlistId?: string; index?: number };
+
+async function playbackCall<T>(command: string, arg?: unknown): Promise<T> {
+  const deadline = Date.now() + 3000;
+  for (;;) {
+    try {
+      return await ytm<T>(command, arg);
+    } catch (error) {
+      // Ces réponses indiquent que la commande n'a jamais atteint le lecteur.
+      if ((error !== "pont-absent" && error !== "lecteur-absent") || Date.now() >= deadline) throw error;
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 150));
+  }
+}
+
+/** Exécute les commandes de lecture dans leur ordre d’arrivée, même après un refus du pont. */
+export function playbackCommands() {
+  let tail = Promise.resolve();
+  return <T,>(run: () => Promise<T>): Promise<T> => {
+    const result = tail.then(run);
+    tail = result.then(() => undefined, () => undefined);
+    return result;
+  };
+}
+
+export async function confirmPlayback(target: PlaybackTarget, active: () => boolean): Promise<void> {
+  const deadline = Date.now() + 8000;
+  while (active() && Date.now() < deadline) {
+    try {
+      if (await ytm<boolean>("playbackTarget", target)) return;
+    } catch (error) {
+      if (error === "commande-inconnue") return;
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 400));
+  }
+  if (active()) throw new Error("lecture-non-confirmee");
+}
+
 export const music = {
   state: () => invoke<MusicState>("music_state"),
   control: (action: MusicAction, value?: number) => invoke<MusicState>("music_control", { action, value }),
+  sendControl: (action: MusicAction, value?: number) =>
+    playbackCall<boolean>(action, action === "seek" ? { seconds: (value ?? 0) / 1000 } : action === "volume" ? { value } : undefined),
   close: () => invoke("music_close"),
   /** Montre la fenêtre YouTube Music (connexion Google). */
   connect: () => invoke("music_ytm_open", { visible: true }),
@@ -483,11 +515,11 @@ export const music = {
    */
   enqueue: (videoId: string, next = false) => ytm<boolean>("enqueue", { videoId, next }),
   /** Passe à un titre de la file du lecteur sans la refaire (pont 13 et plus). */
-  queuePlay: (q: { queueIndex: number; videoId: string }) => ytm<boolean>("queuePlay", { index: q.queueIndex, videoId: q.videoId }),
+  queuePlay: (q: { queueIndex: number; videoId: string }) => playbackCall<boolean>("queuePlay", { index: q.queueIndex, videoId: q.videoId }),
   /** Paroles d'un titre (pont 1.0.3 et plus) : null quand YouTube Music n'en a pas. */
   lyrics: (videoId: string) => ytm<Lyrics | null>("lyrics", { videoId }),
   /** Lance un titre, une playlist, ou une playlist à partir d'un titre. */
-  play: (item: { videoId?: string; playlistId?: string; index?: number }) => ytm<boolean>("playItem", item),
+  play: (item: PlaybackTarget) => playbackCall<boolean>("playItem", item),
   /**
    * Fondus entre les titres (pont 5 et plus ; un pont plus ancien rejette « commande-inconnue »).
    * `cross` (pont 6) : « ok » quand le fondu enchaîné est possible, sinon la raison du repli.

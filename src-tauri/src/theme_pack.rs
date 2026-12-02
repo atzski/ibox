@@ -22,7 +22,7 @@ const MAX_DEPTH: usize = 5;
 const MANIFEST: &str = "pack.json";
 const MANIFEST_MAX: u64 = 256 * 1024;
 /// Seuls ces fichiers sont copiés (ni exécutable, ni script).
-const ALLOWED: [&str; 11] = ["json", "png", "jpg", "jpeg", "webp", "gif", "svg", "wav", "ogg", "mp3", "m4a"];
+const ALLOWED: [&str; 14] = ["json", "png", "jpg", "jpeg", "webp", "gif", "svg", "wav", "ogg", "mp3", "m4a", "ttf", "otf", "woff2"];
 
 fn root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let d = app.path().app_data_dir().map_err(|e| e.to_string())?.join("theme-packs");
@@ -153,17 +153,30 @@ fn install_archive(store: &Path, source: &Path) -> Result<String, String> {
     }
     let prefix = prefix.ok_or("Cette archive n'est pas un pack de thème : pack.json manquant.")?;
     let manifest = {
-        let mut entry = zip.by_name(&prefix.join(MANIFEST).to_string_lossy().replace('\\', "/")).map_err(|e| e.to_string())?;
+        let entry = zip.by_name(&prefix.join(MANIFEST).to_string_lossy().replace('\\', "/")).map_err(|e| e.to_string())?;
         if entry.size() > MANIFEST_MAX {
             return Err("pack.json trop gros.".into());
         }
         let mut text = String::new();
-        entry.read_to_string(&mut text).map_err(|e| format!("pack.json illisible : {e}"))?;
+        // taille réelle bornée aussi (une entrée peut mentir sur sa taille)
+        entry.take(MANIFEST_MAX + 1).read_to_string(&mut text).map_err(|e| format!("pack.json illisible : {e}"))?;
+        if text.len() as u64 > MANIFEST_MAX {
+            return Err("pack.json trop gros.".into());
+        }
         text
     };
     let id = manifest_id(&manifest)?;
     let tmp = store.join(format!("{id}.part"));
     let _ = fs::remove_dir_all(&tmp);
+    extract(&mut zip, &prefix, &tmp, MAX_TOTAL).inspect_err(|_| {
+        let _ = fs::remove_dir_all(&tmp);
+    })?;
+    finish(store, &id, &tmp)?;
+    Ok(id)
+}
+
+/// Copie les fichiers utiles de l'archive dans `tmp` (`max` octets en tout, taille réelle comptée).
+fn extract<R: Read + std::io::Seek>(zip: &mut zip::ZipArchive<R>, prefix: &Path, tmp: &Path, max: u64) -> Result<(), String> {
     let (mut count, mut total) = (0usize, 0u64);
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
@@ -171,18 +184,15 @@ fn install_archive(store: &Path, source: &Path) -> Result<String, String> {
             continue;
         }
         let Some(name) = entry.enclosed_name() else { continue };
-        let Ok(rel) = name.strip_prefix(&prefix) else { continue };
+        let Ok(rel) = name.strip_prefix(prefix) else { continue };
         if !safe_relative(rel) || !allowed(rel) || rel.components().count() > MAX_DEPTH + 1 {
             continue;
         }
         count += 1;
-        total += entry.size();
         if count > MAX_FILES {
-            let _ = fs::remove_dir_all(&tmp);
             return Err(format!("Pack trop grand ({MAX_FILES} fichiers au maximum)."));
         }
-        if total > MAX_TOTAL {
-            let _ = fs::remove_dir_all(&tmp);
+        if total + entry.size() > max {
             return Err("Pack trop lourd (160 Mo au maximum).".into());
         }
         let to = tmp.join(rel);
@@ -191,14 +201,12 @@ fn install_archive(store: &Path, source: &Path) -> Result<String, String> {
         }
         let mut out = fs::File::create(&to).map_err(|e| e.to_string())?;
         // taille réelle bornée aussi (une entrée peut mentir sur sa taille)
-        let written = std::io::copy(&mut (&mut entry).take(MAX_TOTAL), &mut out).map_err(|e| format!("Extraction impossible ({}) : {e}", rel.display()))?;
-        if written >= MAX_TOTAL {
-            let _ = fs::remove_dir_all(&tmp);
+        total += std::io::copy(&mut (&mut entry).take(max - total + 1), &mut out).map_err(|e| format!("Extraction impossible ({}) : {e}", rel.display()))?;
+        if total > max {
             return Err("Pack trop lourd (160 Mo au maximum).".into());
         }
     }
-    finish(store, &id, &tmp)?;
-    Ok(id)
+    Ok(())
 }
 
 /// Remplace le pack `id` par sa nouvelle copie (l'ancienne reste en place si quelque chose échoue avant).
@@ -349,6 +357,30 @@ mod tests {
         // réinstaller remplace sans laisser de copie temporaire
         assert_eq!(install(&store, &archive).unwrap(), "mon-pack-ete");
         assert!(!store.join("mon-pack-ete.part").exists());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    /// La limite porte sur ce qui sort vraiment de l'archive, tous fichiers cumulés.
+    #[test]
+    fn the_limit_counts_every_unpacked_byte() {
+        let base = temp("limite");
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default();
+        for name in ["a.wav", "b.wav"] {
+            z.start_file(name, opts).unwrap();
+            z.write_all(&[0; 600]).unwrap();
+        }
+        let mut bytes = z.finish().unwrap().into_inner();
+        let open = |b: &[u8]| zip::ZipArchive::new(std::io::Cursor::new(b.to_vec())).unwrap();
+        assert!(extract(&mut open(&bytes), Path::new(""), &base.join("ok"), 1200).is_ok());
+        assert!(extract(&mut open(&bytes), Path::new(""), &base.join("non"), 1199).is_err());
+        // tailles mensongères dans le répertoire central : 1 octet annoncé, 600 au total par fichier
+        for i in 0..bytes.len() - 4 {
+            if bytes[i..].starts_with(b"PK") {
+                bytes[i + 24..i + 28].copy_from_slice(&1u32.to_le_bytes());
+            }
+        }
+        assert!(extract(&mut open(&bytes), Path::new(""), &base.join("menteur"), 700).is_err());
         let _ = fs::remove_dir_all(base);
     }
 

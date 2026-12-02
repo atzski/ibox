@@ -306,7 +306,13 @@ function page(opts: { songs?: Song[]; volume?: number; store?: Map<string, strin
     removeItem: (k: string) => void store.delete(k),
   };
   const ytmParse = new Function(`${parseSrc}; return ytmParse;`)();
-  new Function("window", "document", "location", "navigator", "localStorage", "ytmParse", "fetch", src)(win, document, location, { mediaSession: null }, storage, ytmParse, fetchNext);
+  const mediaHandlers = new Map<string, () => void>();
+  const mediaSession = {
+    setActionHandler(action: string, handler: () => void) { mediaHandlers.set(action, handler); },
+  };
+  new Function("window", "document", "location", "navigator", "localStorage", "ytmParse", "fetch", src)(win, document, location, { mediaSession }, storage, ytmParse, fetchNext);
+  mediaSession.setActionHandler("pause", () => { sim.state = 2; e.state = 2; });
+  const systemPause = () => mediaHandlers.get("pause")?.();
   let seq = 0;
   /** Journal du pont, relevé à chaque lecture de l'état (comme iBox, qui l'écrit dans logs/music.log). */
   const journal: string[] = [];
@@ -386,7 +392,7 @@ function page(opts: { songs?: Song[]; volume?: number; store?: Map<string, strin
   const echo = new Proxy(e, {
     get: (o, k) => (k === "muted" ? echoLevel() === 0 : k === "volume" ? echoLevel() : o[k as keyof typeof o]),
   });
-  return { sim, store, call, later, run, until, to, fade, shown, current: () => sim.songs[sim.index].id, echo, heard, navs, journal, main: { get routed() { return mainRouted; }, get gain() { return mainLevel(); } } };
+  return { sim, store, call, later, run, until, to, fade, shown, systemPause, current: () => sim.songs[sim.index].id, echo, heard, navs, journal, main: { get routed() { return mainRouted; }, get gain() { return mainLevel(); } } };
 }
 
 /** Fondu général de 6 s : 3 s de sortie, 3 s d'entrée, le suivant lancé 1,5 s avant la fin. */
@@ -833,6 +839,40 @@ describe("Music in the Box : fondu enchaîné (deux lecteurs)", () => {
     expect((again.call("state").ok as { cross: string }).cross).toBe("compte");
     again.run(1000);
     expect(again.echo.frames).toBe(0);
+  });
+
+  it("une pause système pendant le recouvrement ne désactive pas le fondu suivant", () => {
+    const p = page({ echo: {} });
+    p.fade(SIX);
+    p.sim.pos = 180;
+    p.until(3);
+    p.to(0.6);
+    expect(p.current()).toBe("b");
+    expect(p.echo.volume).toBeGreaterThan(0);
+    p.systemPause();
+    p.run(3600);
+    expect(p.journal.join("\n")).toContain("pause système pendant le fondu");
+    expect(p.store.get("ibox.fade.echo")).toBeUndefined();
+    expect((p.call("state").ok as { cross: string }).cross).toBe("ok");
+    p.to(160);
+    p.until(3);
+    p.to(4);
+    expect(p.current()).toBe("c");
+    expect(p.heard.some((sample) => sample.id === "c" && sample.ge > 0.3 && sample.gm > 0.3)).toBe(true);
+  });
+
+  it("ignore un ancien diagnostic de compte et réessaie après expiration sans recharger", () => {
+    const key = "ibox.fade.echo";
+    const legacy = page({ echo: {}, store: new Map([[key, JSON.stringify({ reason: "compte", at: Date.now() })]]) });
+    expect(legacy.store.has(key)).toBe(false);
+    const at = Date.now() - 86400000 + 500;
+    const current = page({ echo: {}, store: new Map([[key, JSON.stringify({ reason: "compte", at, version: 2 })]]) });
+    current.fade(SIX);
+    expect((current.call("state").ok as { cross: string }).cross).toBe("compte");
+    current.run(1500);
+    expect((current.call("state").ok as { cross: string }).cross).toBe("ok");
+    expect(current.store.has(key)).toBe(false);
+    expect(current.echo.frames).toBeGreaterThan(0);
   });
 
   it("publicités dans l'écho : jamais entendues, fondu simple, puis repli durable", () => {
@@ -1479,10 +1519,10 @@ describe("Music in the Box : ajout à la file d'attente", () => {
     expect(p.call("queuePlay", { index: 2, videoId: "ajoute0001" }).ok).toBe(true);
     p.run(500);
     expect([p.current(), p.navs, p.sim.songs.length]).toEqual(["ajoute0001", [], 3]);
-    // la file a changé entre-temps : le titre est lancé seul
-    p.call("queuePlay", { index: 0, videoId: "autre00001" });
+    // une ancienne ligne ne remplace pas la file active
+    expect(p.call("queuePlay", { index: 0, videoId: "autre00001" }).error).toBe("file-modifiee");
     p.run(500);
-    expect(p.navs.map((n) => n.videoId)).toEqual(["autre00001"]);
+    expect([p.current(), p.navs, p.sim.songs.length]).toEqual(["ajoute0001", [], 3]);
   });
 
   it("sans file du lecteur dans la page : l'ajout est refusé, « À suivre » garde la file du serveur", async () => {

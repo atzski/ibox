@@ -10,10 +10,11 @@ import { HomeGrid, RowTile } from "@/components/home/HomeTiles";
 import { useScrollRow } from "@/components/home/useScrollRow";
 import { ConsolesView } from "@/components/home/ConsolesView";
 import { ChannelHome } from "@/components/home/ChannelHome";
+import { PadHome } from "@/components/home/PadHome";
 import { CollectionShowcase } from "@/components/home/CollectionShowcase";
 import { useAppTheme } from "@/theme/useAppTheme";
 import { playHomeTabSound } from "@/services/themePack";
-import { CUSTOMIZE_HOME, useHomeTab } from "@/app/homeTab";
+import { CUSTOMIZE_HOME, useHomeTab, usePadView } from "@/app/homeTab";
 import { useCollections } from "@/services/extras";
 import type { Tile } from "@/services/homeTiles";
 import { WhatsNew } from "@/components/extras/WhatsNew";
@@ -81,8 +82,10 @@ export function HomeScreen() {
   const editingRef = useRef(editing);
   editingRef.current = editing;
   useEffect(() => () => { if (editingRef.current) logUiError("home-edit:unmounted", new Error("unmount")); }, []);
-  // thème complet en chaînes (Wii) : même disposition, autre mise en page hors personnalisation
-  const channels = useAppTheme().home === "channels";
+  // thème complet en chaînes (Wii) ou en icônes (Wii U) : même disposition, autre mise en page
+  const homeKind = useAppTheme().home ?? "tiles";
+  const channels = homeKind !== "tiles";
+  const padView = usePadView((s) => s.view);
   // accueil gardé en vie sous une fiche (`App`, `keptHome`) : ses touches globales se taisent
   const shown = useScreenActive();
   useEffect(() => {
@@ -135,7 +138,7 @@ export function HomeScreen() {
       ? [
           { keys: ["↑", "↓", "←", "→"], label: "Choisir une case" },
           { keys: ["Entrée"], label: "Saisir, poser" },
-          // les chaînes (thème Wii) ont toutes la même taille
+          // les chaînes (thème Wii) et les icônes (thème Wii U) ont toutes la même taille
           ...(channels ? [] : [{ keys: ["[", "]"], label: "Taille" }]),
           { keys: ["Suppr"], label: "Retirer" },
           { keys: ["Échap"], label: "Terminé" },
@@ -143,6 +146,7 @@ export function HomeScreen() {
       : [
           { keys: ["Q", "E"], label: "Accueil, Consoles" },
           { keys: ["Entrée"], label: "Ouvrir" },
+          ...(homeKind === "pad" && tab === "home" ? [{ keys: ["F"], label: padView === "plaza" ? "Retour au menu" : "La place" }] : []),
           ...(onGame
             ? [{ keys: ["X"], label: "Jouer" }, { keys: ["/"], label: "Recherche" }]
             : [{ keys: ["X", "/"], label: "Recherche" }]),
@@ -195,11 +199,12 @@ export function HomeScreen() {
   };
 
   if (channels && (editing || tab === "home")) {
+    const Themed = homeKind === "pad" ? PadHome : ChannelHome;
     return (
       <div className="h-full">
         <WhatsNew />
         <CollectionsHost />
-        <ChannelHome onSearch={() => setSearch(true)} editing={editing} onEditingChange={setEditing} canCustomize={collectionsReady} />
+        <Themed onSearch={() => setSearch(true)} editing={editing} onEditingChange={setEditing} canCustomize={collectionsReady} />
       </div>
     );
   }

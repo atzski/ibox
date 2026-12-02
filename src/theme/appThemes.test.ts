@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_THEMES, NEUTRAL, snapStroke } from "./appThemes";
+import { APP_THEMES, effectiveTheme, NEUTRAL, PALETTES, snapStroke } from "./appThemes";
 import { resolveLightDark } from "./useCssVar";
 
 describe("thèmes", () => {
@@ -18,6 +18,31 @@ describe("thèmes", () => {
     for (const [k, val] of Object.entries(wii.vars)) expect(val, k).not.toMatch(/light-dark\(\s*inset/);
     // sans tranche : la touche ne s'enfonce pas d'un cran entier
     expect(wii.vars["--key-lip"]).toBe("0px");
+  });
+
+  it("thème Wii U : complet, accueil en icônes, verre et couleurs utilisables jour et nuit", () => {
+    const wiiu = APP_THEMES.find((t) => t.id === "wiiu")!;
+    expect(wiiu.full).toBe(true);
+    expect(wiiu.home).toBe("pad");
+    for (const k of ["--pad-glass-a", "--pad-glass-b", "--pad-rim", "--pad-arrow", "--font-body"]) expect(wiiu.vars[k], k).toBeTruthy();
+    for (const [k, val] of Object.entries(wiiu.vars)) expect(val, k).not.toMatch(/light-dark\(\s*(inset|linear)/);
+    for (const k of ["--vitrine-base", "--ibox-white", "--ibox-ink"]) for (const dark of [false, true]) expect(resolveLightDark(wiiu.vars[k], dark)).toMatch(/^#[0-9A-Fa-f]{6}$/);
+  });
+
+  it("thèmes Wii et Wii U réservés aux packs : absent des palettes, sans effet sans pack", () => {
+    expect(PALETTES.some((t) => t.full)).toBe(false);
+    expect(PALETTES[0].id).toBe("ibox");
+    expect(effectiveTheme({ appTheme: "wiiu", themePack: null })).toBe("ibox");
+    expect(effectiveTheme({ appTheme: "wiiu", themePack: "mon-pack", themePackTheme: "wiiu" })).toBe("wiiu");
+    // pack choisi mais désinstallé, ou qui demande un autre thème
+    expect(effectiveTheme({ appTheme: "wiiu", themePack: "mon-pack", themePackTheme: null })).toBe("ibox");
+    expect(effectiveTheme({ appTheme: "wiiu", themePack: "autre", themePackTheme: "wii" })).toBe("ibox");
+    expect(effectiveTheme({ appTheme: "wii", themePack: null })).toBe("ibox");
+    expect(effectiveTheme({ appTheme: "wii", themePack: "wii", themePackTheme: "wii" })).toBe("wii");
+    // mise à jour d'iBox, pack déjà choisi mais pas encore relu : pas un instant sans son thème
+    expect(effectiveTheme({ appTheme: "wii", themePack: "wii" })).toBe("wii");
+    expect(effectiveTheme({ appTheme: "lagon", themePack: null })).toBe("lagon");
+    expect(effectiveTheme({})).toBe("ibox");
   });
 
   it("les palettes colorent les touches, pas le fond : même fond neutre partout, sans décor", () => {

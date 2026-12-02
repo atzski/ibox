@@ -1,6 +1,6 @@
 # « Depuis mon PC » : jouer aux jeux de son PC sur un autre appareil (étude, 1.0.45)
 
-> État : **P1, réveil et P2 implémentés** (§9, §10) ; (plan validé par Gébril le 2026-12-01), testés en unitaires et
+> État : **P1, réveil et P2 implémentés** (§9, §10) ; (plan validé par atzski le 2026-12-01), testés en unitaires et
 > par un échange complet avec un PC simulé ; **jamais essayés entre deux appareils** (§9.4).
 > Branche `claude/pc-stream-1045-10381d`, partie de `claude/maj-1045` (dc3e438), à y fusionner.
 > Sources consultées le 2026-12-01 (§8). Ce qui vient d'un forum ou de la pratique du client
@@ -199,7 +199,7 @@ processus, manette lue toutes les 4 ms. Pour ses propres appareils en réseau lo
 
 1. **Un seul PC pour les essais.** Tout ce qui est réseau à deux appareils (découverte, appairage,
    latence réelle, Deck) ne peut être validé qu'en tests unitaires, en boucle locale et dans
-   un essai de bout en bout sur ce PC. L'essai réel est pour Gébril, avec un protocole écrit.
+   un essai de bout en bout sur ce PC. L'essai réel est pour atzski, avec un protocole écrit.
 2. **Invité Steam Deck jamais essayé sur un Deck** (D3–D5) : c'est le premier appareil visé.
 3. **Contrôle complet sur le réseau local** : un appareil appairé tient clavier et souris. Gardes :
    appairage confirmé sur l'hôte, révocation, indicateur et arrêt d'urgence existants, service
@@ -218,7 +218,7 @@ processus, manette lue toutes les 4 ms. Pour ses propres appareils en réseau lo
 |---|---|---|
 | **P1 — Carte PC et réseau local** | carte et fiche PC ; réglage hôte ; découverte UDP ; appairage (même compte + code à 6 chiffres) ; signalisation TCP signée ; salon + catalogue + jaquettes + lancement ; capture de l'écran en `PersonalAccess` ; invité Windows et Deck ; calque de mesures ; verrouillage à la fin ; textes 4 langues ; tests | **oui** (recommandé) |
 | P2 — Confort | Wake-on-LAN, adapter la résolution, écran éteint, clavier et souris de l'invité Deck, HEVC | Wake-on-LAN possible en 1.0.45 (petit) ; le reste ensuite |
-| ~~P3 — Android et TV~~ | **écarté le 2026-12-01** (choix de Gébril : un système consoles → PC seulement) | non |
+| ~~P3 — Android et TV~~ | **écarté le 2026-12-01** (choix d'atzski : un système consoles → PC seulement) | non |
 | ~~P4 — Hors de chez soi~~ | **écarté le 2026-12-01** (coût serveur) | non |
 
 Tests prévus (P1) : Rust — format des annonces et réponses, appairage (engagement, code, refus
@@ -278,7 +278,7 @@ Vérifications : `npx tsc -b --noEmit`, `npm test`, `cargo test --lib`,
   réseau / appareil, images/s, débit, pertes), pas de nouveau calque.
 - **Capture** : écran principal seulement (le jeu doit s'ouvrir dessus).
 - **Photo** de la carte PC : illustration provisoire dessinée (`public/platforms/pc.webp`), à
-  remplacer par une vraie photo libre ou une image générée, sur choix de Gébril.
+  remplacer par une vraie photo libre ou une image générée, sur choix d'atzski.
 
 ### 9.3 Déroulé
 
@@ -303,7 +303,7 @@ Vérifications : `npx tsc -b --noEmit`, `npm test`, `cargo test --lib`,
 7. Réveil : l'appareil garde l'adresse matérielle donnée par le PC ; « Réveiller » envoie le
    paquet magique (diffusion générale et /24, ports 9 et 7).
 
-### 9.4 À essayer à deux appareils (Gébril)
+### 9.4 À essayer à deux appareils (atzski)
 
 Rien de réseau n'a pu être vérifié avec un seul PC. Protocole :
 1. Sur le PC de jeu (build de cette branche) : Consoles › PC › activer ; accepter l'invite du
@@ -322,7 +322,7 @@ suites complètes (`cargo test --lib`, `npm test`).
 
 ## 10. Phase 2 (2026-12-01)
 
-Gébril : « un système consoles → PC » seulement ; Android et le jeu hors de chez soi sont écartés
+atzski : « un système consoles → PC » seulement ; Android et le jeu hors de chez soi sont écartés
 (coût serveur). P2 retenue, sauf HEVC.
 
 | Point | Fait | Où |
@@ -334,7 +334,7 @@ Gébril : « un système consoles → PC » seulement ; Android et le jeu hors d
 | Clavier et souris de l'invité Deck | déjà faits (`STEAMDECK.md`, « Parité avec Windows ») | — |
 | HEVC | **non fait** : il faudrait la mise en paquets H.265 côté str0m, le décodage HEVC dans WebView2 et dans WebKitGTK du Deck, rien de vérifiable ici ; en réseau local, 40 Mbit/s en H.264 suffisent | — |
 
-Non vérifiés (un seul PC, et l'écran de Gébril ne doit pas changer pendant qu'il travaille) : le
+Non vérifiés (un seul PC, et l'écran d'atzski ne doit pas changer pendant qu'il travaille) : le
 changement de résolution réel, l'exclusion du cache dans le flux reçu par l'appareil, l'effet du
 cache sur la latence d'un jeu plein écran (il peut empêcher le « flip » direct du jeu), et
 l'appairage par compte entre deux appareils. Ajouts au protocole d'essai (§9.4) : activer les deux

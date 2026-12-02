@@ -18,7 +18,7 @@ import { PLATFORMS } from "@/domain/platforms";
 import type { Game, Platform } from "@/domain/types";
 import { usePlatformArt, usePlatformArtStore } from "@/services/platformArt";
 import { hasMedia, useMediaUrl } from "@/art/useMediaUrl";
-import { APP_THEMES } from "@/theme/appThemes";
+import { APP_THEMES, effectiveTheme, PALETTES } from "@/theme/appThemes";
 import { BACKDROP_STEPS, nearestStep } from "@/theme/backdropMix";
 import { wallpaperApi } from "@/services/wallpaper";
 import { installPack, removePack, switchPack, usePackLibrary, useThemePack, refreshPacks, type InstalledPack } from "@/services/themePack";
@@ -87,7 +87,13 @@ export function DisplayPage() {
         </Row>
       </Group>
       <Group title="Mode" icon="sparkle">
-        {forcedLight && <p className="mb-2 text-[0.82rem] font-semibold text-ink-soft">Ce thème est toujours clair. Votre choix ci-dessous revient avec un autre thème.</p>}
+        {forcedLight && (
+          <p className="mb-2 text-[0.82rem] font-semibold text-ink-soft">
+            {forcedLight === "pack"
+              ? "Ce pack de thème n'a pas d'images pour le mode sombre : iBox reste en clair tant qu'il est actif. Votre choix ci-dessous revient avec un autre thème."
+              : "Ce thème est toujours clair. Votre choix ci-dessous revient avec un autre thème."}
+          </p>
+        )}
         <div data-nav-group="settings-mode" className={`grid grid-cols-3 gap-3 border-none py-1 ${forcedLight ? "opacity-55" : ""}`}>
           {(
             [
@@ -247,10 +253,10 @@ function PalettesGroup() {
   return (
     <Group title="Palette de couleurs" icon="sparkle">
       <div data-nav-group="themes-palettes" className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3 border-none py-1">
-        {APP_THEMES.map((t) => (
+        {PALETTES.map((t) => (
           <ChoiceCard
             key={t.id}
-            active={(s.appTheme ?? "ibox") === t.id}
+            active={effectiveTheme(s) === t.id}
             onClick={() => s.set("appTheme", t.id)}
             label={t.name}
             note={t.note}
@@ -292,7 +298,7 @@ function ThemePacksGroup() {
       setBusy(false);
     }
   };
-  const palette = APP_THEMES.find((t) => t.id === (s.themePack ? s.paletteBeforePack : s.appTheme)) ?? APP_THEMES[0];
+  const palette = PALETTES.find((t) => t.id === (s.themePack ? s.paletteBeforePack : s.appTheme)) ?? APP_THEMES[0];
   return (
     <Group title="Thème" icon="image">
       <p className="mb-3 text-[0.82rem] font-semibold text-ink-soft">

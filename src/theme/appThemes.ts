@@ -26,15 +26,22 @@ export interface AppTheme {
   full?: boolean;
   /**
    * Disposition de l'accueil hors personnalisation : `tiles` (cases de tailles libres, par défaut)
-   * ou `channels` (grille régulière de 4 × 3 par page et socle avec l'heure, `ChannelHome`). Les
-   * deux lisent la même disposition (`homeTiles`) : la personnalisation reste commune.
+   * `channels` (grille régulière de 4 × 3 par page et socle avec l'heure, `ChannelHome`) ou `pad`
+   * (icônes carrées, 5 × 3 par page, et rangée de touches en couleurs, `PadHome`). Tous lisent la même disposition (`homeTiles`) : la personnalisation reste commune.
    */
-  home?: "tiles" | "channels";
+  home?: "tiles" | "channels" | "pad";
   /**
    * Mode imposé : `light` = toujours clair, quel que soit le réglage Clair / Sombre (gardé tel
-   * quel, il revient avec un autre thème). Pour un thème pensé pour un seul mode.
+   * quel, il revient avec un autre thème). Pour un thème pensé pour un seul mode ; aucun thème
+   * d'iBox ne l'utilise (le thème Wii a sa nuit, et c'est un pack sans images sombres qui garde
+   * le clair : `forcedLightBy`, `app/shellState.ts`).
    */
   scheme?: "light";
+  /**
+   * Réservé aux packs : absent des palettes, il ne s'applique que si le pack choisi est installé et le
+   * demande (`"theme"` de son `pack.json`). Sinon, `effectiveTheme` rend la palette d'origine.
+   */
+  packOnly?: boolean;
 }
 
 /** `light-dark()` pour les variables d'un thème complet. */
@@ -118,6 +125,52 @@ const WII: Record<string, string> = {
 };
 
 /**
+ * Thème Wii U : gris-vert très pâle, verre blanc, cyan profond, touches arrondies au trait fin,
+ * police neutre (Noto Sans JP). La nuit est un ardoise. Ni logo, ni son, ni image de la console.
+ */
+const WIIU: Record<string, string> = {
+  ...WII,
+  "--brand": "#00A5C8",
+  "--brand-rim": "#4DD2E8",
+  "--brand-lip": "#007D9B",
+  "--brand-text": ld("#00708B", "#74D6EA"),
+  "--brand-outline": ld("#87949A", "#0D1214"),
+  "--key-line": ld("#C0CACC", "#0D1214"),
+  "--key-line-soft": ld("#C9D2D3", "rgba(226, 238, 240, 0.28)"),
+  "--icon-facet": ld("#8FDCEB", "#1F92AB"),
+  "--ibox-cream": ld("#EEF2F0", "#1D2427"),
+  "--ibox-cream-deep": ld("#DDE4E1", "#252E32"),
+  "--ibox-tint": "#00A5C8",
+  "--ibox-night": "#2A3438",
+  "--ibox-white": ld("#FFFFFF", "#2F3A3F"),
+  "--ibox-ink": ld("#3B444B", "#EBF1F3"),
+  "--ibox-ink-soft": ld("#5F6A72", "#A6B4BA"),
+  "--ibox-ink-faint": ld("#A2ADB4", "#6C7B82"),
+  "--accent": "#00A5C8",
+  "--accent-soft": ld("#D3F1F7", "#183D47"),
+  "--accent-deep": "#007D9B",
+  "--accent-text": ld("#00708B", "#74D6EA"),
+  "--accent-glow": "rgba(0, 165, 200, 0.45)",
+  "--accent-key": "#007D9B",
+  "--focus-ring": "#00A5C8",
+  "--theme-deep": "#007D9B",
+  "--theme-light": "#8FDCEB",
+  // fond : un dégradé doux, sans rayures ; les formes en relief sont celles de `PadHome`
+  "--ibox-backdrop": `linear-gradient(to bottom, ${ld("#F4F7F5", "#222A2E")}, ${ld("#DAE2DE", "#171D20")})`,
+  "--radius-key": "0.9rem",
+  "--radius-key-lg": "1.1rem",
+  "--radius-tile": "1.5rem",
+  "--font-display": `"Noto Sans JP Variable", system-ui, sans-serif`,
+  "--font-body": `"Noto Sans JP Variable", system-ui, sans-serif`,
+  "--font-clock": `"Noto Sans JP Variable", system-ui, sans-serif`,
+  // places en verre et flèches de l'accueil en icônes
+  "--pad-glass-a": ld("rgba(255, 255, 255, 0.72)", "rgba(255, 255, 255, 0.10)"),
+  "--pad-glass-b": ld("rgba(203, 215, 214, 0.62)", "rgba(0, 0, 0, 0.22)"),
+  "--pad-rim": ld("rgba(255, 255, 255, 0.95)", "rgba(255, 255, 255, 0.20)"),
+  "--pad-arrow": ld("#FFFFFF", "#55646B"),
+};
+
+/**
  * Fond des palettes : un blanc cassé et un anthracite sans teinte. La couleur d'une palette va aux
  * touches ; le fond reste neutre, ou devient celui que l'utilisateur a choisi.
  */
@@ -187,9 +240,24 @@ export const APP_THEMES: AppTheme[] = [
   { id: "brume", name: "Brume", note: "Gris bleutés, sobre mais présent", colors: [NEUTRAL.cream, "#7F98B8", "#9A92C8", "#88B8AA", "#D6A48C"], vars: v("#7F98B8", "#9A92C8", "#88B8AA", "#D6A48C", "#161B23", "#202733", "#5E7BA0") },
   { id: "bonbon", name: "Bonbon", note: "Couleurs acidulées, très joueuses", colors: [NEUTRAL.cream, "#29C2FF", "#C35CFF", "#33E39A", "#FF5FA2"], vars: v("#29C2FF", "#C35CFF", "#33E39A", "#FF5FA2", "#25132A", "#341B3B", "#E040A0", true) },
   { id: "sable", name: "Sable", note: "Désert doré et terre cuite", colors: [NEUTRAL.cream, "#E0A852", "#C98A6B", "#A8B866", "#D9694A"], vars: v("#E0A852", "#C98A6B", "#A8B866", "#D9694A", "#241B10", "#33271A", "#C8862E") },
-  { id: "wii", name: "Wii", note: "Thème complet : blanc, gris clair et cyan, touches en pilule", colors: ["#F2F4F6", "#34BEED", "#FFFFFF", "#C6CDD4", "#3A434C"], vars: WII, full: true, home: "channels", scheme: "light" },
+  { id: "wii", name: "Wii", note: "", colors: ["#F2F4F6", "#34BEED", "#FFFFFF", "#C6CDD4", "#3A434C"], vars: WII, full: true, home: "channels", packOnly: true },
+  { id: "wiiu", name: "Wii U", note: "", colors: ["#EEF2F0", "#00A5C8", "#FFFFFF", "#EF7D1A", "#3FA82F"], vars: WIIU, full: true, home: "pad", packOnly: true },
   { id: "aurore", name: "Aurore", note: "Rose, orange et ciel du matin", colors: [NEUTRAL.cream, "#FF7E9D", "#6FB6FF", "#FFB55C", "#FF8066"], vars: v("#6FB6FF", "#FF7E9D", "#FFB55C", "#FF8066", "#2A1618", "#3A2023", "#F2607F") },
 ];
+
+/** Thèmes proposés dans « Palette de couleurs ». */
+export const PALETTES: AppTheme[] = APP_THEMES.filter((t) => !t.packOnly);
+
+/**
+ * Thème vraiment appliqué. Un thème réservé aux packs demande un pack choisi (`themePack`) et installé
+ * qui le déclare (`themePackTheme`, vérifié à chaque lecture du pack) ; sinon, la palette d'origine (pure, testée).
+ */
+export function effectiveTheme(s: { appTheme?: string; themePack?: string | null; themePackTheme?: string | null }): string {
+  const id = s.appTheme ?? "ibox";
+  // `undefined` : réglages d'avant cette règle, le pack n'a pas encore été relu ; on lui fait confiance ce court instant
+  const granted = !!s.themePack && (s.themePackTheme === undefined || s.themePackTheme === id);
+  return !granted && APP_THEMES.some((t) => t.id === id && t.packOnly) ? "ibox" : id;
+}
 
 /** Trait des touches d'iBox (`styles/tokens.css`), quand le thème n'en déclare pas. */
 const DEFAULT_STROKE = 2.5;

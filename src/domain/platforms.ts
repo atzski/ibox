@@ -216,7 +216,7 @@ export const PLATFORMS: Platform[] = [
     media: "cartridge",
     extensions: extensionsOf("gba"),
     emulatorHints: ["mgba", "retroarch"],
-    layout: { coverAspect: 0.86, gridCardWidth: 11 },
+    layout: { coverAspect: 131 / 126, gridCardWidth: 12 },
   },
   {
     id: "snes",
@@ -531,7 +531,7 @@ export const PLATFORMS: Platform[] = [
     media: "cartridge",
     extensions: extensionsOf("gamegear"),
     emulatorHints: ["retroarch"],
-    layout: { coverAspect: 0.86, gridCardWidth: 11 },
+    layout: { coverAspect: 0.72, gridCardWidth: 11 },
   },
   {
     id: "saturn",
@@ -541,11 +541,11 @@ export const PLATFORMS: Platform[] = [
     year: 1994,
     theme: { primary: "#A5ADD6", soft: "#EEF0F9", deep: "#3E4A8C", gradient: ["#232536", "#151622"], mood: "dark", motion: "calm" },
     glyph: "disc-square",
-    caseKind: "ps1",
+    caseKind: "ps2",
     media: "disc",
     extensions: extensionsOf("saturn"),
     emulatorHints: ["retroarch"],
-    layout: { coverAspect: 0.88, gridCardWidth: 13 },
+    layout: { coverAspect: 127 / 195, gridCardWidth: 11 },
   },
   {
     id: "dreamcast",

@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::voice;
 
-/// Déclencheurs choisis dans iClips. Au départ, « Clip ça ! » est activé (demande de Gébril,
+/// Déclencheurs choisis dans iClips. Au départ, « Clip ça ! » est activé (demande d'atzski,
 /// 25/11/2026) : le micro n'écoute que pendant une partie, une notification le dit à chaque
 /// début d'écoute, et l'option se coupe dans Automatique. Vue + A et fin de partie sont coupés.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
