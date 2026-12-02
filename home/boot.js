@@ -82,12 +82,30 @@
   // clavier : seulement le défilement
   var SCROLL = { ArrowUp: 1, ArrowDown: 1, PageUp: 1, PageDown: 1, Home: 1, End: 1 };
   ["keydown", "keyup", "keypress"].forEach(function (t) { window.addEventListener(t, function (e) { if (!SCROLL[e.key] || e.altKey || e.ctrlKey || e.metaKey) stop(e); }, true); });
+  // l'application ne se donne jamais le focus : un cadre préparé en arrière-plan le volerait à la page
+  // (survol des avatars interrompu, clavier envoyé dans un cadre caché) ; un clic dans le cadre le donne normalement
+  HTMLElement.prototype.focus = function () {};
+  SVGElement.prototype.focus = function () {};
+  window.focus = function () {};
   // ni manette (iBox se pilote entièrement à la manette)
   try { Object.defineProperty(navigator, "getGamepads", { value: function () { return []; } }); } catch (e) { /* navigateur ancien */ }
-  // pas de main de lien sur ce qui ne se clique pas
+  // vitrine : il ne reste que l'accueil (profil, heure, cases) ; tous les boutons d'action disparaissent
+  // (touches de la barre du haut, onglets Accueil / Consoles, bouton de changement d'utilisateur, « Modifier »
+  // de chaque case, barre du thème Wii, aides de la manette), et rien n'a l'air cliquable
   var css = document.createElement("style");
-  css.textContent = "*, *::before, *::after { cursor: default !important; }";
+  css.textContent = [
+    "*, *::before, *::after { cursor: default !important; }",
+    ".ibox-key, .ibox-dock-button, .ibox-stage > footer, [data-vitrine-cache] { visibility: hidden !important; pointer-events: none !important; }",
+    '[aria-label^="Modifier "], [aria-label^="Edit "] { display: none !important; }',
+  ].join("\n");
   (document.head || document.documentElement).appendChild(css);
+  var hide = function () {
+    var nav = document.querySelector('button[aria-label="Accueil"], button[aria-label="Home"]');
+    var pill = nav && nav.parentElement && nav.parentElement.closest(".rounded-full");
+    if (pill && !pill.hasAttribute("data-vitrine-cache")) pill.setAttribute("data-vitrine-cache", "");
+    document.querySelectorAll('button[aria-label="Changer d’utilisateur"], button[aria-label="Changer d\'utilisateur"], button[aria-label="Switch user"]').forEach(function (b) { if (!b.hasAttribute("data-vitrine-cache")) b.setAttribute("data-vitrine-cache", ""); });
+  };
+  new MutationObserver(hide).observe(document.documentElement, { childList: true, subtree: true });
 
   // dans le site : dire au cadre que l'accueil est dessiné (images visibles chargées), pour l'afficher
   // aussitôt plutôt qu'au bout d'un délai fixe
