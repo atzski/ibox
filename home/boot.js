@@ -30,7 +30,8 @@
       st.state.soundVolume = 0.32;
       seed["ibox.settings"] = JSON.stringify(st);
     }
-    for (var key in seed) localStorage.setItem(key, seed[key]);
+    // pas de musique d'ambiance dans la vitrine, quel que soit le profil (réglage général et réglages par profil)
+    for (var key in seed) localStorage.setItem(key, String(seed[key]).replace(/"ambienceEnabled":true/g, '"ambienceEnabled":false'));
   } catch (e) { /* stockage refusé */ }
 
   var replay = fetch(base + "replay.json").then(function (r) { return r.json(); }).catch(function () { return {}; });
