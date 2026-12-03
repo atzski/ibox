@@ -122,15 +122,15 @@ export function CollectionsHost() {
   );
 }
 
-export function GameLogo({ game, className }: { game?: Game; className?: string }) {
+export function GameLogo({ game, className, decoding }: { game?: Game; className?: string; decoding?: "sync" }) {
   const url = useMediaUrl(game ?? ({ media: [] } as unknown as Game), "logo");
   if (!game || !url) return null;
-  return <img src={url} alt="" draggable={false} className={`object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)] ${className ?? ""}`} />;
+  return <img src={url} alt="" decoding={decoding} draggable={false} className={`object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)] ${className ?? ""}`} />;
 }
-export function GameHero({ game, className }: { game?: Game; className?: string }) {
+export function GameHero({ game, className, decoding }: { game?: Game; className?: string; decoding?: "sync" }) {
   const url = useMediaUrl(game ?? ({ media: [] } as unknown as Game), "hero");
   if (!game || !url) return null;
-  return <img src={url} alt="" draggable={false} className={`object-cover ${className ?? ""}`} />;
+  return <img src={url} alt="" decoding={decoding} draggable={false} className={`object-cover ${className ?? ""}`} />;
 }
 /** Image personnalisée d'une collection (fichier local), en URL blob. */
 export function useCollectionArt(id: number, kind: "logo" | "hero" | "icon", stamp?: number) {

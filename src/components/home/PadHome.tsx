@@ -320,6 +320,7 @@ function PadArrow({ side, off, onClick }: { side: "left" | "right"; off: boolean
 }
 
 // ——— icônes ———
+// `decoding="sync"` : redessinée, une icône est là tout de suite, jamais un cadre vide d'abord
 
 /** Une icône : un seul élément focalisable ; choisie, elle grossit dans son cadre et sa bulle donne le titre. */
 function PadIcon({ label, onOpen, children, tint, focusId, bare }: {
@@ -352,7 +353,7 @@ function PadIcon({ label, onOpen, children, tint, focusId, bare }: {
 /** Icône d'iBox (favoris, consoles…) : celle du pack, sinon un pictogramme blanc sur une couleur. */
 function Glyph({ icon, slot }: { icon: IconName; slot: PackImage }) {
   const art = usePackImage(slot);
-  if (art) return <img src={art} alt="" draggable={false} className="absolute inset-0 size-full object-cover" />;
+  if (art) return <img src={art} alt="" decoding="sync" draggable={false} className="absolute inset-0 size-full object-cover" />;
   return <span className="absolute inset-0 grid place-items-center text-[#ffffff]"><Icon name={icon} size="calc(var(--pad-slot) * 0.46)" /></span>;
 }
 
@@ -400,13 +401,13 @@ function PadGame({ game, tile }: { game: Game; tile?: Tile }) {
   return (
     <PadIcon label={game.title} tint={requirePlatform(game.platformId).theme.primary} onOpen={() => go({ name: "game", gameId: game.id })}>
       {image ? (
-        <img src={image} alt="" draggable={false} className="absolute inset-0 size-full object-cover" />
+        <img src={image} alt="" decoding="sync" draggable={false} className="absolute inset-0 size-full object-cover" />
       ) : visual === "logo" && logo ? (
-        <img src={logo} alt="" draggable={false} className="absolute inset-[10%] size-[80%] object-contain" />
+        <img src={logo} alt="" decoding="sync" draggable={false} className="absolute inset-[10%] size-[80%] object-contain" />
       ) : showsJacket(visual) || !logo ? (
-        <CoverImage game={game} thumb={320} sheen={false} rounded="" className="!absolute inset-0 !aspect-auto size-full" />
+        <CoverImage game={game} thumb={320} decoding="sync" sheen={false} rounded="" className="!absolute inset-0 !aspect-auto size-full" />
       ) : (
-        <img src={logo} alt="" draggable={false} className="absolute inset-[10%] size-[80%] object-contain" />
+        <img src={logo} alt="" decoding="sync" draggable={false} className="absolute inset-[10%] size-[80%] object-contain" />
       )}
     </PadIcon>
   );
@@ -431,14 +432,14 @@ function PadCollection({ id }: { id: number }) {
     const rad = ((style.decorTurn ?? 0) * Math.PI) / 180;
     const fit = 1 / (Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad)));
     const turn = { rotate: `${style.decorTurn ?? 0}deg`, scale: `${style.decorFlipX ? -fit : fit} ${style.decorFlipY ? -fit : fit}` };
-    return icon ? <img src={icon} alt={collection.name} draggable={false} style={turn} className="absolute inset-[9%] size-[82%] object-contain" /> : null;
+    return icon ? <img src={icon} alt={collection.name} decoding="sync" draggable={false} style={turn} className="absolute inset-[9%] size-[82%] object-contain" /> : null;
   }
   const open = () => openCollection(id);
   if (style?.iconStamp) {
     // l'icône a déjà son cadre et ses coins : on la voit entière, sans bordure ni découpe en plus
     return (
       <PadIcon label={collection.name} bare onOpen={open}>
-        {icon && <img src={icon} alt="" draggable={false} className="absolute inset-0 size-full object-contain" />}
+        {icon && <img src={icon} alt="" decoding="sync" draggable={false} className="absolute inset-0 size-full object-contain" />}
       </PadIcon>
     );
   }
@@ -451,15 +452,15 @@ function PadCollection({ id }: { id: number }) {
   return (
     <PadIcon label={collection.name} tint={style?.noColor ? "transparent" : compat(`linear-gradient(150deg, ${c}, color-mix(in oklab, ${c} 60%, #1b2030))`)} onOpen={open}>
       {ownHero ? (
-        <img src={ownHero} alt="" draggable={false} className="absolute inset-0 size-full object-cover" />
+        <img src={ownHero} alt="" decoding="sync" draggable={false} className="absolute inset-0 size-full object-cover" />
       ) : (
-        !style?.heroStamp && hero && <GameHero game={hero} className="absolute inset-0 size-full" />
+        !style?.heroStamp && hero && <GameHero game={hero} decoding="sync" className="absolute inset-0 size-full" />
       )}
       {background && shade > 0 && <span className="absolute inset-0" style={{ background: compat(`linear-gradient(180deg, transparent 20%, color-mix(in oklab, ${style?.noColor ? "#0b0f1d" : c} ${100 - shade}%, #0b0f1d) 100%)`) }} />}
       {ownLogo ? (
-        <img src={ownLogo} alt="" draggable={false} className="ibox-pad-logo" />
+        <img src={ownLogo} alt="" decoding="sync" draggable={false} className="ibox-pad-logo" />
       ) : !style?.logoStamp && logo ? (
-        <GameLogo game={logo} className="ibox-pad-logo" />
+        <GameLogo game={logo} decoding="sync" className="ibox-pad-logo" />
       ) : (
         !style?.logoStamp && !style?.hideName && <span data-no-i18n className="ibox-pad-name">{collection.name}</span>
       )}

@@ -12,6 +12,11 @@ export const STRINGS: Record<string, string> = {
   "Démarrer en plein écran avec Windows": "Iniciar em tela cheia com o Windows",
   "Aucune image de cette console au bon format pour ce jeu. Les premières viennent d'ailleurs, mais ont les proportions attendues.": "Nenhuma imagem deste console no formato certo para este jogo. As primeiras vêm de outro lugar, mas têm as proporções esperadas.",
   "Recommandées": "Recomendadas",
+  // ——— Notes de la 1.0.56 ———
+  "Plus d’image d’un autre jeu": "Sem imagem de outro jogo",
+  "En ouvrant un jeu depuis l’accueil ou une collection, l’illustration du jeu précédent n’apparaît plus un instant avant la bonne.": "Ao abrir um jogo pela tela inicial ou por uma coleção, a arte do jogo anterior não aparece mais por um instante antes da certa.",
+  "Accueil Wii U plus stable": "Tela inicial Wii U mais estável",
+  "Avec l’accueil en icônes, les icônes ne sont plus redessinées toutes ensemble quand vous passez de l’une à l’autre : moins de scintillement, surtout sur les consoles portables.": "Na tela inicial em ícones, os ícones não são mais redesenhados todos juntos quando você passa de um para outro: menos cintilação, principalmente em consoles portáteis.",
   // ——— Notes de la 1.0.55 ———
   "Les jeux supprimés quittent la collection": "Jogos excluídos saem da coleção",
   "Actualiser toute la collection retire maintenant d’un coup les jeux dont le fichier n’existe plus, sans passer par chaque fiche. Si un disque est débranché ou un dossier inaccessible, ses jeux restent. Aucun fichier n’est touché.": "Atualizar toda a coleção agora remove de uma só vez os jogos cujo arquivo não existe mais, sem abrir a página de cada um. Se uma unidade estiver desconectada ou uma pasta inacessível, seus jogos ficam. Nenhum arquivo é alterado.",

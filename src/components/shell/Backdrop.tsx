@@ -215,7 +215,9 @@ function useBackdropLayer(game: Game | null): Layer | null {
   const [layer, setLayer] = useState<Layer | null>(null);
   const made = useRef<string[]>([]);
   useEffect(() => {
-    if (!game) return;
+    // plus de jeu en fond : son image est oubliée, sinon elle réapparaît à l'ouverture du jeu
+    // suivant, le temps que la sienne soit lue
+    if (!game) return setLayer(null);
     let alive = true;
     const t = setTimeout(async () => {
       let src: string | null = null;

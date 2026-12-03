@@ -10,6 +10,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.56",
+    date: "2026-12-03",
+    highlights: [
+      { icon: "front", title: "Plus d’image d’un autre jeu", text: "En ouvrant un jeu depuis l’accueil ou une collection, l’illustration du jeu précédent n’apparaît plus un instant avant la bonne." },
+      { icon: "grid", title: "Accueil Wii U plus stable", text: "Avec l’accueil en icônes, les icônes ne sont plus redessinées toutes ensemble quand vous passez de l’une à l’autre : moins de scintillement, surtout sur les consoles portables." },
+    ],
+  },
+  {
     version: "1.0.55",
     date: "2026-12-03",
     highlights: [

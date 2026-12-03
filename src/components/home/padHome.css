@@ -279,6 +279,11 @@ html[data-perf="lite"] .ibox-pad-sky {
 .ibox-pad-strip[data-still] {
   transition: none;
 }
+/* une couche par place, gardée : choisir ou survoler une icône en anime la taille, et le navigateur
+   redécoupait alors toutes les suivantes (icônes absentes le temps d'une image sur une console portable) */
+.ibox-pad-strip .ibox-pad-slot {
+  will-change: transform;
+}
 .ibox-pad-page {
   display: grid;
   flex: none;

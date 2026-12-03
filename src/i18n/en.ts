@@ -12,6 +12,11 @@ export const STRINGS: Record<string, string> = {
   "Démarrer en plein écran avec Windows": "Start in full screen with Windows",
   "Aucune image de cette console au bon format pour ce jeu. Les premières viennent d'ailleurs, mais ont les proportions attendues.": "No image from this console in the right format for this game. The first ones come from elsewhere but have the expected proportions.",
   "Recommandées": "Recommended",
+  // ——— Notes de la 1.0.56 ———
+  "Plus d’image d’un autre jeu": "No more artwork from another game",
+  "En ouvrant un jeu depuis l’accueil ou une collection, l’illustration du jeu précédent n’apparaît plus un instant avant la bonne.": "When you open a game from the home screen or a collection, the previous game's artwork no longer shows for a moment before the right one.",
+  "Accueil Wii U plus stable": "A steadier Wii U home",
+  "Avec l’accueil en icônes, les icônes ne sont plus redessinées toutes ensemble quand vous passez de l’une à l’autre : moins de scintillement, surtout sur les consoles portables.": "With the icon home, icons are no longer all redrawn together when you move from one to another: less flickering, especially on handhelds.",
   // ——— Notes de la 1.0.55 ———
   "Les jeux supprimés quittent la collection": "Deleted games leave your collection",
   "Actualiser toute la collection retire maintenant d’un coup les jeux dont le fichier n’existe plus, sans passer par chaque fiche. Si un disque est débranché ou un dossier inaccessible, ses jeux restent. Aucun fichier n’est touché.": "Refreshing the whole collection now removes every game whose file no longer exists, all at once, without opening each game page. If a drive is disconnected or a folder can't be reached, its games stay. No file is touched.",

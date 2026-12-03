@@ -12,6 +12,11 @@ export const STRINGS: Record<string, string> = {
   "Démarrer en plein écran avec Windows": "Windows と一緒に全画面で起動",
   "Aucune image de cette console au bon format pour ce jeu. Les premières viennent d'ailleurs, mais ont les proportions attendues.": "このゲームには、このゲーム機の正しい形の画像がありません。先頭の画像は別のものですが、縦横比は合っています。",
   "Recommandées": "おすすめ",
+  // ——— Notes de la 1.0.56 ———
+  "Plus d’image d’un autre jeu": "別のゲームの画像が表示されなくなりました",
+  "En ouvrant un jeu depuis l’accueil ou une collection, l’illustration du jeu précédent n’apparaît plus un instant avant la bonne.": "ホームやコレクションからゲームを開くとき、正しい画像の前に直前のゲームのアートが一瞬表示されることがなくなりました。",
+  "Accueil Wii U plus stable": "Wii U ホームがより安定",
+  "Avec l’accueil en icônes, les icônes ne sont plus redessinées toutes ensemble quand vous passez de l’une à l’autre : moins de scintillement, surtout sur les consoles portables.": "アイコンのホームで、アイコン間を移動してもすべてのアイコンが一斉に描き直されなくなりました。特に携帯型ゲーム機でちらつきが減ります。",
   // ——— Notes de la 1.0.55 ———
   "Les jeux supprimés quittent la collection": "削除したゲームはコレクションから外れます",
   "Actualiser toute la collection retire maintenant d’un coup les jeux dont le fichier n’existe plus, sans passer par chaque fiche. Si un disque est débranché ou un dossier inaccessible, ses jeux restent. Aucun fichier n’est touché.": "コレクション全体を更新すると、ファイルが存在しなくなったゲームが一度にまとめて外れます。ゲームページを一つずつ開く必要はありません。ドライブが未接続、またはフォルダーにアクセスできない場合、そのゲームは残ります。ファイルには一切触れません。",

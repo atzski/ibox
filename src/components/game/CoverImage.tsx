@@ -19,6 +19,7 @@ export function CoverImage({
   rounded = "rounded-md",
   sheen = true,
   thumb = 0,
+  decoding = "async",
 }: {
   game: Game;
   face?: ArtFace;
@@ -26,6 +27,8 @@ export function CoverImage({
   rounded?: string;
   sheen?: boolean;
   thumb?: number;
+  /** « sync » : redessinée avec son contenu, jamais vide le temps du décodage (accueil en icônes) */
+  decoding?: "async" | "sync";
 }) {
   const key = `${artKey(game)}:${face}:${thumb}`;
   const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null);
@@ -92,7 +95,7 @@ export function CoverImage({
           src={url}
           alt={`Jaquette de ${game.title}`}
           draggable={false}
-          decoding="async"
+          decoding={decoding}
           className="absolute inset-0 h-full w-full object-cover"
           onError={() => setFailed(true)}
         />
