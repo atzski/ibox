@@ -1,0 +1,37 @@
+/*
+ * Thème PS3 (`theme/appThemes.ts`, id `ps3`) : seulement ce que les variables ne disent pas.
+ * L'accueil en croix a ses propres règles (`components/home/xmbHome.css`). Police : Noto Sans JP,
+ * déclarée par `wiiu.css`.
+ */
+
+/* décor : la vague (`XmbBackdrop`) remplace les taches de couleur et les formes d'iBox */
+html[data-palette="ps3"] :is(.ibox-drift-a, .ibox-drift-b, .ibox-drift-c, .ibox-shapes),
+html[data-palette="ps3"][data-home="xmb"] [data-ambient-game] {
+  display: none;
+}
+
+html[data-palette="ps3"][data-input="keyboard"] .ibox-focusable:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* la croix a déjà sa catégorie Consoles, et LB / RB y changent de catégorie */
+html[data-palette="ps3"][data-home="xmb"] .ibox-home-tabs {
+  display: none;
+}
+
+/* heure plus discrète, comme sur la console */
+html[data-palette="ps3"][data-home="xmb"] .ibox-topbar-clock {
+  font-size: 1.25rem;
+}
+
+/* surfaces toujours claires (bannière du profil, carte iNetbox) : une encre sombre */
+html[data-palette="ps3"] .ibox-light-surface {
+  --ibox-ink: #23272e;
+  --ibox-ink-soft: #545b66;
+  --ibox-ink-faint: #9299a3;
+  --color-ink: #23272e;
+  --color-ink-soft: #545b66;
+  --color-ink-faint: #9299a3;
+  color: #23272e;
+}

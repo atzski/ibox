@@ -32,7 +32,7 @@ export function HomeTabs() {
       <kbd className="grid h-6 min-w-6 place-items-center rounded-md bg-cream-deep px-1 font-sans text-[0.75rem] font-extrabold text-ink-soft">{letter}</kbd>
     );
   return (
-    <div className="flex items-center gap-2 rounded-full bg-white py-1 pr-2 pl-2 shadow-[0_4px_0_light-dark(color-mix(in_srgb,var(--key-line)_12%,transparent),rgba(0,0,0,0.35))]">
+    <div className="ibox-home-tabs flex items-center gap-2 rounded-full bg-white py-1 pr-2 pl-2 shadow-[0_4px_0_light-dark(color-mix(in_srgb,var(--key-line)_12%,transparent),rgba(0,0,0,0.35))]">
       <span aria-hidden className="opacity-80">{key("lb", "Q")}</span>
       <div role="tablist" aria-label="Accueil" className="relative flex gap-1">
         {/* la pastille fraise glisse d'un onglet à l'autre : transition CSS de transformation, calculée

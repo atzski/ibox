@@ -1,6 +1,9 @@
+import { XmbBackdrop } from "@/components/home/XmbBackdrop";
+import { useXmb } from "@/components/home/xmb";
+import { useNav } from "@/app/navigation";
 import { EASE } from "@/motion/tokens";
 import { useSettings } from "@/services/settings";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useIsDark, useReducedMotion, useShell } from "@/app/shellState";
 import type { Game } from "@/domain/types";
@@ -49,7 +52,9 @@ function Halo({ className, color, opacity }: { className: string; color: string;
 }
 
 export function Backdrop({ home = false }: { home?: boolean }) {
-  const padHome = useAppTheme().home === "pad";
+  const homeKind = useAppTheme().home;
+  const padHome = homeKind === "pad";
+  const xmb = homeKind === "xmb";
   const packImage = usePackImage("background");
   const packBackground = home && padHome ? packImage : undefined;
   const platform = useShell((s) => s.ambientPlatform);
@@ -84,7 +89,9 @@ export function Backdrop({ home = false }: { home?: boolean }) {
   const homeSetting = useSettings((s) => s.homeBackground);
   // « au hasard » (ou jamais choisi) : le jeu tiré s'affiche dans la case « Ma collection » ;
   // le fond de l'écran garde alors l'ambiance habituelle
-  const homeImage = homeSetting?.type === "random" ? null : homeSetting;
+  // vague dynamique du thème PS3 : dessinée par `XmbBackdrop`, sans effet dans les autres thèmes
+  const wave = homeSetting?.type === "preset" ? presetById(homeSetting.id)?.wave : undefined;
+  const homeImage = homeSetting?.type === "random" || wave !== undefined ? null : homeSetting;
   const onHome = home && !!homeImage;
   const bgStyle = onHome ? "image" : globalStyle;
   const custom = onHome ? homeImage : globalImage;
@@ -98,11 +105,19 @@ export function Backdrop({ home = false }: { home?: boolean }) {
     onHome ? "home_wallpaper_read" : "wallpaper_read",
   );
   const fixedImage = bgStyle === "image" ? (wallpaper ?? customPlatformHero) : null;
-  const shownGame = bgStyle === "calm" ? null : bgStyle === "image" ? customGame : game;
+  // thème PS3 : la croix et les fiches partagent la même image (`xmbLayer`), posée une seule fois : ouvrir
+  // un jeu la rend nette sans la recharger ni la déplacer
+  const xmbGame = useXmb((s) => s.game);
+  const sheetId = useNav((s) => { const r = s.stack[s.stack.length - 1]; return r?.name === "game" ? r.gameId : null; });
+  const onSheet = xmb && !home && sheetId !== null && bgStyle === "ambient";
+  const sheetGame = xmbGame?.id === sheetId ? xmbGame : stage && game?.id === sheetId ? game : null;
+  const shownGame = bgStyle === "calm" || ((onSheet || (xmb && home)) && bgStyle === "ambient") ? null : bgStyle === "image" ? customGame : game;
   const layer = useBackdropLayer(shownGame);
+  // croix : lu une fois le défilement posé (tenir la direction n'en charge pas un par ligne)
+  const xmbLayer = useBackdropLayer(xmb && home ? xmbGame : onSheet ? sheetGame : null, home ? 240 : SETTLE_MS);
   // une image en fond (fond choisi, motif, illustration ou jaquette d'un jeu) : rien par-dessus,
   // ni bulles ni trame de points ; ces décors ne restent que sur le fond de couleurs
-  const plain = !packBackground && !preset && !fixedImage && !(shownGame && layer);
+  const plain = !xmb && !packBackground && !preset && !fixedImage && !(shownGame && layer);
 
   // sans console ni jeu : le ciel suit l'heure (matin pêche, jour ciel, soir lavande, nuit bleu profond)
   const sky = useSkyOfTheDay();
@@ -147,21 +162,44 @@ export function Backdrop({ home = false }: { home?: boolean }) {
       <Halo className="ibox-drift-a absolute -top-[22vh] -left-[12vw] h-[70vh] w-[60vw] rounded-full blur-[90px]" color={a} opacity={0.32 * k} />
       <Halo className="ibox-drift-b absolute -right-[10vw] -bottom-[25vh] h-[75vh] w-[55vw] rounded-full blur-[100px]" color={b} opacity={0.4 * k} />
       <Halo className="ibox-drift-c absolute top-[30vh] left-[38vw] h-[40vh] w-[30vw] rounded-full blur-[110px]" color={c} opacity={0.18 * k} />
+      {/* thème PS3 : la vague ; un fond choisi passe par-dessus */}
+      {xmb && <XmbBackdrop home={home} reduced={reduced} wave={wave} />}
       {/* fond du pack (accueil en icônes) : tout l'écran, barres comprises ; un fond choisi passe par-dessus */}
       {packBackground && <img src={packBackground} alt="" draggable={false} className="absolute inset-0 size-full object-cover" />}
 
       <AnimatePresence initial={false}>
-        {preset && <PresetBackdrop key={`preset|${preset.id}`} preset={preset} reduced={reduced} dark={dark} level={level} />}
+        {preset && <PresetBackdrop key={`preset|${preset.id}`} preset={preset} reduced={reduced} dark={dark} level={level} slow={xmb} />}
       </AnimatePresence>
 
       <div ref={parallax} className="absolute -inset-[3%] transition-transform duration-[1200ms] ease-[cubic-bezier(0.22,1,0.36,1)]">
         <AnimatePresence initial={false}>
           {preset ? null : fixedImage ? (
-            <GameBackdrop key={`p|${fixedImage}`} src={fixedImage} hero stage={stage || onHome} dark={dark} reduced={reduced} vivid={onHome} soft={home} level={level} blurPx={onHome ? homeBlur : undefined} />
+            <GameBackdrop slow={xmb} key={`p|${fixedImage}`} src={fixedImage} hero stage={stage || onHome} dark={dark} reduced={reduced} vivid={onHome} soft={home} level={level} blurPx={onHome ? homeBlur : undefined} />
           ) : (
-            shownGame && layer && <GameBackdrop ambient={bgStyle !== "image"} key={layer.key} src={layer.src} hero={layer.hero} stage={stage} dark={dark} reduced={reduced} soft={home} level={level} blurPx={onHome && layer.hero ? homeBlur : undefined} />
+            shownGame && layer && <GameBackdrop slow={xmb} ambient={bgStyle !== "image"} key={layer.key} src={layer.src} hero={layer.hero} stage={stage} dark={dark} reduced={reduced} soft={home} level={level} blurPx={onHome && layer.hero ? homeBlur : undefined} />
           )}
         </AnimatePresence>
+      </div>
+
+      {/* thème PS3 : l'illustration du jeu se fond dans la vague ou le fond choisi ; sur sa fiche, sa version
+          nette se révèle au même endroit */}
+      <div className="ibox-xmb-scene absolute inset-0" data-sheet={onSheet ? "" : undefined} style={{ "--sheet": backdropOpacity("sheet", level, dark) } as CSSProperties}>
+      <AnimatePresence initial={false}>
+        {xmbLayer && (
+          <motion.div
+            key={xmbLayer.key}
+            className="absolute inset-0"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            // l'ancienne ne s'efface qu'une fois la nouvelle posée par-dessus
+            exit={{ opacity: 0, transition: { duration: reduced ? 0 : 1, delay: reduced ? 0 : 0.35, ease: EASE.inOut } }}
+            transition={{ duration: reduced ? 0 : 1.2, ease: EASE.inOut }}
+          >
+            <img src={xmbLayer.src} alt="" draggable={false} data-cover={xmbLayer.hero ? undefined : ""} className="ibox-xmb-picture" />
+            {xmbLayer.hero && <img src={xmbLayer.src} alt="" draggable={false} className="ibox-xmb-sharp" />}
+          </motion.div>
+        )}
+      </AnimatePresence>
       </div>
 
       {/* fond de couleurs seul : petites formes et trame de points très légère ; retirées (et plus
@@ -211,9 +249,12 @@ interface Layer {
  * l'ancienne (qui reste affichée jusque-là) ; changement seulement quand la
  * sélection se pose.
  */
-function useBackdropLayer(game: Game | null): Layer | null {
+function useBackdropLayer(game: Game | null, settle = SETTLE_MS): Layer | null {
   const [layer, setLayer] = useState<Layer | null>(null);
   const made = useRef<string[]>([]);
+  // changer d'attente (accueil, fiche) ne relit pas l'image déjà montrée
+  const wait = useRef(settle);
+  wait.current = settle;
   useEffect(() => {
     // plus de jeu en fond : son image est oubliée, sinon elle réapparaît à l'ouverture du jeu
     // suivant, le temps que la sienne soit lue
@@ -243,7 +284,7 @@ function useBackdropLayer(game: Game | null): Layer | null {
       const old = made.current.filter((u) => u !== src);
       made.current = made.current.filter((u) => u === src);
       setTimeout(() => old.forEach((u) => URL.revokeObjectURL(u)), 2000);
-    }, SETTLE_MS);
+    }, wait.current);
     return () => {
       alive = false;
       clearTimeout(t);
@@ -254,7 +295,7 @@ function useBackdropLayer(game: Game | null): Layer | null {
 
 /** Image d'ambiance d'un jeu (déjà décodée). */
 /** Motif iBox de l'accueil : plein écran, qui glisse doucement. */
-function PresetBackdrop({ preset, reduced, dark, level }: { preset: HomePreset; reduced: boolean; dark: boolean; level: number }) {
+function PresetBackdrop({ preset, reduced, dark, level, slow = false }: { preset: HomePreset; reduced: boolean; dark: boolean; level: number; /** fondu plus long (thème PS3) */ slow?: boolean }) {
   return (
     <motion.div
       className="absolute inset-0"
@@ -262,7 +303,7 @@ function PresetBackdrop({ preset, reduced, dark, level }: { preset: HomePreset; 
       // motif clair la nuit : nettement atténué pour ne pas éblouir
       animate={{ opacity: backdropOpacity("pattern", level, false) * (dark && !preset.dark ? 0.6 : 1) }}
       exit={{ opacity: 0 }}
-      transition={{ duration: reduced ? 0 : 0.8, ease: EASE.out }}
+      transition={{ duration: reduced ? 0 : slow ? 1.4 : 0.8, ease: slow ? EASE.inOut : EASE.out }}
     >
       <div
         className={`absolute inset-0 ${preset.drift && !preset.pattern && !reduced ? "ibox-pattern-drift" : ""}`}
@@ -278,7 +319,7 @@ function PresetBackdrop({ preset, reduced, dark, level }: { preset: HomePreset; 
   );
 }
 
-function GameBackdrop({ ambient = false, src, hero, stage, dark, reduced, level, vivid = false, soft = false, blurPx }: { /** jeu mis en avant, pas un fond choisi : un thème peut le cacher */ ambient?: boolean; src: string; hero: boolean; stage: boolean; dark: boolean; reduced: boolean; level: number; vivid?: boolean; soft?: boolean; /** flou imposé (netteté choisie pour l'accueil) */ blurPx?: number }) {
+function GameBackdrop({ slow = false, ambient = false, src, hero, stage, dark, reduced, level, vivid = false, soft = false, blurPx }: { /** fondu plus long (thème PS3) */ slow?: boolean; /** jeu mis en avant, pas un fond choisi : un thème peut le cacher */ ambient?: boolean; src: string; hero: boolean; stage: boolean; dark: boolean; reduced: boolean; level: number; vivid?: boolean; soft?: boolean; /** flou imposé (netteté choisie pour l'accueil) */ blurPx?: number }) {
   // Fond large : net sur la fiche, adouci ailleurs. Jaquette : simple halo coloré.
   // Fond choisi pour l'accueil : bien visible, presque sans voile.
   // accueil : le grand fond n'est qu'à peine adouci, pour qu'on en profite derrière les cases
@@ -299,8 +340,8 @@ function GameBackdrop({ ambient = false, src, hero, stage, dark, reduced, level,
       // fondu enchaîné : l'image suivante se pose par-dessus, celle-ci ne s'efface qu'ensuite
       // (les deux en même temps assombrissaient l'écran au milieu du fondu)
       // (attente courte : en parcourant vite la bibliothèque, les images floues ne s'empilent pas)
-      exit={{ opacity: 0, transition: { duration: reduced ? 0 : 0.4, delay: reduced ? 0 : 0.2, ease: EASE.out } }}
-      transition={{ duration: reduced ? 0 : 0.65, ease: EASE.out }}
+      exit={{ opacity: 0, transition: { duration: reduced ? 0 : slow ? 1 : 0.4, delay: reduced ? 0 : slow ? 0.35 : 0.2, ease: EASE.out } }}
+      transition={{ duration: reduced ? 0 : slow ? 1.2 : 0.65, ease: slow ? EASE.inOut : EASE.out }}
     >
       <div className="h-full w-full" style={{ transform: hero ? (blur ? "scale(1.04)" : undefined) : "scale(1.25)" }}>
         {(!lite || softened !== undefined) && <img

@@ -32,6 +32,8 @@ pub mod scanner;
 pub mod shell;
 #[cfg(not(target_os = "android"))]
 mod game_watch;
+#[cfg(not(target_os = "android"))]
+mod discord;
 pub mod theme_pack;
 mod wiiu_meta;
 pub mod home_share;
@@ -342,6 +344,7 @@ pub fn run() {
             remote_play::online::remote_play_decline,
             remote_play::online::remote_play_invites,
             remote_play::online::remote_play_set_accept,
+            remote_play::online::remote_play_sync_accept,
             meta_cmd::avatar_steam_search,
             meta_cmd::avatar_steam_images,
             meta_cmd::avatar_steam_download,
@@ -514,6 +517,8 @@ pub fn run() {
             meta_cmd::media_clear_cache,
             meta_cmd::provider_key_set,
             meta_cmd::provider_key_delete,
+            #[cfg(not(target_os = "android"))]
+            discord::discord_presence,
             launch_cmd::emulators_list,
             launch_cmd::emulator_profiles,
             launch_cmd::emulator_add,

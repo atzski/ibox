@@ -12,9 +12,14 @@ import { useLibrary } from "./library";
  * passe vite d'un jeu à l'autre.
  */
 const DELAY_MS = 450;
+/** Montée d'un jingle entendu en parcourant l'accueil (thème PS3). */
+const FADE_IN_MS = 900;
+/** La musique des menus ne remonte qu'une fois le jingle éteint, et pas entre deux jeux parcourus. */
+const RESTORE_MS = 1300;
 let timer: number | undefined;
 let current: HTMLAudioElement | null = null;
 let currentUrl: string | null = null;
+let currentId: number | undefined;
 let restoreMusic: (() => void) | null = null;
 /**
  * Change à chaque arrêt : un son encore en chemin (lecture du fichier) pour une
@@ -40,9 +45,23 @@ export function stopJingle() {
     requestAnimationFrame(step);
   }
   current = null;
+  currentId = undefined;
   if (currentUrl) { const u = currentUrl; window.setTimeout(() => URL.revokeObjectURL(u), 1500); currentUrl = null; }
-  restoreMusic?.();
+  if (restoreMusic) window.setTimeout(restoreMusic, RESTORE_MS);
   restoreMusic = null;
+}
+
+/** Monte le volume jusqu'à `to` ; abandonne si le jingle a été arrêté entre-temps. */
+function fadeIn(el: HTMLAudioElement, to: number): void {
+  const t0 = performance.now();
+  el.volume = 0;
+  const step = () => {
+    if (current !== el) return;
+    const k = Math.min(1, (performance.now() - t0) / FADE_IN_MS);
+    el.volume = to * k * k;
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 /** Écoute immédiate (fiche d'un jeu), même si les jingles automatiques sont coupés. */
@@ -57,7 +76,10 @@ export function previewJingle(gameDbId: number) {
 export const JINGLE_GAIN = 0.45;
 export const DEFAULT_JINGLE_VOLUME = 0.6;
 
-export function playJingle(gameDbId?: number, force = false) {
+/** `soft` : monte en fondu (jeux parcourus depuis l'accueil du thème PS3). */
+export function playJingle(gameDbId?: number, force = false, soft = false) {
+  // fiche ouverte pendant que le jingle du même jeu joue déjà : il continue
+  if (!force && gameDbId !== undefined && current && currentId === gameDbId) return;
   stopJingle();
   const s = useSettings.getState();
   // jingles : leur propre réglage (indépendant des effets sonores), actif tant qu'il n'est pas coupé
@@ -69,8 +91,11 @@ export function playJingle(gameDbId?: number, force = false) {
       if (mine !== request) return; // fiche quittée pendant la lecture du fichier
       const url = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
       const el = new Audio(url);
-      el.volume = Math.min(1, Math.max(0, (useSettings.getState().jingleVolume ?? DEFAULT_JINGLE_VOLUME) * JINGLE_GAIN));
+      const volume = Math.min(1, Math.max(0, (useSettings.getState().jingleVolume ?? DEFAULT_JINGLE_VOLUME) * JINGLE_GAIN));
+      el.volume = volume;
       current = el;
+      currentId = gameDbId;
+      if (soft) fadeIn(el, volume);
       currentUrl = url;
       restoreMusic = music.duck();
       el.onended = () => { if (current === el) stopJingle(); };

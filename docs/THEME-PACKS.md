@@ -56,8 +56,8 @@ sont copiés les fichiers `json`, `png`, `jpg`, `jpeg`, `webp`, `gif`, `svg`, `w
   place de l'aperçu et du nom.
 - `font` : facultatif, `{ "regular": "font/normal.ttf", "bold": "font/gras.ttf" }` (gras facultatif) ; remplace
   la police des textes, un caractère absent garde celle d'iBox.
-- `theme` : thème d'iBox pris à l'activation (`theme/appThemes.ts`) ; absent : la palette reste.
-  Un thème `packOnly` (Wii, Wii U) n'est pas dans les palettes : il ne s'obtient que par un pack.
+- `theme` (`wii`, `wiiu` ou `ps3`) : thème d'iBox pris à l'activation (`theme/appThemes.ts`) ; absent : la palette reste.
+  Un thème `packOnly` (Wii, Wii U, PS3) n'est pas dans les palettes : il ne s'obtient que par un pack.
 - Les chemins sont relatifs au dossier du pack, avec `/`, sans `..`.
 - Tout ce qui manque garde le rendu d'iBox ; une clé inconnue est ignorée.
 
@@ -93,6 +93,13 @@ Accueil en icônes (`home: "pad"`, thème Wii U). Il prend aussi `background` (�
 | `plazaCube` | coque d'un cube de la place |
 | `plazaPeople` | personnages de la place, en pied et détourés : jusqu'à 128 images, à la place de ceux d'iBox |
 | `plazaBodies` | corps sans tête des amis (jusqu'à 16 images, cadrées du cou aux pieds) : leur photo de profil sert de tête |
+
+Accueil en croix (`home: "xmb"`, thème PS3, toujours sombre) : `background` remplace la vague
+(étiré sur l'écran) ; `xmbProfile`, `xmbSettings`, `xmbHome`, `xmbGames`, `xmbConsoles`,
+`xmbCollections` et `xmbFriends` sont les icônes des catégories (détourées, montrées telles quelles) ; `xmbFolder`, `xmbLibrary`, `xmbSearch`, `xmbTrophy`, `xmbCommunity`,
+`xmbWrench`, `xmbTheme`, `xmbSound`, `xmbNetwork`, `xmbRemote`, `xmbController` et `xmbConsole`, celles des lignes.
+La vague dynamique (« Fond de l'accueil » › Motifs iBox › Vague PS3, `theme/ps3Waves.ts`) passe devant `background`.
+À la croix, le jingle du jeu sur lequel on s'arrête joue en fondu (`services/jingles.ts`).
 
 ### Mode sombre (`imagesDark`)
 

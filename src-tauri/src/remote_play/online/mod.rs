@@ -26,6 +26,7 @@ use self::api::{Api, ApiError, Incoming};
 use self::sides::{Event, GuestSide, TrustView};
 #[cfg(windows)]
 use self::sides::HostSide;
+use super::config::Config;
 #[cfg(windows)]
 use super::permissions::Mode;
 use super::permissions::Profile;
@@ -131,6 +132,8 @@ struct GuestCtx {
 pub struct OnlineState {
     /// (compte, identifiant d'appareil iNetbox) déjà déclaré.
     device: Option<(String, String)>,
+    /// Compte dont le réglage « accepter les demandes » a été lu sur iNetbox depuis le démarrage.
+    accept_synced: Option<String>,
     invites: Vec<Incoming>,
     seen: HashSet<String>,
     status: Option<Status>,
@@ -158,6 +161,55 @@ fn api_of(app: &AppHandle) -> Result<(Api, String), String> {
     let _ = app;
     let (base, token, me) = crate::inetbox::rp_context().map_err(|e| e.message().to_string())?;
     Ok((Api::new(&base, token).map_err(|e| e.message)?, me))
+}
+
+/// Compte iNetbox connecté, s'il y en a un.
+pub(super) fn account() -> Option<String> {
+    crate::inetbox::rp_context().ok().map(|(_, _, me)| me)
+}
+
+/// Un seul échange à la fois sur « accepter les demandes » : une lecture ne peut pas écraser un
+/// choix envoyé entre-temps.
+static ACCEPT_SYNC: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Envoie un refus resté en attente, puis reprend la valeur d'iNetbox : le réglage appartient au
+/// compte et peut avoir changé sur un autre appareil. Ne réactive jamais rien sur le serveur.
+fn sync_accept(app: &AppHandle) -> Result<bool, String> {
+    let _guard = ACCEPT_SYNC.lock().map_err(|_| "état indisponible")?;
+    let (api, me) = api_of(app)?;
+    let state = rp(app);
+    let pending = state.config.lock().map_err(|_| "réglages indisponibles")?.refuse_pending.clone();
+    if pending.as_ref() == Some(&me) {
+        api.set_accept_requests(false).map_err(|e| e.message)?;
+        state.update(|c| Config { refuse_pending: None, ..c })?;
+    }
+    if !state.enabled() {
+        return Ok(false);
+    }
+    let server = api.accept_requests().map_err(|e| e.message)?;
+    let before = state.config.lock().map_err(|_| "réglages indisponibles")?.accept_requests;
+    let accept = if before == server { before } else { state.update(|c| c.with_server_accept(server))?.accept_requests };
+    let mut online = state.online.lock().map_err(|_| "état indisponible")?;
+    online.accept_synced = Some(me);
+    if !accept {
+        online.invites.clear();
+    }
+    drop(online);
+    if !accept {
+        emit_invites(app);
+    }
+    Ok(accept)
+}
+
+/// Démarrage, changement de compte ou refus en attente : à refaire tant que cela n'a pas abouti.
+fn sync_accept_if_due(app: &AppHandle) {
+    let Some(me) = account() else { return };
+    let state = rp(app);
+    let (enabled, pending) = state.config.lock().map(|c| (c.enabled, c.refuse_pending.as_ref() == Some(&me))).unwrap_or((false, false));
+    let synced = state.online.lock().is_ok_and(|s| s.accept_synced.as_ref() == Some(&me));
+    if pending || (enabled && !synced) {
+        let _ = sync_accept(app);
+    }
 }
 
 /// Clé d'appareil (coffre Windows) déclarée à iNetbox pour le compte connecté.
@@ -1149,6 +1201,7 @@ fn emit_invites(app: &AppHandle) {
 /// Appelé par l'actualisation iNetbox (toutes les 10 s) : invitations reçues, seulement si Remote
 /// Play est activé **et** que l'utilisateur accepte les demandes de ses amis.
 pub fn pulse(app: &AppHandle) {
+    sync_accept_if_due(app);
     let state = rp(app);
     let (enabled, accept) = state.config.lock().map(|c| (c.enabled, c.accept_requests)).unwrap_or((false, false));
     if !enabled || !accept {
@@ -1184,17 +1237,14 @@ pub fn pulse(app: &AppHandle) {
     emit_invites(app);
 }
 
-/// Remote Play activé : déclare la clé de l'appareil et aligne le réglage du serveur.
+/// Remote Play activé : déclare la clé de l'appareil et reprend le réglage du serveur.
 /// Désactivé : arrête toute session, refuse les demandes côté serveur, oublie les invitations.
-pub fn on_enabled_changed(app: &AppHandle, enabled: bool, accept: bool) {
+pub fn on_enabled_changed(app: &AppHandle, enabled: bool) {
     let app = app.clone();
     std::thread::spawn(move || {
         if enabled {
-            if context(&app).is_ok() {
-                if let Ok((api, _)) = api_of(&app) {
-                    let _ = api.set_accept_requests(accept);
-                }
-            }
+            let _ = context(&app);
+            let _ = sync_accept(&app);
             return;
         }
         let (cancel, guest) = match rp(&app).online.lock() {
@@ -1214,11 +1264,16 @@ pub fn on_enabled_changed(app: &AppHandle, enabled: bool, accept: bool) {
         }
         stop_extras(&app, None);
         hide_indicator(&app);
-        if let Ok((api, _)) = api_of(&app) {
-            let _ = api.set_accept_requests(false);
-        }
+        // en cas d'échec, `refuse_pending` reste et le pouls iNetbox réessaie
+        let _ = sync_accept(&app);
         emit_invites(&app);
     });
+}
+
+/// Page Remote Play ouverte : relit le réglage du compte sur iNetbox.
+#[tauri::command]
+pub async fn remote_play_sync_accept(app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || sync_accept(&app)).await.map_err(|e| e.to_string())?
 }
 
 /// « Accepter les demandes Remote Play de mes amis » : enregistré sur iNetbox puis localement.
@@ -1233,14 +1288,21 @@ pub async fn remote_play_set_accept(app: AppHandle, accept: bool) -> Result<bool
         if accept {
             context(&app2)?; // clé d'appareil déclarée avant d'accepter quoi que ce soit
         }
-        let (api, _) = api_of(&app2)?;
-        api.set_accept_requests(accept).map_err(|e: ApiError| e.message)
+        let _guard = ACCEPT_SYNC.lock().map_err(|_| "état indisponible")?;
+        let (api, me) = api_of(&app2)?;
+        let state = rp(&app2);
+        if !state.enabled() {
+            return Ok(false); // désactivé pendant l'attente
+        }
+        // ce choix remplace un ancien refus en attente ; un refus demandé ensuite sera bien gardé
+        state.update(|c| Config { refuse_pending: c.refuse_pending.filter(|p| *p != me), ..c })?;
+        let server = api.set_accept_requests(accept).map_err(|e: ApiError| e.message)?;
+        let accepted = state.update(|c| c.with_server_accept(server))?.accept_requests;
+        state.online.lock().map_err(|_| "état indisponible")?.accept_synced = Some(me);
+        Ok(accepted)
     })
     .await
     .map_err(|e| e.to_string())??;
-    let mut cfg = state.config.lock().map_err(|_| "réglages indisponibles")?.clone();
-    cfg.accept_requests = accepted;
-    state.save(cfg)?;
     if !accepted {
         if let Ok(mut s) = state.online.lock() {
             s.invites.clear();

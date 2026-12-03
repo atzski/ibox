@@ -13,7 +13,7 @@ export const PROFILE_PREF_KEYS = [
   "homeBackground", "homeBlocks", "homeLayout", "libraryView", "gridDensity", "coverZoom", "librarySort", "consoleFrames", "classicCases",
   "avatarFavorites", "riotAvatars", "raUsername", "soundEnabled", "soundVolume",
   "ambienceEnabled", "ambienceVolume", "jingleVolume", "gameSounds", "clock12h", "friendAlerts",
-  "doNotDisturb", "downloadPopups", "favorites", "launchAnimation",
+  "doNotDisturb", "downloadPopups", "favorites", "launchAnimation", "discordPresence",
 ] as const satisfies readonly (keyof SettingsState)[];
 export type ProfilePrefs = Partial<Pick<SettingsState, (typeof PROFILE_PREF_KEYS)[number]>>;
 

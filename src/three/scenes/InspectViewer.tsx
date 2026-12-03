@@ -18,6 +18,7 @@ import { SceneLoadingArt } from "../SceneLoading";
 import { damp } from "../springs";
 import { cameFromShelf, flightPending, rememberViewerPose, setFlightTarget, setViewerReady } from "../handoff";
 import { markCoverCaseReady, useCoverFlight } from "@/components/game/CoverFlight";
+import { useAppTheme } from "@/theme/useAppTheme";
 
 interface ViewerProps {
   game: Game;
@@ -220,6 +221,9 @@ export function InspectViewer(props: ViewerProps) {
   // dessous non plus ; elle se fond dans le boîtier une fois ses premières images dessinées
   // (textures envoyées à la carte graphique), pas avant : sinon ce travail figeait son fondu
   const [coverIn] = useState(() => useCoverFlight.getState().gameId === props.game.id);
+  // thème PS3 : pas d'attente non plus, le boîtier apparaît en fondu une fois prêt
+  const xmb = useAppTheme().home === "xmb";
+  const fade = xmb && !flownIn && !coverIn;
   useEffect(() => {
     if (!live) return;
     let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => markCoverCaseReady(props.game.id)); });
@@ -324,7 +328,7 @@ export function InspectViewer(props: ViewerProps) {
         dpr={graphics.profile === "quality" ? [1, 2] : graphics.dpr}
         camera={{ fov: 26, position: [0, 0.15, BASE_DISTANCE], near: 0.1, far: 50 }}
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
-        style={{ borderRadius: "inherit", touchAction: "none" }}
+        style={{ borderRadius: "inherit", touchAction: "none", ...(fade ? { opacity: live ? 1 : 0, transition: props.reduced ? undefined : "opacity 0.7s ease-in-out 0.1s" } : undefined) }}
       >
         {live && !asleep && graphics.fps && <FrameCap fps={graphics.fps} />}
         <Rig {...props} tint={tint} onCompiled={markLive} onManualPress={onOpenManual ? onManualPress : undefined} />
@@ -332,7 +336,7 @@ export function InspectViewer(props: ViewerProps) {
       {/* l'attente reste jusqu'à la première image du boîtier (shaders compilés) : avant, elle
           disparaissait au montage du canevas et la fiche restait vide un moment */}
       <AnimatePresence>
-        {!live && !flownIn && !coverIn && (
+        {!live && !flownIn && !coverIn && !fade && (
           <motion.div
             key="attente"
             aria-hidden

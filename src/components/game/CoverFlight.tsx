@@ -30,6 +30,8 @@ function remember(e: MouseEvent) {
 
 /** Note la jaquette de `el` comme point de départ (pour une ouverture sans clic : manette, clavier). */
 export function noteCoverOrigin(gameId: string, el: Element | null) {
+  // croix du thème PS3 : ses lignes montrent une illustration, pas la jaquette ; rien ne s'envole
+  if (el?.closest("[data-no-cover-flight]")) return;
   const img = el?.querySelector<HTMLImageElement>("img");
   const src = img?.currentSrc || img?.src;
   if (!img || !src || !img.complete) return;
@@ -63,6 +65,7 @@ function flyBack(gameId: string, from: DOMRect, reduced: boolean) {
   const start = performance.now();
   const seek = () => {
     const card = document.querySelector(`[data-focus-id="game:${CSS.escape(gameId)}"], [data-cover-flight="${CSS.escape(gameId)}"], #flat-${CSS.escape(gameId)}`);
+    if (card?.closest("[data-no-cover-flight]")) return;
     const img = card?.querySelector<HTMLImageElement>("img");
     const r = img?.getBoundingClientRect();
     const visible = r && r.width > 8 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;

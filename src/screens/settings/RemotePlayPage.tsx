@@ -1,5 +1,5 @@
 import { useCapability } from "@/services/capabilities";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { tr } from "@/i18n";
 import { useSettings } from "@/services/settings";
 import { Button } from "@/components/ui/Button";
@@ -18,6 +18,21 @@ export function RemotePlayPage() {
   // sans hôte (Steam Deck) : seulement rejoindre la partie d'un ami
   const hosts = useCapability("remotePlayHost");
   return hosts ? <RemotePlayHostPage /> : <RemotePlayDeckPage />;
+}
+
+/** Page ouverte ou Remote Play activé : l'interrupteur montre la valeur du compte iNetbox. */
+function useSyncedAccept(enabled: boolean, setConfig: Dispatch<SetStateAction<RemotePlayConfig | null>>) {
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    onlineApi.syncAccept().then(
+      (acceptRequests) => alive && setConfig((c) => c && { ...c, acceptRequests }),
+      () => undefined, // hors ligne ou sans compte : dernière valeur connue
+    );
+    return () => {
+      alive = false;
+    };
+  }, [enabled, setConfig]);
 }
 
 /**
@@ -39,6 +54,8 @@ function RemotePlayDeckPage() {
     );
   }, []);
 
+  useSyncedAccept(!!config?.enabled, setConfig);
+
   const toggle = (enabled: boolean) => {
     if (!config) return;
     remotePlayApi.setConfig({ ...config, enabled }).then(setConfig, (e) => setError(String(e)));
@@ -47,7 +64,7 @@ function RemotePlayDeckPage() {
     if (!config) return;
     setError(null);
     onlineApi.setAccept(accept).then(
-      (acceptRequests) => setConfig({ ...config, acceptRequests }),
+      (acceptRequests) => setConfig((c) => c && { ...c, acceptRequests }),
       (e) => setError(typeof e === "string" ? e : String((e as { message?: string })?.message ?? e)),
     );
   };
@@ -101,6 +118,8 @@ function RemotePlayHostPage() {
     remotePlayApi.config().then(setConfig, () => setConfig(null));
   }, []);
 
+  useSyncedAccept(!!config?.enabled, setConfig);
+
   const toggle = (enabled: boolean) => {
     if (!config) return;
     remotePlayApi.setConfig({ ...config, enabled }).then(setConfig, (e) => setError(String(e)));
@@ -110,7 +129,7 @@ function RemotePlayHostPage() {
     if (!config) return;
     setAcceptError(null);
     onlineApi.setAccept(accept).then(
-      (acceptRequests) => setConfig({ ...config, acceptRequests }),
+      (acceptRequests) => setConfig((c) => c && { ...c, acceptRequests }),
       (e) => setAcceptError(typeof e === "string" ? e : String((e as { message?: string })?.message ?? e)),
     );
   };

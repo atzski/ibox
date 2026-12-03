@@ -74,6 +74,8 @@ export interface SettingsState {
   keepInTray: boolean;
   /** Masquer iBox pendant une partie (il revient à la fin). */
   hideOnLaunch: boolean;
+  /** Montrer sur Discord ce qu'on fait dans iBox (`services/discord.ts`). Coupé tant qu'on ne le demande pas. */
+  discordPresence?: boolean;
   /** Démarrage avec Windows déjà activé une première fois (l'utilisateur garde ensuite son choix). */
   autostartOffered?: boolean;
   /** Langue de l'interface : code d'un fichier `src/i18n/<code>.ts` (`en`, `pt-BR`…), ou `fr` (langue source). */

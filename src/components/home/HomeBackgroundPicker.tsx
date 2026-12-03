@@ -16,6 +16,7 @@ import { isTauri } from "@/services/native";
 import { sound } from "@/services/sound";
 import type { Game } from "@/domain/types";
 import { platformOnDevice } from "@/services/capabilities";
+import { useAppTheme } from "@/theme/useAppTheme";
 
 type Tab = "presets" | "games" | "online" | "file";
 const RANDOM: HomeBackground = { type: "random" };
@@ -37,10 +38,12 @@ export function HomeBackgroundPicker({ onClose }: { onClose: () => void }) {
   // (un jeu sans grande illustration n'a pas d'image de fond : rien à rendre net ou flou)
   const gameHasHero = useLibrary((s) => current?.type === "game" && s.realGames.some((g) => g.id === current.gameId && hasMedia(g, "hero")));
   const image = current?.type === "file" || current?.type === "platform" || gameHasHero;
-  const [tab, setTab] = useState<Tab>(current?.type === "game" || current?.type === "platform" || current?.type === "random" ? "games" : current?.type === "file" ? "file" : "presets");
+  // thème PS3 : les vagues d'abord, sauf si un jeu ou une console est déjà choisi
+  const xmb = useAppTheme().home === "xmb";
+  const [tab, setTab] = useState<Tab>(current?.type === "game" || current?.type === "platform" || (current?.type === "random" && !xmb) ? "games" : current?.type === "file" ? "file" : "presets");
 
   const choose = (bg: HomeBackground | null) => {
-    sound.play("select");
+    sound.play("view");
     set("homeBackground", bg);
   };
 
@@ -50,7 +53,7 @@ export function HomeBackgroundPicker({ onClose }: { onClose: () => void }) {
       subtitle="Seul l’écran d’accueil change ; les autres écrans gardent leur fond."
       onClose={onClose}
       width="min(64rem, 92vw)"
-      headerAction={current ? <Button size="md" icon="reset" onClick={() => choose(null)}>Ambiance iBox</Button> : undefined}
+      headerAction={current ? <Button size="md" icon="reset" cue={null} onClick={() => choose(null)}>Ambiance iBox</Button> : undefined}
     >
       <div className="mb-4">
         <Segmented<Tab>
@@ -97,7 +100,7 @@ function Tile({ active, label, title, onClick, children }: { active: boolean; la
       className={`ibox-focusable group relative aspect-video overflow-hidden rounded-xl bg-cream-deep text-left shadow-xs [--ring-radius:12px] ${active ? "ring-4 ring-[var(--accent-deep)]" : "ring-1 ring-black/5"}`}
     >
       <div className="absolute inset-0 transition-transform duration-300 group-hover:scale-105">{children}</div>
-      {label && <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/55 to-transparent px-2.5 pt-5 pb-1.5 text-[0.8rem] font-bold text-white">{label}</span>}
+      {label && <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/55 to-transparent px-2.5 pt-5 pb-1.5 text-[0.8rem] font-bold text-[#ffffff]">{label}</span>}
       {active && <span className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-[var(--accent-deep)] text-white"><Icon name="check" size="0.85em" /></span>}
     </button>
   );
@@ -114,7 +117,9 @@ export function PresetSwatch({ preset }: { preset: HomePreset }) {
 }
 
 function PresetsTab({ current, choose }: { current: HomeBackground | null; choose: (bg: HomeBackground) => void }) {
-  const groups = [...new Set(HOME_PRESETS.map((p) => p.group))];
+  // la vague dynamique n'existe que dans le thème PS3
+  const xmb = useAppTheme().home === "xmb";
+  const groups = [...new Set(HOME_PRESETS.filter((p) => xmb || p.wave === undefined).map((p) => p.group))];
   return (
     <>
       {groups.map((g) => (

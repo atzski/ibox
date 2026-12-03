@@ -167,13 +167,14 @@ impl RemotePlay {
         }
     }
 
-    /// Enregistre et applique des réglages (bornés).
-    pub fn save(&self, config: Config) -> Result<Config, String> {
-        let config = config.sanitized();
+    /// Modifie, borne et enregistre les réglages, sans qu'une autre écriture puisse s'intercaler.
+    pub fn update(&self, change: impl FnOnce(Config) -> Config) -> Result<Config, String> {
+        let mut current = self.config.lock().map_err(|_| "réglages indisponibles")?;
+        let config = change(current.clone()).sanitized();
         if let Some(path) = &self.path {
             config.save(path)?;
         }
-        *self.config.lock().map_err(|_| "réglages indisponibles")? = config.clone();
+        *current = config.clone();
         Ok(config)
     }
 
@@ -189,15 +190,21 @@ pub fn remote_play_config(state: State<'_, RemotePlay>) -> Config {
 
 #[tauri::command]
 pub fn remote_play_set_config(app: AppHandle, state: State<'_, RemotePlay>, mut config: Config) -> Result<Config, String> {
-    let before = state.config.lock().map_err(|_| "réglages indisponibles")?.clone();
+    let account = online::account();
+    let mut was_enabled = false;
     // « accepter les demandes » ne change que par `remote_play_set_accept` (aligné sur iNetbox) ;
     // Remote Play désactivé = demandes refusées
-    config.accept_requests = before.accept_requests && config.enabled;
-    // l'avertissement sur l'adresse IP, une fois lu, le reste
-    config.ip_warning_seen |= before.ip_warning_seen;
-    let saved = state.save(config)?;
-    if saved.enabled != before.enabled {
-        online::on_enabled_changed(&app, saved.enabled, saved.accept_requests);
+    let saved = state.update(|before| {
+        was_enabled = before.enabled;
+        config.accept_requests = before.accept_requests && config.enabled;
+        // refus à envoyer à iNetbox, gardé jusqu'à ce que le serveur l'ait reçu
+        config.refuse_pending = if before.enabled && !config.enabled { account.or(before.refuse_pending) } else { before.refuse_pending };
+        // l'avertissement sur l'adresse IP, une fois lu, le reste
+        config.ip_warning_seen |= before.ip_warning_seen;
+        config
+    })?;
+    if saved.enabled != was_enabled {
+        online::on_enabled_changed(&app, saved.enabled);
     }
     let _ = &app;
     Ok(saved)

@@ -25,8 +25,9 @@ import { attachInetbox } from "@/services/inetbox";
 import { InetboxModal } from "@/components/social/InetboxPanel";
 import { AnimatePresence, MotionConfig, motion, useIsPresent } from "motion/react";
 import { EASE, SPRING, TWEEN } from "@/motion/tokens";
+import { attachDiscord } from "@/services/discord";
 import { rememberedFocus, rememberedPlace, routeKey, useNav, useRoute, type Route } from "./navigation";
-import { releaseFocusedAmbient, ScreenActive, useIsDark, useReducedMotion } from "./shellState";
+import { releaseFocusedAmbient, ScreenActive, useForcedDark, useIsDark, useReducedMotion } from "./shellState";
 import { useSettings } from "@/services/settings";
 import { setPluginLook } from "@/services/plugins";
 import { tr } from "@/i18n";
@@ -271,6 +272,7 @@ export function App() {
   const pcGames = useCapability("pcGames");
   useEffect(() => { if (!pcGames) forgetPcStoreNotices(); }, [pcGames]);
   useEffect(() => attachAutoJingles(), []);
+  useEffect(() => attachDiscord(), []);
   // manuels : chaque boîte reçoit le sien, en arrière-plan
   useEffect(() => scheduleManualFetch(() => useLibrary.getState().realGames.length, (cb) => useLibrary.subscribe(cb)), []);
 
@@ -434,11 +436,12 @@ export function App() {
   // Thème : color-scheme pilote toutes les couleurs light-dark() des tokens
   const theme = useSettings((s) => s.theme);
   const dark = useIsDark();
+  const alwaysDark = useForcedDark();
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     // barre de titre de Windows : le mode réellement affiché (un thème peut imposer le clair)
-    void syncWindowTheme(dark ? theme : theme === "dark" || theme === "system" ? "light" : theme);
-  }, [dark, theme]);
+    void syncWindowTheme(alwaysDark ? "dark" : dark ? theme : theme === "dark" || theme === "system" ? "light" : theme);
+  }, [dark, alwaysDark, theme]);
   // les pages des plugins (panneau d'iClips…) s'ouvrent dans la langue et le thème d'iBox
   const language = useSettings((s) => s.language ?? "en");
   useEffect(() => void setPluginLook(language, dark).catch(() => undefined), [language, dark]);

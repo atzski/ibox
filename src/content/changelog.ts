@@ -10,6 +10,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.57",
+    date: "2026-12-03",
+    highlights: [
+      { icon: "sparkle", title: "Le thème PS3", text: "Avec un pack de thème PS3 installé, l’accueil devient une croix : vos catégories en ligne, vos jeux en colonne, à la manette, au clavier ou à la souris. L’illustration du jeu choisi se fond derrière et devient nette quand vous l’ouvrez. Sans pack PS3, rien ne change." },
+      { icon: "grid", title: "Une vague qui bouge", text: "Dans le thème PS3, Fond de l’accueil propose une vague animée en 13 coloris, ou celui du mois. Passer de l’un à l’autre se fait en fondu." },
+      { icon: "user", title: "Votre activité sur Discord", text: "Paramètres › Système › Discord : montrez à vos amis le jeu émulé auquel vous jouez, sa console et votre temps, ou ce que vous faites dans iBox. Désactivé tant que vous ne l’activez pas, et rien ne passe par un serveur d’iBox." },
+      { icon: "gamepad", title: "Remote Play : un réglage par compte", text: "« Accepter les demandes Remote Play de mes amis » suit maintenant votre compte iNetbox sur tous vos appareils. Activer Remote Play sur un autre appareil ne coupe plus les demandes." },
+    ],
+  },
+  {
     version: "1.0.56",
     date: "2026-12-03",
     highlights: [

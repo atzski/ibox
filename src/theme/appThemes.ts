@@ -27,16 +27,17 @@ export interface AppTheme {
   /**
    * Disposition de l'accueil hors personnalisation : `tiles` (cases de tailles libres, par défaut)
    * `channels` (grille régulière de 4 × 3 par page et socle avec l'heure, `ChannelHome`) ou `pad`
-   * (icônes carrées, 5 × 3 par page, et rangée de touches en couleurs, `PadHome`). Tous lisent la même disposition (`homeTiles`) : la personnalisation reste commune.
+   * (icônes carrées, 5 × 3 par page, et rangée de touches en couleurs, `PadHome`) ou `xmb` (catégories en ligne,
+   * éléments en colonne, `XmbHome` ; personnalisé sur la grille habituelle). Tous lisent la même disposition (`homeTiles`) : la personnalisation reste commune.
    */
-  home?: "tiles" | "channels" | "pad";
+  home?: "tiles" | "channels" | "pad" | "xmb";
   /**
    * Mode imposé : `light` = toujours clair, quel que soit le réglage Clair / Sombre (gardé tel
    * quel, il revient avec un autre thème). Pour un thème pensé pour un seul mode ; aucun thème
    * d'iBox ne l'utilise (le thème Wii a sa nuit, et c'est un pack sans images sombres qui garde
-   * le clair : `forcedLightBy`, `app/shellState.ts`).
+   * le clair : `forcedLightBy`, `app/shellState.ts`). `dark` = toujours sombre (thème PS3).
    */
-  scheme?: "light";
+  scheme?: "light" | "dark";
   /**
    * Réservé aux packs : absent des palettes, il ne s'applique que si le pack choisi est installé et le
    * demande (`"theme"` de son `pack.json`). Sinon, `effectiveTheme` rend la palette d'origine.
@@ -171,6 +172,49 @@ const WIIU: Record<string, string> = {
 };
 
 /**
+ * Thème PS3 : texte blanc sur une vague de la couleur du mois (`XmbBackdrop`), panneaux noirs
+ * translucides, traits fins, coins presque droits. Toujours sombre. Ni logo, ni son, ni image de la console.
+ */
+const PS3: Record<string, string> = {
+  ...WIIU,
+  "--brand": "#4C8FD6",
+  "--brand-rim": "#8FC0F0",
+  "--brand-lip": "#2C62A0",
+  "--brand-text": "#A9CFF5",
+  "--brand-outline": "#0A0C10",
+  "--key-line": "#0A0C10",
+  "--key-line-soft": "rgba(255, 255, 255, 0.26)",
+  "--icon-facet": "#5C87B5",
+  "--ibox-cream": "#14171C",
+  "--ibox-cream-deep": "#1D2127",
+  "--ibox-tint": "#4C8FD6",
+  "--ibox-night": "#22262D",
+  "--ibox-white": "#252A31",
+  "--ibox-ink": "#F5F7FA",
+  "--ibox-ink-soft": "#B9C0CA",
+  "--ibox-ink-faint": "#7C8592",
+  "--accent": "#4C8FD6",
+  "--accent-soft": "#213A55",
+  "--accent-deep": "#2C62A0",
+  "--accent-text": "#A9CFF5",
+  "--accent-glow": "rgba(76, 143, 214, 0.45)",
+  "--accent-key": "#2C62A0",
+  "--focus-ring": "#FFFFFF",
+  "--theme-deep": "#2C62A0",
+  "--theme-light": "#8FC0F0",
+  "--ibox-backdrop": "none",
+  "--radius-key": "0.35rem",
+  "--radius-key-lg": "0.45rem",
+  "--radius-tile": "0.5rem",
+  "--vitrine-glow": "#39424E",
+  "--vitrine-mid": "#1E232A",
+  "--vitrine-deep": "#0B0D10",
+  "--vitrine-fog": "#0B0D10",
+  "--vitrine-base": "#15181D",
+  "--vitrine-veil": "11 13 16",
+};
+
+/**
  * Fond des palettes : un blanc cassé et un anthracite sans teinte. La couleur d'une palette va aux
  * touches ; le fond reste neutre, ou devient celui que l'utilisateur a choisi.
  */
@@ -242,6 +286,7 @@ export const APP_THEMES: AppTheme[] = [
   { id: "sable", name: "Sable", note: "Désert doré et terre cuite", colors: [NEUTRAL.cream, "#E0A852", "#C98A6B", "#A8B866", "#D9694A"], vars: v("#E0A852", "#C98A6B", "#A8B866", "#D9694A", "#241B10", "#33271A", "#C8862E") },
   { id: "wii", name: "Wii", note: "", colors: ["#F2F4F6", "#34BEED", "#FFFFFF", "#C6CDD4", "#3A434C"], vars: WII, full: true, home: "channels", packOnly: true },
   { id: "wiiu", name: "Wii U", note: "", colors: ["#EEF2F0", "#00A5C8", "#FFFFFF", "#EF7D1A", "#3FA82F"], vars: WIIU, full: true, home: "pad", packOnly: true },
+  { id: "ps3", name: "PS3", note: "", colors: ["#14171C", "#4C8FD6", "#FFFFFF", "#B9C0CA", "#A91A1F"], vars: PS3, full: true, home: "xmb", scheme: "dark", packOnly: true },
   { id: "aurore", name: "Aurore", note: "Rose, orange et ciel du matin", colors: [NEUTRAL.cream, "#FF7E9D", "#6FB6FF", "#FFB55C", "#FF8066"], vars: v("#6FB6FF", "#FF7E9D", "#FFB55C", "#FF8066", "#2A1618", "#3A2023", "#F2607F") },
 ];
 

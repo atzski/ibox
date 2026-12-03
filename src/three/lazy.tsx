@@ -7,6 +7,7 @@ import { reportContextLost, useRender3D, useThreeD } from "@/services/render3d";
 import { FlatShelf } from "@/components/library/FlatShelf";
 import { FlatCase } from "@/components/game/FlatCase";
 import { markCoverCaseReady, useCoverFlightHold } from "@/components/game/CoverFlight";
+import { useAppTheme } from "@/theme/useAppTheme";
 import { AmbientShelf } from "@/components/home/AmbientShelf";
 import { preloadable } from "@/app/preloadable";
 import { SceneLoadingArt } from "./SceneLoading";
@@ -157,6 +158,7 @@ export function InspectViewer(props: ComponentProps<typeof InspectViewerImpl>) {
   const generation = useRender3D((s) => s.generation);
   // jaquette en vol vers ce boîtier : il ne se crée qu'une fois la jaquette posée (components/game/CoverFlight)
   const held = useCoverFlightHold(props.game.id);
+  const quiet = useAppTheme().home === "xmb";
   // sans 3D, rien à attendre : la jaquette posée se fond tout de suite dans la vue à plat
   useEffect(() => {
     if (!enabled) markCoverCaseReady(props.game.id);
@@ -166,7 +168,7 @@ export function InspectViewer(props: ComponentProps<typeof InspectViewerImpl>) {
   if (held) return <SceneLoading label="Préparation du boîtier…" quiet />;
   return (
     <SceneBoundary key={generation} fallback={flat}>
-      <Suspense fallback={<SceneLoading label="Préparation du boîtier…" />}>
+      <Suspense fallback={<SceneLoading label="Préparation du boîtier…" quiet={quiet} />}>
         <InspectViewerImpl {...props} />
         <RestoreFocus />
       </Suspense>

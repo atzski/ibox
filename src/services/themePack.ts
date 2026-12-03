@@ -56,6 +56,27 @@ export const PACK_IMAGES = [
   "plazaCube",
   "plazaPeople",
   "plazaBodies",
+  // accueil en croix (thème PS3) : icônes des catégories
+  "xmbProfile",
+  "xmbSettings",
+  "xmbHome",
+  "xmbGames",
+  "xmbConsoles",
+  "xmbCollections",
+  "xmbFriends",
+  // et de leurs lignes
+  "xmbFolder",
+  "xmbLibrary",
+  "xmbSearch",
+  "xmbTrophy",
+  "xmbCommunity",
+  "xmbWrench",
+  "xmbTheme",
+  "xmbSound",
+  "xmbNetwork",
+  "xmbRemote",
+  "xmbController",
+  "xmbConsole",
 ] as const;
 export type PackImage = (typeof PACK_IMAGES)[number];
 

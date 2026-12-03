@@ -52,6 +52,10 @@ describe("jingles", () => {
     playJingle(3);
     await vi.advanceTimersByTimeAsync(500);
     expect(played).toHaveLength(1);
+    // fiche du même jeu ouverte : il continue, sans repartir du début
+    playJingle(3);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(played).toHaveLength(1);
     stopJingle();
   });
 });

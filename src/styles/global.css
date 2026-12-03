@@ -12,6 +12,7 @@
 @import "./android.css";
 @import "./themes/wii.css";
 @import "./themes/wiiu.css";
+@import "./themes/ps3.css";
 @import "./themePack.css";
 
 /* Mapping des tokens vers les utilitaires Tailwind (bg-cream, text-ink, rounded-lg…) */

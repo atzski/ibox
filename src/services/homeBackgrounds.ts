@@ -1,3 +1,4 @@
+import { WAVE_COLORS, waveSwatch } from "@/theme/ps3Waves";
 import type { HomeBlur } from "./settings";
 /**
  * Fonds d'accueil intégrés à iBox : des motifs doux et colorés, dessinés en CSS et SVG
@@ -8,7 +9,7 @@ export interface HomePreset {
   id: string;
   name: string;
   /** Famille, pour le classement dans la galerie. */
-  group: "Ciel" | "Motifs" | "Douceurs" | "Nuit";
+  group: "Ciel" | "Motifs" | "Douceurs" | "Nuit" | "Vague PS3";
   /** Fond (dégradés), valeur CSS `background`. */
   background: string;
   /** Motif répété par-dessus le fond (image SVG), et sa taille. */
@@ -18,6 +19,8 @@ export interface HomePreset {
   drift?: boolean;
   /** Fond sombre : textes clairs par-dessus. */
   dark?: boolean;
+  /** Vague dynamique (thème PS3 seulement, `XmbBackdrop`) : 0 = couleur du mois, sinon un coloris de `theme/ps3Waves`. */
+  wave?: number;
 }
 
 const svg = (body: string, w = 120, h = 120) =>
@@ -45,6 +48,10 @@ const triangle = (color: string) =>
   svg(`<path fill='${color}' d='M30 12l20 34H10z' opacity='.9'/>`, 60, 60);
 
 export const HOME_PRESETS: HomePreset[] = [
+  // — Vague PS3 —
+  { id: "ps3-wave", name: "Couleur du mois", group: "Vague PS3", wave: 0, dark: true, background: "conic-gradient(from 200deg at 50% 50%, #e0a309, #df7e98, #9c65d0, #0961b6, #02ccc1, #6ca91b, #e0a309)" },
+  ...WAVE_COLORS.map((c, i): HomePreset => ({ id: `ps3-wave-${i + 1}`, name: c.name, group: "Vague PS3", wave: i + 1, dark: true, background: waveSwatch(c) })),
+
   // — Ciel —
   { id: "sky-morning", name: "Ciel du matin", group: "Ciel", background: "linear-gradient(180deg, #8ED2FF 0%, #CDEBFF 55%, #FFF4E0 100%)", pattern: `${cloud("rgba(255,255,255,0.85)")}`, size: "440px 320px", drift: true },
   { id: "sky-sunset", name: "Coucher de soleil", group: "Ciel", background: "linear-gradient(180deg, #FFB7A1 0%, #FFD7A8 45%, #FFF0C9 100%)", pattern: `${cloud("rgba(255,236,224,0.7)")}`, size: "520px 380px", drift: true },

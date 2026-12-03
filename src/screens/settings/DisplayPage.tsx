@@ -24,7 +24,7 @@ import { wallpaperApi } from "@/services/wallpaper";
 import { installPack, removePack, switchPack, usePackLibrary, useThemePack, refreshPacks, type InstalledPack } from "@/services/themePack";
 import { Modal, MODAL_ACTIONS } from "@/components/ui/Modal";
 import { isTauri } from "@/services/native";
-import { useForcedLight } from "@/app/shellState";
+import { useForcedDark, useForcedLight } from "@/app/shellState";
 import { ArtworkPicker } from "@/components/assets/ArtworkPicker";
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { matchesQuery } from "@/domain/text";
@@ -62,6 +62,7 @@ function InteractionGroup() {
 export function DisplayPage() {
   const s = useSettings();
   const forcedLight = useForcedLight();
+  const forcedDark = useForcedDark();
   return (
     <>
       <Group title="Langue" icon="globe">
@@ -87,6 +88,7 @@ export function DisplayPage() {
         </Row>
       </Group>
       <Group title="Mode" icon="sparkle">
+        {forcedDark && <p className="mb-2 text-[0.82rem] font-semibold text-ink-soft">Ce thème est toujours sombre. Votre choix ci-dessous revient avec un autre thème.</p>}
         {forcedLight && (
           <p className="mb-2 text-[0.82rem] font-semibold text-ink-soft">
             {forcedLight === "pack"
@@ -94,7 +96,7 @@ export function DisplayPage() {
               : "Ce thème est toujours clair. Votre choix ci-dessous revient avec un autre thème."}
           </p>
         )}
-        <div data-nav-group="settings-mode" className={`grid grid-cols-3 gap-3 border-none py-1 ${forcedLight ? "opacity-55" : ""}`}>
+        <div data-nav-group="settings-mode" className={`grid grid-cols-3 gap-3 border-none py-1 ${forcedLight || forcedDark ? "opacity-55" : ""}`}>
           {(
             [
               { value: "system", label: "Système", note: isLinux() ? "Suit le système" : "Suit Windows" },

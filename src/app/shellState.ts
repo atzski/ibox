@@ -83,16 +83,26 @@ function subscribeDark(cb: () => void) {
  * textures claires jureraient sur une interface sombre. `theme` : un thème pensé pour le clair seul.
  */
 export function forcedLightBy(s: Pick<SettingsState, "appTheme" | "themePack" | "themePackDark"> & Partial<Pick<SettingsState, "themePackTheme">>): "pack" | "theme" | null {
+  const scheme = APP_THEMES.find((t) => t.id === effectiveTheme(s))?.scheme;
+  // thème toujours sombre : ses images sont faites pour le sombre, le pack n'a rien à prouver
+  if (scheme === "dark") return null;
   if (s.themePack && s.themePackDark !== true) return "pack";
-  return APP_THEMES.find((t) => t.id === effectiveTheme(s))?.scheme === "light" ? "theme" : null;
+  return scheme === "light" ? "theme" : null;
 }
+
+/** Le thème est-il toujours sombre, quel que soit le réglage Clair / Sombre (laissé tel quel) ? */
+export function forcedDark(s: Parameters<typeof effectiveTheme>[0]): boolean {
+  return APP_THEMES.find((t) => t.id === effectiveTheme(s))?.scheme === "dark";
+}
+export const useForcedDark = (): boolean => useSettings(forcedDark);
 
 /** true si l'interface est actuellement en mode sombre (réglage ou thème Windows). */
 export function useIsDark(): boolean {
   const pref = useSettings((s) => s.theme);
   const system = useSyncExternalStore(subscribeDark, () => darkMq?.matches ?? false);
   const forcedLight = useSettings((s) => forcedLightBy(s) !== null);
-  return !forcedLight && (pref === "dark" || (pref === "system" && system));
+  const always = useForcedDark();
+  return always || (!forcedLight && (pref === "dark" || (pref === "system" && system)));
 }
 
 /** Ce qui impose le mode clair, s'il y a lieu (Paramètres : le réglage Clair / Sombre attend). */

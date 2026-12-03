@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { APP_THEMES, effectiveTheme, NEUTRAL, PALETTES, snapStroke } from "./appThemes";
+import { forcedDark, forcedLightBy } from "@/app/shellState";
 import { resolveLightDark } from "./useCssVar";
 
 describe("thèmes", () => {
@@ -27,6 +28,16 @@ describe("thèmes", () => {
     for (const k of ["--pad-glass-a", "--pad-glass-b", "--pad-rim", "--pad-arrow", "--font-body"]) expect(wiiu.vars[k], k).toBeTruthy();
     for (const [k, val] of Object.entries(wiiu.vars)) expect(val, k).not.toMatch(/light-dark\(\s*(inset|linear)/);
     for (const k of ["--vitrine-base", "--ibox-white", "--ibox-ink"]) for (const dark of [false, true]) expect(resolveLightDark(wiiu.vars[k], dark)).toMatch(/^#[0-9A-Fa-f]{6}$/);
+  });
+
+  it("thème PS3 : complet, accueil en croix, toujours sombre même avec un pack sans images sombres", () => {
+    const ps3 = APP_THEMES.find((t) => t.id === "ps3")!;
+    expect([ps3.full, ps3.home, ps3.scheme, ps3.packOnly]).toEqual([true, "xmb", "dark", true]);
+    const on = { appTheme: "ps3", themePack: "mon-pack", themePackTheme: "ps3", themePackDark: false };
+    expect(forcedDark(on)).toBe(true);
+    expect(forcedLightBy(on)).toBe(null);
+    expect(forcedDark({ ...on, themePack: null })).toBe(false);
+    for (const k of ["--vitrine-base", "--vitrine-fog", "--ibox-white", "--ibox-ink"]) expect(ps3.vars[k], k).toMatch(/^#[0-9A-Fa-f]{6}$/);
   });
 
   it("thèmes Wii et Wii U réservés aux packs : absent des palettes, sans effet sans pack", () => {

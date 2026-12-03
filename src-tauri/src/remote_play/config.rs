@@ -67,6 +67,9 @@ pub struct Config {
     /// « Accepter les demandes Remote Play de mes amis » (`accounts.rp_accept_requests` sur
     /// iNetbox) : désactivé par défaut.
     pub accept_requests: bool,
+    /// Compte iNetbox dont les demandes restent à refuser sur le serveur (Remote Play désactivé
+    /// alors qu'iNetbox ne répondait pas). Géré par le natif seulement.
+    pub refuse_pending: Option<String>,
     /// Avertissement « vos participants voient votre adresse IP » lu avant la première session P2P.
     pub ip_warning_seen: bool,
 }
@@ -96,6 +99,7 @@ impl Default for Config {
             blocked_accounts: Vec::new(),
             stop_hotkey: DEFAULT_HOTKEY.into(),
             accept_requests: false,
+            refuse_pending: None,
             ip_warning_seen: false,
         }
     }
@@ -130,6 +134,12 @@ impl Config {
         self
     }
 
+    /// Aligne « accepter les demandes » sur la valeur du serveur ; Remote Play désactivé = refusé.
+    pub fn with_server_accept(mut self, server: bool) -> Self {
+        self.accept_requests = server && self.enabled;
+        self
+    }
+
     pub fn load(path: &std::path::Path) -> Self {
         std::fs::read(path)
             .ok()
@@ -159,6 +169,14 @@ mod tests {
         assert!(!c.enabled);
         assert_eq!(c.default_profile, Profile::Spectator);
         assert!(c.confirm_connections);
+    }
+
+    #[test]
+    fn accept_requests_follows_the_server_only_when_enabled() {
+        let on = Config { enabled: true, accept_requests: true, ..Config::default() };
+        assert!(!on.clone().with_server_accept(false).accept_requests);
+        assert!(Config { accept_requests: false, ..on.clone() }.with_server_accept(true).accept_requests);
+        assert!(!Config { enabled: false, ..on }.with_server_accept(true).accept_requests);
     }
 
     #[test]

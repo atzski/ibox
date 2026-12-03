@@ -62,6 +62,13 @@ export function SystemPage() {
           </Row>
         </Group>
       )}
+      {!platform.android && (
+        <Group title="Discord" icon="globe">
+          <Row label="Afficher mon activité sur Discord" note="Vos amis Discord voient le jeu auquel vous jouez et l'écran d'iBox où vous êtes. Discord doit être ouvert sur cet appareil.">
+            <Toggle checked={s.discordPresence === true} onChange={(v) => s.set("discordPresence", v)} label="Afficher mon activité sur Discord" />
+          </Row>
+        </Group>
+      )}
       <Group title="Démarrage" icon="user">
         <Row label="Demander « Qui joue ? »" note="Choix du profil à chaque ouverture d'iBox">
           <Toggle checked={s.askProfileOnStart} onChange={(v) => s.set("askProfileOnStart", v)} label="Demander qui joue au démarrage" />

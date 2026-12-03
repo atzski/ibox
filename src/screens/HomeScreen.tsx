@@ -11,6 +11,7 @@ import { useScrollRow } from "@/components/home/useScrollRow";
 import { ConsolesView } from "@/components/home/ConsolesView";
 import { ChannelHome } from "@/components/home/ChannelHome";
 import { PadHome } from "@/components/home/PadHome";
+import { XmbHome } from "@/components/home/XmbHome";
 import { CollectionShowcase } from "@/components/home/CollectionShowcase";
 import { useAppTheme } from "@/theme/useAppTheme";
 import { playHomeTabSound } from "@/services/themePack";
@@ -84,7 +85,9 @@ export function HomeScreen() {
   useEffect(() => () => { if (editingRef.current) logUiError("home-edit:unmounted", new Error("unmount")); }, []);
   // thème complet en chaînes (Wii) ou en icônes (Wii U) : même disposition, autre mise en page
   const homeKind = useAppTheme().home ?? "tiles";
-  const channels = homeKind !== "tiles";
+  const channels = homeKind === "channels" || homeKind === "pad";
+  // en croix (PS3) : elle se personnalise sur la grille en cases, dont elle suit l'ordre
+  const xmb = homeKind === "xmb";
   const padView = usePadView((s) => s.view);
   // accueil gardé en vie sous une fiche (`App`, `keptHome`) : ses touches globales se taisent
   const shown = useScreenActive();
@@ -110,14 +113,15 @@ export function HomeScreen() {
 
   // LB / RB (Q / E) : onglets Accueil et Consoles
   useEffect(() => {
-    if (editing || !shown) return;
+    // en croix, LB / RB changent de catégorie (`XmbHome`)
+    if (editing || !shown || (xmb && tab === "home")) return;
     return input.onTab(() => {
       const next = useHomeTab.getState().tab === "home" ? "consoles" : "home";
       playHomeTabSound(next);
       setTab(next);
       return "quiet";
     });
-  }, [editing, setTab, shown]);
+  }, [editing, setTab, shown, xmb, tab]);
 
   // X : sur un jeu d'une rangée, il le lance (GameCard) ; partout ailleurs (onglet Consoles,
   // chaînes, cases), il ouvre la recherche, comme / et Select. L'aide suit l'élément choisi.
@@ -144,11 +148,11 @@ export function HomeScreen() {
           { keys: ["Échap"], label: "Terminé" },
         ]
       : [
-          { keys: ["Q", "E"], label: "Accueil, Consoles" },
+          { keys: ["Q", "E"], label: xmb && tab === "home" ? "Catégorie" : "Accueil, Consoles" },
           { keys: ["Entrée"], label: "Ouvrir" },
           ...(homeKind === "pad" && tab === "home" ? [{ keys: ["F"], label: padView === "plaza" ? "Retour au menu" : "La place" }] : []),
           ...(onGame
-            ? [{ keys: ["X"], label: "Jouer" }, { keys: ["/"], label: "Recherche" }]
+            ? [{ keys: ["X"], label: "Jouer" }, ...(xmb ? [{ keys: ["F"], label: "Favori" }] : []), { keys: ["/"], label: "Recherche" }]
             : [{ keys: ["X", "/"], label: "Recherche" }]),
         ],
   });
@@ -162,7 +166,7 @@ export function HomeScreen() {
   // L'accueil prend les couleurs et le fond du jeu mis en avant ; au repos, vitrine
   const reduced = useReducedMotion();
   const realGames = useMemo(() => games.filter((g) => !g.isDemo), [games]);
-  useAttractMode(realGames.length >= 2 ? realGames : games, shown && !reduced && !editing && tab === "home");
+  useAttractMode(realGames.length >= 2 ? realGames : games, shown && !reduced && !editing && !xmb && tab === "home");
   useEffect(() => {
     if (hero) focusAmbientGame(hero);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -197,6 +201,16 @@ export function HomeScreen() {
         return null;
     }
   };
+
+  if (xmb && !editing && tab === "home") {
+    return (
+      <div className="h-full">
+        <WhatsNew />
+        <CollectionsHost />
+        <XmbHome onSearch={() => setSearch(true)} canCustomize={collectionsReady} />
+      </div>
+    );
+  }
 
   if (channels && (editing || tab === "home")) {
     const Themed = homeKind === "pad" ? PadHome : ChannelHome;

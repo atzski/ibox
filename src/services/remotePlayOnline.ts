@@ -98,6 +98,8 @@ export const onlineApi = {
   guestState: (connected: boolean) => invoke<void>("remote_play_guest_state", { connected }),
   decline: (inviteId: string) => invoke<void>("remote_play_decline", { inviteId }),
   invites: () => invoke<IncomingInvite[]>("remote_play_invites"),
+  /** Relit le réglage du compte sur iNetbox (il a pu changer sur un autre appareil). */
+  syncAccept: () => invoke<boolean>("remote_play_sync_accept"),
   setAccept: (accept: boolean) => invoke<boolean>("remote_play_set_accept", { accept }),
 };
 
