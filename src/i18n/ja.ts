@@ -12,6 +12,12 @@ export const STRINGS: Record<string, string> = {
   "Démarrer en plein écran avec Windows": "Windows と一緒に全画面で起動",
   "Aucune image de cette console au bon format pour ce jeu. Les premières viennent d'ailleurs, mais ont les proportions attendues.": "このゲームには、このゲーム機の正しい形の画像がありません。先頭の画像は別のものですが、縦横比は合っています。",
   "Recommandées": "おすすめ",
+  // ——— Notes de la 1.0.55 ———
+  "Les jeux supprimés quittent la collection": "削除したゲームはコレクションから外れます",
+  "Actualiser toute la collection retire maintenant d’un coup les jeux dont le fichier n’existe plus, sans passer par chaque fiche. Si un disque est débranché ou un dossier inaccessible, ses jeux restent. Aucun fichier n’est touché.": "コレクション全体を更新すると、ファイルが存在しなくなったゲームが一度にまとめて外れます。ゲームページを一つずつ開く必要はありません。ドライブが未接続、またはフォルダーにアクセスできない場合、そのゲームは残ります。ファイルには一切触れません。",
+  "retiré": "削除済み",
+  "retirés": "削除済み",
+  "{0} retiré{1}": "{0} 件を削除しました",
   // ——— Notes de la 1.0.54 ———
   "Les bonnes images pour toutes les consoles": "すべてのゲーム機に合った画像",
   "Dans Images du jeu, iBox recommande d’abord les images de la bonne console et au format de sa boîte, pour toutes les consoles et le PC : face, dos, tranche et disque. Les autres sont toutes là, juste en dessous. Les boîtes Game Boy Advance, Game Gear et Saturn prennent leurs vraies proportions. Un jeu japonais ou renommé retrouve aussi les boîtes de ses autres titres : Mario Tennis 64, celles de Mario Tennis.": "「ゲームの画像」では、すべてのゲーム機と PC で、正しいゲーム機で箱の形に合った画像（表・裏・背・ディスク）を先におすすめします。ほかの画像もすぐ下にすべてあります。ゲームボーイアドバンス、ゲームギア、サターンの箱は本物の縦横比になりました。日本版や別タイトルのゲームは、ほかのタイトルの箱も見つけます（「Mario Tennis 64」なら「Mario Tennis」の箱）。",

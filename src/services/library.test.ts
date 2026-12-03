@@ -105,7 +105,7 @@ describe("compareGames", () => {
 describe("summarize", () => {
   const base: ScanSummary = {
     folders: 1, files: 3, added: 0, updated: 0, unchanged: 3, moved: 0, missing: 0,
-    reappeared: 0, duplicates: 0, needsReview: 0, isoNew: 0, errors: [],
+    removed: 0, reappeared: 0, duplicates: 0, needsReview: 0, isoNew: 0, errors: [],
   };
   it("résume en français, au singulier comme au pluriel", () => {
     expect(summarize(base)).toBe("Aucun changement");

@@ -3,8 +3,8 @@
 //! Fonction pure : elle ne fait que proposer un plan. Détecte :
 //! - les fichiers inchangés, réapparus ou nouveaux ;
 //! - les jeux **déplacés / renommés** (même empreinte, nouveau chemin) ;
-//! - les fichiers **manquants** (jamais supprimés de la base automatiquement :
-//!   ils restent visibles, marqués comme introuvables) ;
+//! - les fichiers **manquants** (le plan ne retire rien ; `library::scan`
+//!   décide s'ils restent introuvables ou quittent la collection) ;
 //! - les **doublons** (même empreinte à plusieurs endroits).
 
 use std::collections::HashMap;

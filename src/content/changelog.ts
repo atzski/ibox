@@ -10,6 +10,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.55",
+    date: "2026-12-03",
+    highlights: [
+      { icon: "shelf", title: "Les jeux supprimés quittent la collection", text: "Actualiser toute la collection retire maintenant d’un coup les jeux dont le fichier n’existe plus, sans passer par chaque fiche. Si un disque est débranché ou un dossier inaccessible, ses jeux restent. Aucun fichier n’est touché." },
+    ],
+  },
+  {
     version: "1.0.54",
     date: "2026-12-02",
     highlights: [

@@ -98,6 +98,8 @@ export interface ScanSummary {
   unchanged: number;
   moved: number;
   missing: number;
+  /** Jeux retirés : leur fichier n'existe plus (actualisation de toute la collection). */
+  removed: number;
   reappeared: number;
   duplicates: number;
   needsReview: number;

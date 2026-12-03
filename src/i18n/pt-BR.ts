@@ -12,6 +12,12 @@ export const STRINGS: Record<string, string> = {
   "Démarrer en plein écran avec Windows": "Iniciar em tela cheia com o Windows",
   "Aucune image de cette console au bon format pour ce jeu. Les premières viennent d'ailleurs, mais ont les proportions attendues.": "Nenhuma imagem deste console no formato certo para este jogo. As primeiras vêm de outro lugar, mas têm as proporções esperadas.",
   "Recommandées": "Recomendadas",
+  // ——— Notes de la 1.0.55 ———
+  "Les jeux supprimés quittent la collection": "Jogos excluídos saem da coleção",
+  "Actualiser toute la collection retire maintenant d’un coup les jeux dont le fichier n’existe plus, sans passer par chaque fiche. Si un disque est débranché ou un dossier inaccessible, ses jeux restent. Aucun fichier n’est touché.": "Atualizar toda a coleção agora remove de uma só vez os jogos cujo arquivo não existe mais, sem abrir a página de cada um. Se uma unidade estiver desconectada ou uma pasta inacessível, seus jogos ficam. Nenhum arquivo é alterado.",
+  "retiré": "removido",
+  "retirés": "removidos",
+  "{0} retiré{1}": "{0} removido{1?s}",
   // ——— Notes de la 1.0.54 ———
   "Les bonnes images pour toutes les consoles": "As imagens certas para todos os consoles",
   "Dans Images du jeu, iBox recommande d’abord les images de la bonne console et au format de sa boîte, pour toutes les consoles et le PC : face, dos, tranche et disque. Les autres sont toutes là, juste en dessous. Les boîtes Game Boy Advance, Game Gear et Saturn prennent leurs vraies proportions. Un jeu japonais ou renommé retrouve aussi les boîtes de ses autres titres : Mario Tennis 64, celles de Mario Tennis.": "Em Imagens do jogo, o iBox recomenda primeiro as imagens do console certo e no formato da sua caixa, para todos os consoles e o PC: frente, verso, lombada e disco. Todas as outras estão logo abaixo. As caixas de Game Boy Advance, Game Gear e Saturn ganham suas proporções reais. Um jogo japonês ou com outro nome também encontra as caixas dos seus outros títulos: Mario Tennis 64, as de Mario Tennis.",

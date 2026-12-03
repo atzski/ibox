@@ -403,8 +403,8 @@ function GameSheet({ game }: { game: Game }) {
 
 /**
  * Fichier introuvable : le jeu a pu être déplacé (une actualisation le
- * retrouve dans vos dossiers) ou supprimé. On peut alors le retirer de la
- * collection — la base seulement, aucun fichier n'est touché.
+ * retrouve dans vos dossiers) ou supprimé (elle le retire). On peut aussi le
+ * retirer ici, par exemple disque débranché — la base seulement, aucun fichier n'est touché.
  */
 function MissingNotice({ game }: { game: Game }) {
   const removeMissingGame = useLibrary((s) => s.removeMissingGame);

@@ -12,6 +12,12 @@ export const STRINGS: Record<string, string> = {
   "Démarrer en plein écran avec Windows": "Start in full screen with Windows",
   "Aucune image de cette console au bon format pour ce jeu. Les premières viennent d'ailleurs, mais ont les proportions attendues.": "No image from this console in the right format for this game. The first ones come from elsewhere but have the expected proportions.",
   "Recommandées": "Recommended",
+  // ——— Notes de la 1.0.55 ———
+  "Les jeux supprimés quittent la collection": "Deleted games leave your collection",
+  "Actualiser toute la collection retire maintenant d’un coup les jeux dont le fichier n’existe plus, sans passer par chaque fiche. Si un disque est débranché ou un dossier inaccessible, ses jeux restent. Aucun fichier n’est touché.": "Refreshing the whole collection now removes every game whose file no longer exists, all at once, without opening each game page. If a drive is disconnected or a folder can't be reached, its games stay. No file is touched.",
+  "retiré": "removed",
+  "retirés": "removed",
+  "{0} retiré{1}": "{0} removed",
   // ——— Notes de la 1.0.54 ———
   "Les bonnes images pour toutes les consoles": "The right images for every console",
   "Dans Images du jeu, iBox recommande d’abord les images de la bonne console et au format de sa boîte, pour toutes les consoles et le PC : face, dos, tranche et disque. Les autres sont toutes là, juste en dessous. Les boîtes Game Boy Advance, Game Gear et Saturn prennent leurs vraies proportions. Un jeu japonais ou renommé retrouve aussi les boîtes de ses autres titres : Mario Tennis 64, celles de Mario Tennis.": "In Game images, iBox now recommends images from the right console in its box format first, for every console and PC: front, back, spine and disc. All the others are there, right below. Game Boy Advance, Game Gear and Saturn boxes get their real proportions. A Japanese or renamed game also finds the boxes of its other titles: Mario Tennis 64 gets those of Mario Tennis.",

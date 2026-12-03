@@ -4,7 +4,9 @@
 //! - Les empreintes ne sont recalculées que pour les fichiers nouveaux ou modifiés
 //!   (taille / date) : un rescan sans changement ne relit presque rien.
 //! - Les jeux corrigés à la main (`user_locked`) ne sont jamais ré-identifiés.
-//! - Un fichier absent passe en « missing » ; il n'est jamais effacé de la base.
+//! - Un fichier absent passe en « missing ». Une actualisation de toute la collection retire
+//!   ensuite les jeux dont le fichier est réellement supprimé (`purge_deleted`) ; celle d'un seul
+//!   dossier, ou un disque débranché, ne retire jamais rien.
 //! - Annulable à tout moment avant l'écriture : rien n'est alors modifié.
 //! - Un « .iso » dont la console reste incertaine n'est rangé nulle part : il
 //!   attend la réponse de l'utilisateur (`iso`), sans jamais retenir le scan.
@@ -44,6 +46,8 @@ pub struct ScanSummary {
     pub unchanged: usize,
     pub moved: usize,
     pub missing: usize,
+    /// Jeux retirés de la collection : leur fichier n'existe plus (actualisation complète).
+    pub removed: usize,
     pub reappeared: usize,
     pub duplicates: usize,
     pub needs_review: usize,
@@ -66,6 +70,15 @@ impl ScanFolder {
     /// La source est-elle lisible en ce moment (disque branché, fichier toujours là) ?
     fn reachable(&self) -> bool {
         if self.single { self.root.is_file() } else { self.root.is_dir() }
+    }
+
+    /// Le fichier d'un jeu de cette source a-t-il vraiment été supprimé ? Non dans le doute :
+    /// source absente (disque débranché, dossier renommé), lecture refusée, lien rompu.
+    fn deleted(&self, file: &Path) -> bool {
+        let base = if self.single { self.root.parent() } else { Some(self.root.as_path()) };
+        // hors de Windows, un point de montage sans son disque reste un dossier, mais vide
+        let readable = base.is_some_and(|b| b.is_dir() && (cfg!(windows) || std::fs::read_dir(b).is_ok_and(|mut d| d.next().is_some())));
+        readable && std::fs::symlink_metadata(file).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
     }
 }
 
@@ -117,6 +130,10 @@ pub fn scan(
     for (fi, folder) in folders.iter().enumerate() {
         check()?;
         on_progress(Progress { phase: "walk", done: fi, total: folders.len(), current: Some(folder.root.display().to_string()) });
+        if folder.single && folder_ids.is_none() && folder.deleted(&folder.root) {
+            // jeu ajouté à la main puis supprimé du disque : retiré plus bas, ce n'est pas une erreur
+            continue;
+        }
         if !folder.reachable() {
             // Disque débranché : ses jeux passeront « introuvables », sans être perdus
             summary.errors.push(format!("{} inaccessible : {}", if folder.single { "Fichier" } else { "Dossier" }, folder.root.display()));
@@ -281,6 +298,9 @@ pub fn scan(
         summary.missing += 1;
     }
     summary.duplicates = plan.duplicates.len();
+    if folder_ids.is_none() {
+        purge_deleted(&tx, &folders, &plan.missing, &mut summary)?;
+    }
 
     for f in &folders {
         if f.reachable() {
@@ -311,6 +331,44 @@ pub fn scan(
     tx.commit()?;
     on_progress(Progress { phase: "save", done: 1, total: 1, current: None });
     Ok(summary)
+}
+
+/// Retire de la base les jeux introuvables dont le fichier a été supprimé, qu'il ait disparu
+/// pendant ce scan ou avant. Aucun fichier n'est touché.
+fn purge_deleted(tx: &Transaction, folders: &[ScanFolder], newly_missing: &[i64], summary: &mut ScanSummary) -> Result<()> {
+    for folder in folders {
+        let missing: Vec<(i64, i64, String)> = tx
+            .prepare("SELECT id, game_id, path FROM game_files WHERE role = 'main' AND status = 'missing' AND folder_id = ?1")?
+            .query_map([folder.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        for (file_id, game_id, path) in missing {
+            if !folder.deleted(Path::new(&path)) {
+                continue;
+            }
+            // un jeu garde sa fiche tant qu'un autre de ses fichiers principaux est là
+            let others: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM game_files WHERE game_id = ?1 AND role = 'main' AND id <> ?2",
+                params![game_id, file_id],
+                |r| r.get(0),
+            )?;
+            if others > 0 {
+                continue;
+            }
+            tx.execute("DELETE FROM game_files WHERE game_id = ?1", [game_id])?;
+            tx.execute("DELETE FROM games WHERE id = ?1", [game_id])?;
+            if folder.single {
+                // sa source ne contenait que lui
+                iso::drop_folder(tx, folder.id)?;
+                tx.execute("DELETE FROM folders WHERE id = ?1", [folder.id])?;
+            }
+            summary.removed += 1;
+            if newly_missing.contains(&file_id) {
+                // « introuvables » ne compte que les jeux encore dans la collection
+                summary.missing -= 1;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn file_name(p: &Path) -> Option<String> {
@@ -765,8 +823,9 @@ mod tests {
         assert_eq!((s.added, s.unchanged, s.missing), (0, 1, 0));
         fs::remove_file(&file).unwrap();
         let s = run(&mut conn);
-        assert_eq!((s.added, s.missing), (0, 1));
-        assert!(!repo::get_folder(&conn, added.folder_id).unwrap().available);
+        assert_eq!((s.added, s.missing, s.removed, s.errors.len()), (0, 0, 1, 0));
+        assert!(games(&conn).is_empty());
+        assert!(repo::get_folder(&conn, added.folder_id).is_err(), "sa source part avec lui");
     }
 
     #[test]
@@ -906,10 +965,11 @@ mod tests {
         assert_eq!((s.added, s.duplicates), (1, 1));
         assert_eq!(games(&conn).iter().filter(|g| g.duplicate).count(), 2);
 
-        // Disparition : marqué introuvable, jamais effacé
+        // Disparition, dossier seul actualisé : marqué introuvable, pas effacé
         fs::remove_file(root.join("GBA/Advance Wars (Europe).gba")).unwrap();
-        let s = run(&mut conn);
-        assert_eq!(s.missing, 1);
+        let ids: Vec<i64> = repo::list_folders(&conn).unwrap().iter().map(|f| f.id).collect();
+        let s = scan(&mut conn, Some(&ids), &AtomicBool::new(false), |_| {}).unwrap();
+        assert_eq!((s.missing, s.removed), (1, 0));
         let aw = games(&conn).into_iter().find(|g| g.title == "Advance Wars").unwrap();
         assert_eq!(aw.status, "missing");
 
@@ -918,6 +978,17 @@ mod tests {
         let s = run(&mut conn);
         assert_eq!(s.reappeared, 1);
         assert_eq!(games(&conn).iter().filter(|g| g.status == "missing").count(), 0);
+
+        // Toute la collection actualisée : le jeu supprimé est retiré, même déjà introuvable avant
+        fs::remove_file(root.join("GBA/Advance Wars (Europe).gba")).unwrap();
+        scan(&mut conn, Some(&ids), &AtomicBool::new(false), |_| {}).unwrap();
+        fs::remove_file(root.join("GameCube/copie.iso")).unwrap();
+        let s = run(&mut conn);
+        assert_eq!((s.missing, s.removed), (0, 2));
+        let left = games(&conn);
+        assert_eq!(left.len(), 1);
+        assert!(left[0].id == zelda.id && left[0].favorite);
+        assert_eq!(run(&mut conn).removed, 0);
     }
 
     /// PS5, PS4 et Xbox Series en dossiers synthétiques (aucun contenu réel) : un dossier = un jeu,
@@ -997,10 +1068,10 @@ mod tests {
         fs::rename(root.join("PS4/Jeu PS4"), root.join("PS4/Jeu PS4 renommé")).unwrap();
         let s = run(&mut conn);
         assert_eq!((s.moved, s.added, s.missing), (1, 0, 0));
-        // jeu supprimé du disque : « introuvable », jamais effacé
+        // jeu supprimé du disque : retiré
         fs::remove_dir_all(root.join("Xbox/Super Test")).unwrap();
         let s = run(&mut conn);
-        assert_eq!(s.missing, 1);
+        assert_eq!((s.missing, s.removed), (0, 1));
         assert_eq!(fs::read(root.join("PS5/paquet.ffpkg")).unwrap(), b"x", "lecture seule");
     }
 
@@ -1069,7 +1140,10 @@ mod tests {
         // Dossier inaccessible : jeux introuvables, pas supprimés
         fs::remove_dir_all(&sub).unwrap();
         let s = run(&mut conn);
-        assert_eq!((s.missing, s.errors.len()), (1, 1));
+        assert_eq!((s.missing, s.removed, s.errors.len()), (1, 0, 1));
         assert_eq!(games(&conn)[0].status, "missing");
+        // toujours absent au scan suivant : le jeu reste
+        assert_eq!(run(&mut conn).removed, 0);
+        assert_eq!(games(&conn).len(), 1);
     }
 }

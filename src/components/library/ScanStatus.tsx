@@ -16,6 +16,7 @@ export function summarize(s: ScanSummary): string {
   add(s.updated, "mis à jour", "mis à jour");
   add(s.moved, "déplacé", "déplacés");
   add(s.reappeared, "retrouvé", "retrouvés");
+  add(s.removed, "retiré", "retirés");
   add(s.missing, "introuvable", "introuvables");
   add(s.duplicates, "doublon", "doublons");
   add(s.needsReview, "à vérifier", "à vérifier");

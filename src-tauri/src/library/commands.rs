@@ -181,6 +181,14 @@ pub async fn library_scan(app: AppHandle, folder_ids: Option<Vec<i64>>, lang: Op
     .map_err(|e| format!("L'actualisation s'est interrompue : {e}"))
     .and_then(|r| r);
 
+    if result.as_ref().is_ok_and(|s| s.removed > 0) {
+        // jeux retirés : leurs images en cache sont libérées
+        let meta = app.state::<crate::metadata::commands::MetadataState>();
+        let _ = state.with(|c| {
+            let _ = meta.media.collect_garbage(c);
+            Ok(())
+        });
+    }
     app.state::<LibraryState>().scanning.store(false, Ordering::SeqCst);
     result
 }
