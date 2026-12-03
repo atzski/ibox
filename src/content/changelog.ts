@@ -10,6 +10,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.58",
+    date: "2026-12-03",
+    highlights: [
+      { icon: "user", title: "Signaler dans la Communauté", text: "Une image ou un commentaire pose problème ? Ouvrez-le et choisissez Signaler, avec un motif. Votre nom n’est jamais montré. Un contenu signalé par plusieurs joueurs est masqué en attendant l’avis de l’équipe de modération." },
+      { icon: "globe", title: "Bloquer un joueur depuis le fil", text: "Bloquez l’auteur d’une image, ou n’importe quel joueur depuis son profil : vous ne voyez plus ses publications ni ses commentaires, et il ne voit plus les vôtres." },
+      { icon: "key", title: "Une équipe de modération", text: "La Communauté a maintenant ses modérateurs. Ils voient les contenus signalés, jamais vos messages privés. Si l’une de vos images est masquée ou si votre accès est suspendu, iBox vous le dit." },
+    ],
+  },
+  {
     version: "1.0.57",
     date: "2026-12-03",
     highlights: [

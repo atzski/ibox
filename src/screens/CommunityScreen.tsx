@@ -2,6 +2,7 @@ import { SPRING, TWEEN } from "@/motion/tokens";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Comments, ReactionBar } from "@/components/community/Reactions";
+import { BlockDialog, ConfirmDialog, ModerationPanel, ReportDialog, SuspensionNotice } from "@/components/community/Moderation";
 import { MentionField, mentionIds, RichText, useKnownPeople, type Picked } from "@/components/community/Mentions";
 import { PlayerLink, type PlayerTarget } from "@/components/social/PlayerProfile";
 import { takePendingShare } from "@/services/links";
@@ -12,7 +13,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { getPlatform } from "@/domain/platforms";
 import { relativeDay } from "@/domain/text";
-import { captures, community, formatBytes, quotaFull, quotaText, useCaptureUrl, type LocalCapture, type ReactionKey, type SharedCapture, type ShareQuota } from "@/services/community";
+import { captures, community, formatBytes, moderation, NO_MODERATION, useModeration, quotaFull, quotaText, useCaptureUrl, type LocalCapture, type ReactionKey, type SharedCapture, type ShareQuota } from "@/services/community";
 import { useInetbox } from "@/services/inetbox";
 import { isTauri } from "@/services/native";
 import { sound } from "@/services/sound";
@@ -20,7 +21,7 @@ import { useSettings } from "@/services/settings";
 import { DEFAULT_KEYS } from "@/services/shortcuts";
 import { capabilities, useCapability } from "@/services/capabilities";
 
-type Tab = "feed" | "mine";
+type Tab = "feed" | "mine" | "moderation";
 
 /**
  * Hub de la communauté : le fil des captures et clips partagés par vos amis
@@ -30,6 +31,11 @@ export function CommunityScreen() {
   const [tab, setTab] = useState<Tab>("feed");
   // Android : rien n'est capturé sur l'appareil, seul le fil des amis reste
   const local = useCapability("localCaptures");
+  const { role, open: waiting } = useModeration();
+  const shown: Tab = tab === "moderation" && !role ? "feed" : tab;
+  // rôle et suspension suivent le compte connecté ; le fil les relit
+  const account = useInetbox((s) => s.user?.id);
+  useEffect(() => () => useModeration.setState(NO_MODERATION), [account]);
   useScreenChrome({
     title: "Communauté",
     hints: [
@@ -53,20 +59,22 @@ export function CommunityScreen() {
               À tout moment, appuyez sur <kbd className="rounded-md bg-cream-deep px-1.5 py-0.5 font-extrabold text-ink">Alt</kbd> + <kbd className="rounded-md bg-cream-deep px-1.5 py-0.5 font-extrabold text-ink">E</kbd>: l’overlay iBox fige l’écran ; en pleine partie, il garde aussi les 12 dernières secondes en clip.
             </p>}
           </div>
-          {local && <Segmented<Tab>
+          {(local || role) && <Segmented<Tab>
             label="Communauté"
-            value={tab}
+            value={shown}
             onChange={(v) => { sound.play("tab"); setTab(v); }}
             options={[
               { value: "feed", label: "Fil des amis", icon: "globe" },
-              { value: "mine", label: "Mes captures", icon: "front" },
+              ...(local ? [{ value: "mine" as const, label: "Mes captures", icon: "front" as const }] : []),
+              ...(role ? [{ value: "moderation" as const, label: waiting > 0 ? `Modération (${waiting})` : "Modération", icon: "alert" as const }] : []),
             ]}
           />}
         </div>
       </div>
+      <SuspensionNotice />
       <AnimatePresence mode="wait" initial={false}>
-        <motion.div key={tab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={TWEEN.fast}>
-          {tab === "feed" ? <Feed onMine={local ? () => setTab("mine") : undefined} /> : <Mine />}
+        <motion.div key={shown} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={TWEEN.fast}>
+          {shown === "feed" ? <Feed onMine={local ? () => setTab("mine") : undefined} /> : shown === "mine" ? <Mine /> : <ModerationPanel />}
         </motion.div>
       </AnimatePresence>
     </div>
@@ -75,7 +83,12 @@ export function CommunityScreen() {
 
 function Feed({ onMine }: { onMine?: () => void }) {
   const user = useInetbox((s) => s.user);
-  const [items, setItems] = useState<SharedCapture[] | null>(null);
+  const blocks = useInetbox((s) => s.blocks);
+  const { supported, role } = useModeration();
+  const [dialog, setDialog] = useState<"report" | "block" | "hide" | "remove" | null>(null);
+  const [all, setItems] = useState<SharedCapture[] | null>(null);
+  // un auteur bloqué quitte le fil aussitôt, sans relire le serveur
+  const items = all?.filter((x) => !blocks.some((b) => b.id === x.authorId)) ?? null;
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const open = items?.find((x) => x.id === openId) ?? null;
@@ -146,7 +159,21 @@ function Feed({ onMine }: { onMine?: () => void }) {
               load();
             }}>Retirer le partage</Button>
           )}
+          {!open.mine && supported && <Button icon="alert" onClick={() => setDialog("report")}>Signaler</Button>}
+          {!open.mine && <Button icon="lock" onClick={() => setDialog("block")}>Bloquer l’auteur</Button>}
+          {!open.mine && role && <Button icon="minus" onClick={() => setDialog("hide")}>Masquer</Button>}
+          {!open.mine && role && <Button icon="trash" onClick={() => setDialog("remove")}>Supprimer</Button>}
+          {open.hidden && <p className="w-full text-[0.88rem] font-bold text-peach-deep">Masquée par la modération : vous seul la voyez encore.</p>}
         </Viewer>
+      )}
+      {open && dialog === "report" && <ReportDialog target="share" id={open.id} onClose={() => setDialog(null)} />}
+      {open && dialog === "block" && <BlockDialog player={{ id: open.authorId, name: open.authorName }} onClose={() => setDialog(null)} />}
+      {open && (dialog === "hide" || dialog === "remove") && (
+        <ConfirmDialog onClose={() => setDialog(null)}
+          title={dialog === "hide" ? "Masquer cette image ?" : "Supprimer définitivement ?"}
+          label={dialog === "hide" ? "Masquer" : "Supprimer"}
+          body={dialog === "hide" ? "Elle quitte le fil de tous les joueurs. Vous pourrez la restaurer pendant 30 jours." : "Le contenu est effacé du serveur et ne pourra pas être restauré."}
+          run={async () => { await moderation.act("share", open.id, dialog); setOpenId(null); setDialog(null); load(); }} />
       )}
     </>
   );
@@ -175,6 +202,7 @@ function SharedCard({ item, index, people, onOpen, onReact }: { item: SharedCapt
           <div className="ibox-shimmer size-full" />
         )}
         {item.kind === "clip" && <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[0.7rem] font-extrabold text-white"><Icon name="play" size="0.8em" /> Clip</span>}
+        {item.hidden && <span className="absolute top-2 right-2 rounded-full bg-peach-soft px-2.5 py-0.5 text-[0.72rem] font-extrabold text-peach-deep">Masquée par la modération</span>}
       </div>
       <div className="flex items-center gap-3 p-3">
         <PlayerLink player={author} className="shrink-0"><Avatar size={34} choice={item.avatar} name={item.authorName} /></PlayerLink>

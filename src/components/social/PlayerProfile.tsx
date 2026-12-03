@@ -5,6 +5,7 @@ import { AchievementShowcase } from "@/components/profile/AchievementShowcase";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
+import { BlockDialog } from "@/components/community/Moderation";
 import { call, useInetbox, type AchievementHighlight, type FeaturedGame } from "@/services/inetbox";
 import type { AvatarChoice } from "@/services/settings";
 import { sound } from "@/services/sound";
@@ -65,6 +66,7 @@ function PlayerSheet({ target, onClose }: { target: PlayerTarget; onClose: () =>
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+  const [blocking, setBlocking] = useState(false);
   const act = useInetbox((s) => s.act);
   const friend = useInetbox((s) => s.friends.some((f) => f.id === target.id));
 
@@ -111,6 +113,7 @@ function PlayerSheet({ target, onClose }: { target: PlayerTarget; onClose: () =>
         </Button>
       )}
       {relation === "friend" && <Button icon="sparkle" onClick={openFriend} autoFocus>Voir dans mes amis</Button>}
+      {relation !== "self" && <Button icon="lock" onClick={() => setBlocking(true)}>Bloquer</Button>}
     </div>
   );
 
@@ -134,6 +137,12 @@ function PlayerSheet({ target, onClose }: { target: PlayerTarget; onClose: () =>
       {failed && <p className="mt-3 text-center text-[0.88rem] font-semibold text-ink-soft">Ce profil est indisponible pour le moment.</p>}
       {!hidden && player?.achievementHighlight && <AchievementShowcase highlight={player.achievementHighlight} accent={player.accent} />}
       {error && <p className="mt-3 text-center text-[0.85rem] font-bold text-peach-deep">{error}</p>}
+      {blocking && (
+        <BlockDialog player={{ id: target.id, name: player?.displayName ?? target.name }} onClose={() => {
+          setBlocking(false);
+          if (useInetbox.getState().blocks.some((b) => b.id === target.id)) onClose();
+        }} />
+      )}
     </Modal>
   );
 }

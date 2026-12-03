@@ -4,10 +4,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { Avatar } from "@/components/profile/Avatar";
 import { Icon } from "@/components/ui/Icon";
 import { relativeDay } from "@/domain/text";
-import { community, QUICK_COMMENTS, REACTIONS, type ReactionKey, type ReactionSummary, type ShareComment } from "@/services/community";
+import { community, moderation, useModeration, QUICK_COMMENTS, REACTIONS, type ReactionKey, type ReactionSummary, type ShareComment } from "@/services/community";
 import { sound } from "@/services/sound";
 import { useSettings } from "@/services/settings";
 import { tr } from "@/i18n";
+import { ReportDialog } from "./Moderation";
 import { MentionField, mentionIds, RichText, useKnownPeople, type Picked } from "./Mentions";
 import { PlayerLink } from "@/components/social/PlayerProfile";
 
@@ -80,6 +81,8 @@ export function Comments({ shareId, onCount }: { shareId: string; onCount: (n: n
   const [error, setError] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
+  const [reporting, setReporting] = useState<string | null>(null);
+  const { supported, role } = useModeration();
   const picked = useRef<Picked>(new Map());
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -131,6 +134,10 @@ export function Comments({ shareId, onCount }: { shareId: string; onCount: (n: n
     await community.removeComment(id).catch(() => undefined);
     load();
   };
+  const hide = async (id: string) => {
+    setError(null);
+    try { await moderation.act("comment", id, "hide"); load(); } catch (e) { setError((e as { message?: string }).message ?? "Action impossible pour le moment."); }
+  };
   const insert = (emoji: string) => {
     setText((t) => (t + (t && !t.endsWith(" ") ? " " : "") + emoji).slice(0, 300));
     inputRef.current?.focus();
@@ -169,6 +176,7 @@ export function Comments({ shareId, onCount }: { shareId: string; onCount: (n: n
           <div className="flex items-baseline gap-2 text-[0.72rem] font-bold text-ink-soft">
             <PlayerLink player={{ id: c.authorId, name: c.authorName, avatar: c.avatar }} className="!rounded-md hover:underline"><span data-no-i18n className="text-ink">{c.authorName}</span></PlayerLink>
             <span>{relativeDay(new Date(c.createdAt).toISOString())}</span>
+            {c.hidden && <span className="text-peach-deep">Masqué par la modération</span>}
           </div>
           <p data-no-i18n className="text-[0.9rem] font-semibold break-words whitespace-pre-wrap text-ink">
             <RichText text={c.body} people={people} />
@@ -183,6 +191,18 @@ export function Comments({ shareId, onCount }: { shareId: string; onCount: (n: n
             <button type="button" data-focusable onClick={() => void remove(c.id)} aria-label="Supprimer le commentaire"
               className="ibox-focusable rounded-full px-2 py-0.5 text-[0.74rem] font-extrabold text-ink-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-white hover:text-peach-deep [--ring-radius:999px]">
               Supprimer
+            </button>
+          )}
+          {supported && !c.mine && (
+            <button type="button" data-focusable onClick={() => setReporting(c.id)}
+              className="ibox-focusable rounded-full px-2 py-0.5 text-[0.74rem] font-extrabold text-ink-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-white hover:text-peach-deep [--ring-radius:999px]">
+              Signaler
+            </button>
+          )}
+          {role && !c.mine && (
+            <button type="button" data-focusable onClick={() => void hide(c.id)}
+              className="ibox-focusable rounded-full px-2 py-0.5 text-[0.74rem] font-extrabold text-ink-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-white hover:text-peach-deep [--ring-radius:999px]">
+              Masquer
             </button>
           )}
         </div>
@@ -255,6 +275,7 @@ export function Comments({ shareId, onCount }: { shareId: string; onCount: (n: n
         </motion.button>
       </form>
       {error && <p className="mt-2 text-[0.82rem] font-bold text-peach-deep">{error}</p>}
+      {reporting && <ReportDialog target="comment" id={reporting} onClose={() => setReporting(null)} />}
     </section>
   );
 }

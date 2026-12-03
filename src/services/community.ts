@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { create } from "zustand";
 import { isTauri } from "./native";
 import { call } from "./inetbox";
 import type { AvatarChoice } from "./settings";
@@ -16,12 +17,60 @@ export interface SharedCapture {
   id: string; kind: "screenshot" | "clip"; game: string | null; platformId: string | null; caption: string;
   size: number; createdAt: number; hasThumb?: boolean; authorId: string; authorName: string; avatar: AvatarChoice | null; mine: boolean;
   reactions?: Partial<Record<ReactionKey, number>>; myReaction?: ReactionKey | null; commentCount?: number;
+  /** Masquée par la modération : seul son auteur la voit encore. */
+  hidden?: "reports" | "moderation" | null;
 }
 export interface ShareComment {
   id: string; body: string; createdAt: number; authorId: string; authorName: string; avatar: AvatarChoice | null; mine: boolean; canDelete: boolean;
   /** Réponse : commentaire d'origine (un seul niveau). */
   parentId?: string | null;
+  hidden?: "reports" | "moderation" | null;
 }
+
+/** Motifs de signalement : clés stables côté serveur. */
+export const REPORT_REASONS = [
+  { key: "minors", label: "Mise en danger de mineurs" },
+  { key: "sexual", label: "Contenu sexuel" },
+  { key: "violence", label: "Violence ou contenu choquant" },
+  { key: "hate", label: "Haine ou discrimination" },
+  { key: "harassment", label: "Harcèlement ou menaces" },
+  { key: "personal_data", label: "Informations personnelles" },
+  { key: "spam", label: "Spam ou arnaque" },
+  { key: "other", label: "Autre raison" },
+] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number]["key"];
+export type ModerationTarget = "share" | "comment";
+export type ModerationRole = "owner" | "moderator";
+export interface ModerationItem {
+  target: ModerationTarget; id: string; shareId: string; game: string | null; text: string; hasThumb: boolean; createdAt: number;
+  hidden: "reports" | "moderation" | null; authorId: string; authorName: string; reports: { reason: string; note: string; createdAt: number }[];
+}
+export interface ModerationPage {
+  role: ModerationRole; items: ModerationItem[];
+  suspensions: { id: string; name: string; until: number | null; note: string; createdAt: number }[];
+  team: { id: string; name: string; role: ModerationRole }[];
+  log: { id: string; action: string; target: string; note: string; createdAt: number; moderator: string | null; subject: string | null }[];
+}
+interface FeedAnswer {
+  items: SharedCapture[]; moderation?: { role: ModerationRole; open: number } | null; suspension?: { until: number | null; note: string } | null;
+}
+interface ModerationState { supported: boolean; role: ModerationRole | null; open: number; suspension: { until: number | null; note: string } | null }
+export const NO_MODERATION: ModerationState = { supported: false, role: null, open: 0, suspension: null };
+/** Ce que le fil dit du compte : rôle dans l'équipe, suspension. `supported` : serveur 0.20.0 ou plus récent. */
+export const useModeration = create<ModerationState>(() => NO_MODERATION);
+
+export const moderation = {
+  report: (target: ModerationTarget, id: string, reason: ReportReason, note: string) => call<void>("report", { target, id, reason, note }),
+  page: () => call<ModerationPage>("moderation").then((p) => {
+    useModeration.setState({ role: p.role, open: p.items.filter((x) => x.reports.length > 0).length });
+    return p;
+  }),
+  act: (target: ModerationTarget, id: string, action: "hide" | "restore" | "remove") => call<void>("moderate", { target, id, action, note: "" }),
+  suspend: (id: string, days: 1 | 7 | 30 | null, note: string) => call<void>("suspend", { days, note }, id),
+  unsuspend: (id: string) => call<void>("unsuspend", undefined, id),
+  grant: (id: string) => call<void>("grantModerator", undefined, id),
+  revoke: (id: string) => call<void>("revokeModerator", undefined, id),
+};
 
 /** Publications des dernières 24 heures (iNetbox 0.18.0 : trois par jour glissant). */
 export interface ShareQuota { limit: number; used: number; resetAt: number | null }
@@ -68,7 +117,10 @@ export const captures = {
 };
 
 export const community = {
-  feed: () => call<{ items: SharedCapture[] }>("shares").then((r) => r.items),
+  feed: () => call<FeedAnswer>("shares").then((r) => {
+    useModeration.setState({ supported: r.moderation !== undefined, role: r.moderation?.role ?? null, open: r.moderation?.open ?? 0, suspension: r.suspension ?? null });
+    return r.items;
+  }),
   /** Publications du jour ; null avec un serveur plus ancien (sans limite quotidienne). */
   quota: () => call<{ quota?: ShareQuota }>("shares").then((r) => r.quota ?? null),
   remove: (id: string) => call<void>("deleteShare", undefined, id),

@@ -80,6 +80,8 @@ fn http(client: &Client, method: Method, path: &str, token: Option<&str>, body: 
     send(client, method, path, token, body, false, None).map(|(_, _, value)| value)
 }
 
+const SUSPENDED: &str = "Votre accès à la Communauté est suspendu : vous ne pouvez ni publier ni commenter.";
+
 fn ref_of(value: &Value) -> Option<&str> {
     let map = value.as_object().filter(|m| m.len() == 1)?;
     map.get("$ref")?.as_str().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -179,6 +181,9 @@ fn send(client: &Client, method: Method, path: &str, token: Option<&str>, body: 
             "INVALID_CODE" => Some(("INVALID_CODE", "Code incorrect ou expiré. Demandez-en un nouveau.")),
             "EMAIL_UNAVAILABLE" => Some(("EMAIL_UNAVAILABLE", "Cette adresse e-mail est déjà utilisée par un autre compte.")),
             "MAIL_UNAVAILABLE" => Some(("MAIL_UNAVAILABLE", "L’envoi d’e-mails n’est pas encore disponible sur iNetbox.")),
+            "COMMUNITY_SUSPENDED" => Some(("COMMUNITY_SUSPENDED", SUSPENDED)),
+            "REPORT_LIMIT" => Some(("REPORT_LIMIT", "Vous avez beaucoup signalé aujourd’hui. Réessayez demain.")),
+            "MODERATION_FORBIDDEN" => Some(("MODERATION_FORBIDDEN", "Action réservée à un autre membre de l’équipe.")),
             "MAIL_FAILED" => Some(("MAIL_FAILED", "L’e-mail n’a pas pu partir. Réessayez dans un instant.")),
             _ => None,
         };
@@ -228,7 +233,7 @@ fn set_user(user: Value) -> Result<Value> {
 }
 fn route(action: &str, id: Option<&str>) -> Result<(Method, String)> {
     let id = id.unwrap_or("");
-    if matches!(action, "accept" | "remove" | "block" | "unblock" | "dismissInvite" | "favorite" | "unfavorite" | "friendProfile" | "player" | "commonGames" | "conversation" | "typing" | "deleteShare" | "react" | "unreact" | "comments" | "comment" | "deleteComment" | "renameGroup" | "addGroupMembers" | "leaveGroup" | "groupConversation" | "sendGroupMessage" | "groupTyping") && (id.len() != 36 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')) {
+    if matches!(action, "accept" | "remove" | "block" | "unblock" | "dismissInvite" | "favorite" | "unfavorite" | "friendProfile" | "player" | "commonGames" | "conversation" | "typing" | "deleteShare" | "react" | "unreact" | "comments" | "comment" | "deleteComment" | "renameGroup" | "addGroupMembers" | "leaveGroup" | "groupConversation" | "sendGroupMessage" | "groupTyping" | "suspend" | "unsuspend" | "grantModerator" | "revokeModerator") && (id.len() != 36 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')) {
         return Err(err("INVALID_INPUT", "Identifiant invalide."));
     }
     Ok(match action {
@@ -270,6 +275,14 @@ fn route(action: &str, id: Option<&str>) -> Result<(Method, String)> {
         "comment" => (Method::POST, format!("/v1/shares/{id}/comments")),
         "mentions" => (Method::GET, "/v1/mentions".into()),
         "deleteComment" => (Method::DELETE, format!("/v1/comments/{id}")),
+        // modération de la Communauté (iNetbox 0.20.0) : les droits sont vérifiés par le serveur
+        "report" => (Method::POST, "/v1/reports".into()),
+        "moderation" => (Method::GET, "/v1/moderation".into()),
+        "moderate" => (Method::POST, "/v1/moderation/actions".into()),
+        "suspend" => (Method::PUT, format!("/v1/moderation/suspensions/{id}")),
+        "unsuspend" => (Method::DELETE, format!("/v1/moderation/suspensions/{id}")),
+        "grantModerator" => (Method::PUT, format!("/v1/moderation/team/{id}")),
+        "revokeModerator" => (Method::DELETE, format!("/v1/moderation/team/{id}")),
         _ => return Err(err("INVALID_ACTION", "Action iNetbox inconnue.")),
     })
 }
@@ -308,6 +321,7 @@ pub(crate) fn upload_share(meta: &[(&str, String)], mut bytes: Vec<u8>, thumb: O
     if value["error"]["code"].as_str() == Some("DAILY_SHARE_LIMIT") {
         return Err(Error { retry_after_seconds: retry, ..err("DAILY_SHARE_LIMIT", "Trois publications par jour au plus.") });
     }
+    if value["error"]["code"].as_str() == Some("COMMUNITY_SUSPENDED") { return Err(err("COMMUNITY_SUSPENDED", SUSPENDED)); }
     Err(match status.as_u16() {
         401 => err("UNAUTHENTICATED", "Connectez-vous à iNetbox pour partager."),
         413 => err("TOO_LARGE", "Capture trop lourde pour être partagée."),
@@ -591,6 +605,7 @@ mod tests {
         assert!(route("player", Some("../../v1/me")).is_err());
         assert_eq!(route("player", Some("550e8400-e29b-41d4-a716-446655440000")).unwrap().1, "/v1/players/550e8400-e29b-41d4-a716-446655440000");
         assert!(route("comment", Some("../../v1/me")).is_err());
+        for action in ["suspend", "unsuspend", "grantModerator", "revokeModerator"] { assert!(route(action, Some("../../v1/me")).is_err()); }
         assert_eq!(route("deleteComment", Some("550e8400-e29b-41d4-a716-446655440000")).unwrap().1, "/v1/comments/550e8400-e29b-41d4-a716-446655440000");
     }
     #[test]
