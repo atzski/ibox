@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { ContactShadows, Environment, Lightformer, SoftShadows } from "@react-three/drei";
+import { ContactShadows, Environment, Lightformer } from "@react-three/drei";
+import { SharedSoftShadows } from "./sharedSoftShadows";
 import { useGraphics } from "@/services/budget";
 import { BufferGeometry, Color, Float32BufferAttribute, Object3D, ShadowMaterial, type DirectionalLight, type Mesh, type Object3D as O3D, type SpotLight } from "three";
 
@@ -70,7 +71,7 @@ export function InspectStudio({ tint, dark, reduced, floorY, subject }: {
   return (
     <>
       {/* ombres douces à pénombre (PCSS) : plus floues loin du boîtier */}
-      <SoftShadows size={22} samples={light ? 6 : 12} focus={0.6} />
+      <SharedSoftShadows size={22} samples={light ? 6 : 12} focus={0.6} />
       <ambientLight intensity={dark ? 0.32 : 0.4} />
       <primitive object={target} />
       <directionalLight

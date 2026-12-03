@@ -220,6 +220,8 @@ export function ModerationPanel() {
         )}
       </Block>
 
+      {page.discord?.available && <DiscordLink linked={page.discord.linked} onChange={() => void load()} />}
+
       <Block title="Journal" empty={page.log.length === 0 ? "Aucune action pour l’instant." : undefined}>
         {page.log.map((l) => (
           <div key={l.id} className="flex flex-wrap items-baseline gap-x-2 text-[0.85rem] font-semibold text-ink-soft">
@@ -239,6 +241,45 @@ export function ModerationPanel() {
       )}
       {suspending && <SuspendDialog player={suspending} onDone={() => void load()} onClose={() => setSuspending(null)} />}
     </div>
+  );
+}
+
+/**
+ * Modération depuis Discord : chaque publication et chaque commentaire arrive aussi dans le salon
+ * privé de l'équipe, avec les mêmes boutons qu'ici. Les boutons agissent au nom du compte iBox
+ * relié, par un code à usage unique tapé dans /link (10 minutes).
+ */
+function DiscordLink({ linked, onChange }: { linked: boolean; onChange: () => void }) {
+  const [code, setCode] = useState<{ code: string; expiresAt: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try { await work(); } catch (e) { setError(messageOf(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Block title="Discord">
+      <p className="text-[0.85rem] font-semibold text-ink-soft">
+        Les nouvelles publications et les commentaires arrivent aussi dans le salon privé de l’équipe sur Discord, avec les mêmes boutons qu’ici. Reliez votre compte Discord pour qu’ils agissent à votre nom.
+      </p>
+      {error && <p role="alert" className="text-[0.88rem] font-bold text-peach-deep">{error}</p>}
+      {code && (
+        <div className="rounded-2xl bg-cream-deep/70 px-4 py-3">
+          <p className="text-[0.85rem] font-semibold text-ink-soft">Sur le serveur Discord iBox Community, tapez cette commande. Elle est valable 10 minutes.</p>
+          <p data-no-i18n className="mt-1 select-all font-mono text-[1.3rem] font-bold tracking-[0.12em] text-ink">/link {code.code}</p>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {linked && <span className="text-[0.88rem] font-bold text-ink">Compte Discord relié</span>}
+        <Button icon="chat" disabled={busy} onClick={() => void run(async () => setCode(await moderation.discordCode()))}>
+          {linked ? "Relier un autre compte" : "Relier Discord"}
+        </Button>
+        {linked && (
+          <Button icon="x" disabled={busy} onClick={() => void run(async () => { await moderation.discordUnlink(); setCode(null); onChange(); })}>Retirer la liaison</Button>
+        )}
+      </div>
+    </Block>
   );
 }
 

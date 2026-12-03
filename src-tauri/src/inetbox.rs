@@ -283,6 +283,9 @@ fn route(action: &str, id: Option<&str>) -> Result<(Method, String)> {
         "unsuspend" => (Method::DELETE, format!("/v1/moderation/suspensions/{id}")),
         "grantModerator" => (Method::PUT, format!("/v1/moderation/team/{id}")),
         "revokeModerator" => (Method::DELETE, format!("/v1/moderation/team/{id}")),
+        // modération depuis Discord (iNetbox 0.21.0) : code à taper dans /link, ou liaison retirée
+        "discordLink" => (Method::POST, "/v1/moderation/discord-link".into()),
+        "discordUnlink" => (Method::DELETE, "/v1/moderation/discord-link".into()),
         _ => return Err(err("INVALID_ACTION", "Action iNetbox inconnue.")),
     })
 }

@@ -8,7 +8,8 @@ import { IidbPanel } from "@/components/assets/IidbPanel";
 import { StorageGroup } from "@/components/library/StorageGroup";
 import { useCapabilities } from "@/services/capabilities";
 import { CoverImage } from "@/components/game/CoverImage";
-import { useLibrary } from "@/services/library";
+import { countByPlatform, useLibrary } from "@/services/library";
+import { PLATFORMS } from "@/domain/platforms";
 import { isHidden, pcApi } from "@/services/pc";
 import { DuplicatesButton } from "./SystemPage";
 import { Group, Row, Toggle } from "./ui";
@@ -46,8 +47,51 @@ export function LibraryPage() {
           <Toggle checked={s.showDemoGames} onChange={(v) => s.set("showDemoGames", v)} label="Jeux de démonstration" />
         </Row>
       </Group>
+      <PlatformsGroup />
       <HiddenGamesGroup />
     </>
+  );
+}
+
+/**
+ * Consoles affichées : une console coupée ici disparaît de toute la bibliothèque (accueil,
+ * collection, recherche, onglet Consoles) ; ses jeux restent sur le disque et en base.
+ * « PC » masque tous les jeux PC, boutiques comprises.
+ */
+function PlatformsGroup() {
+  const realGames = useLibrary((l) => l.realGames);
+  const hidden = useSettings((s) => s.hiddenPlatforms);
+  const set = useSettings((s) => s.set);
+  const off = useMemo(() => new Set(hidden ?? []), [hidden]);
+  // consoles qui ont des jeux, plus celles déjà masquées (pour pouvoir les réafficher)
+  const rows = useMemo(() => {
+    const counts = countByPlatform(realGames.filter((g) => !isHidden(g)));
+    return PLATFORMS.filter((p) => counts.has(p.id) || off.has(p.id)).map((p) => ({ p, n: counts.get(p.id) ?? 0 }));
+  }, [realGames, off]);
+  if (rows.length === 0) return null;
+  const toggle = (id: string, show: boolean) => {
+    const next = new Set(off);
+    if (show) next.delete(id);
+    else next.add(id);
+    set("hiddenPlatforms", [...next]);
+  };
+  return (
+    <Group title="Consoles affichées" icon="gamepad" note="Coupez une console pour masquer tous ses jeux dans iBox. Rien n’est supprimé : rallumez-la pour les retrouver.">
+      {off.size > 0 && (
+        <div className="mb-1 flex justify-end">
+          <Button icon="reset" onClick={() => { set("hiddenPlatforms", []); sound.play("select"); }}>
+            Tout afficher
+          </Button>
+        </div>
+      )}
+      <div data-nav-group="settings-platforms">
+        {rows.map(({ p, n }) => (
+          <Row key={p.id} label={p.name} note={n === 1 ? "1 jeu" : `${n} jeux`}>
+            <Toggle checked={!off.has(p.id)} onChange={(v) => toggle(p.id, v)} label={p.name} />
+          </Row>
+        ))}
+      </div>
+    </Group>
   );
 }
 

@@ -173,13 +173,21 @@ export function withBands(games: Game[], bands: Record<string, PcBand> | undefin
   });
 }
 
+/** Jeux des consoles que l'utilisateur n'a pas masquées (Paramètres › Bibliothèque). */
+export function filterPlatforms(games: Game[], hidden: readonly string[] | undefined): Game[] {
+  if (!hidden?.length) return games;
+  const off = new Set(hidden);
+  return games.filter((g) => !off.has(g.platformId));
+}
+
 function visible(all: Game[], showDemo: boolean): { games: Game[]; demoVisible: boolean } {
   // outils et logiciels masqués par l'utilisateur (Steam…) : hors de la collection ;
   // jeux de la Famille Steam non installés : seulement si l'option est active
   const family = useSettings.getState().steamFamily !== false;
   const real = all.filter((g) => !isHidden(g) && (family || !isFamilyOnly(g)));
   const demoVisible = real.length === 0 || showDemo;
-  return { games: demoVisible ? [...real, ...DEMO_GAMES] : real, demoVisible };
+  // consoles masquées : leurs jeux quittent toute la bibliothèque, démos comprises
+  return { games: filterPlatforms(demoVisible ? [...real, ...DEMO_GAMES] : real, useSettings.getState().hiddenPlatforms), demoVisible };
 }
 
 /** Récupération des métadonnées annulée dans cette session (survit à un rechargement). */
@@ -458,7 +466,7 @@ useSettings.subscribe((s, prev) => {
     useLibrary.setState(visible(useLibrary.getState().realGames, s.showDemoGames));
     if (s.steamFamily) void useLibrary.getState().syncPc();
   }
-  if (s.showDemoGames !== prev.showDemoGames) {
+  if (s.showDemoGames !== prev.showDemoGames || s.hiddenPlatforms !== prev.hiddenPlatforms) {
     useLibrary.setState(visible(useLibrary.getState().realGames, s.showDemoGames));
   }
   // bandeau d'un boîtier PC réglé dans « Images du jeu » : les jaquettes de ce jeu se repeignent

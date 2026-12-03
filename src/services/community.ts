@@ -49,6 +49,8 @@ export interface ModerationPage {
   role: ModerationRole; items: ModerationItem[];
   suspensions: { id: string; name: string; until: number | null; note: string; createdAt: number }[];
   team: { id: string; name: string; role: ModerationRole }[];
+  /** Modération depuis Discord (iNetbox 0.21.0) : absent sur un serveur plus ancien. */
+  discord?: { available: boolean; linked: boolean };
   log: { id: string; action: string; target: string; note: string; createdAt: number; moderator: string | null; subject: string | null }[];
 }
 interface FeedAnswer {
@@ -70,6 +72,9 @@ export const moderation = {
   unsuspend: (id: string) => call<void>("unsuspend", undefined, id),
   grant: (id: string) => call<void>("grantModerator", undefined, id),
   revoke: (id: string) => call<void>("revokeModerator", undefined, id),
+  /** Code à usage unique (10 minutes) à taper dans /link sur le serveur Discord. */
+  discordCode: () => call<{ code: string; expiresAt: number }>("discordLink"),
+  discordUnlink: () => call<void>("discordUnlink"),
 };
 
 /** Publications des dernières 24 heures (iNetbox 0.18.0 : trois par jour glissant). */

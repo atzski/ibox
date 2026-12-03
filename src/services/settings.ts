@@ -182,6 +182,8 @@ export interface SettingsState {
   /** Ordre choisi pour les favoris (identifiants des jeux) ; les favoris absents suivent, dans l'ordre de la bibliothèque. */
   favoriteOrder?: string[];
   showDemoGames: boolean;
+  /** Consoles masquées de la bibliothèque (« pc » masque tous les jeux PC) ; absent = toutes affichées. */
+  hiddenPlatforms?: string[];
   /** Sources de métadonnées activées (les clés API sont dans le coffre Windows). */
   metadataProviders: Record<"libretro" | "steamgriddb" | "gametdb" | "libretro-db" | "launchbox", boolean>;
   /** Récupérer jaquettes et infos des nouveaux jeux après chaque actualisation. */

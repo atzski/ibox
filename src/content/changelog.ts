@@ -10,6 +10,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.59",
+    date: "2026-12-03",
+    highlights: [
+      { icon: "grid", title: "Choisissez les consoles affichées", text: "Paramètres › Bibliothèque › Consoles affichées : coupez une console, ou le PC, et tous ses jeux disparaissent d’iBox. Rien n’est supprimé : rallumez-la pour les retrouver." },
+      { icon: "user", title: "Les modérateurs aussi sur Discord", text: "Pour garder la Communauté sûre, chaque image publiée (en miniature) et chaque commentaire sont aussi transmis à l’équipe de modération, dans un salon Discord privé. Un contenu supprimé, par l’équipe ou par vous, y disparaît aussi." },
+      { icon: "front", title: "Ombres du boîtier plus fiables", text: "Ouvrir un jeu pendant qu’un autre se referme ne fait plus disparaître l’ombre douce du boîtier 3D." },
+    ],
+  },
+  {
     version: "1.0.58",
     date: "2026-12-03",
     highlights: [
