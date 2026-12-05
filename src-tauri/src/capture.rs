@@ -825,8 +825,8 @@ pub async fn community_share(app: AppHandle, name: String, caption: Option<Strin
         return Err(bad("Les clips ne se partagent pas dans la Communauté pour le moment : seules les images sont acceptées."));
     }
     let bytes = read_bytes(&app, &name).map_err(|e| bad(&e))?;
-    let post = Post { game: capture.game, platform: capture.platform_id, caption, mentions };
-    tauri::async_runtime::spawn_blocking(move || upload_screenshot(bytes, post)).await.map_err(|_| bad("Partage interrompu."))?
+    let post = Post { game: capture.game, platform: capture.platform_id, caption, mentions, thumb: None };
+    tauri::async_runtime::spawn_blocking(move || upload_screenshot(bytes, post, None)).await.map_err(|_| bad("Partage interrompu."))?
 }
 
 /// Ce qui accompagne une image publiée : jeu, console, légende et amis mentionnés.
@@ -837,12 +837,30 @@ struct Post {
     platform: Option<String>,
     caption: Option<String>,
     mentions: Option<Vec<String>>,
+    /// Taille de la miniature déjà prête, placée après l'image (publication animée).
+    thumb: Option<usize>,
+}
+
+/// PNG animé (APNG) : un morceau `acTL` avant les données de l'image.
+fn is_apng(bytes: &[u8]) -> bool {
+    let mut at = 8;
+    while at + 8 <= bytes.len() {
+        let length = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
+        match &bytes[at + 4..at + 8] {
+            b"acTL" => return true,
+            b"IDAT" | b"IEND" => return false,
+            _ => at += 12 + length,
+        }
+    }
+    false
 }
 
 /// Réduit, ajoute la miniature et envoie une image PNG à iNetbox (limites du serveur inchangées).
-fn upload_screenshot(bytes: Vec<u8>, post: Post) -> Result<Value, crate::inetbox::Error> {
-    let bytes = shareable_png(&bytes).unwrap_or(bytes);
-    let thumb = thumbnail(&bytes);
+/// Un PNG animé (GIF posés dans l'éditeur) part tel quel : le réduire le figerait.
+fn upload_screenshot(bytes: Vec<u8>, post: Post, ready: Option<Vec<u8>>) -> Result<Value, crate::inetbox::Error> {
+    let animated = is_apng(&bytes);
+    let bytes = if animated { bytes } else { shareable_png(&bytes).unwrap_or(bytes) };
+    let thumb = ready.filter(|_| animated).or_else(|| thumbnail(&bytes));
     let clip = |s: &str, n: usize| s.chars().take(n).collect::<String>();
     let mut meta = vec![("kind", "screenshot".to_string())];
     if let Some(g) = post.game.as_deref().map(str::trim).filter(|g| !g.is_empty()) { meta.push(("game", clip(g, 160))); }
@@ -864,15 +882,24 @@ fn upload_screenshot(bytes: Vec<u8>, post: Post) -> Result<Value, crate::inetbox
 #[tauri::command]
 pub async fn community_share_image(request: tauri::ipc::Request<'_>) -> Result<Value, crate::inetbox::Error> {
     let bad = |m: &str| crate::inetbox::Error::new("INVALID_INPUT", m);
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err(bad("Image manquante.")) };
-    // mêmes contrôles que le serveur : un PNG de 8 Mo au plus
-    if bytes.len() < 16 || bytes.len() > 8 * 1024 * 1024 { return Err(bad("Image trop lourde (8 Mo au plus).")); }
-    if !bytes.starts_with(&[0x89, b'P', b'N', b'G']) { return Err(bad("Format d'image invalide.")); }
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err(bad("Image manquante.")) };
     let post: Post = request.headers().get("x-post").and_then(|v| v.to_str().ok())
         .map(|v| serde_json::from_str(v).map_err(|_| bad("Publication invalide.")))
         .transpose()?.unwrap_or_default();
-    let bytes = bytes.clone();
-    tauri::async_runtime::spawn_blocking(move || upload_screenshot(bytes, post)).await.map_err(|_| bad("Partage interrompu."))?
+    let (bytes, thumb) = split_thumb(body, post.thumb).ok_or_else(|| bad("Miniature invalide."))?;
+    // mêmes contrôles que le serveur : un PNG de 8 Mo au plus
+    if bytes.len() < 16 || bytes.len() > 8 * 1024 * 1024 { return Err(bad("Image trop lourde (8 Mo au plus).")); }
+    if !bytes.starts_with(&[0x89, b'P', b'N', b'G']) { return Err(bad("Format d'image invalide.")); }
+    let (bytes, thumb) = (bytes.to_vec(), thumb.map(<[u8]>::to_vec));
+    tauri::async_runtime::spawn_blocking(move || upload_screenshot(bytes, post, thumb)).await.map_err(|_| bad("Partage interrompu."))?
+}
+
+/// Sépare l'image de la miniature placée après elle (PNG de 256 Ko au plus) ; None si elle est invalide.
+fn split_thumb(body: &[u8], thumb: Option<usize>) -> Option<(&[u8], Option<&[u8]>)> {
+    let Some(n) = thumb.filter(|n| *n > 0) else { return Some((body, None)) };
+    if n > 256 * 1024 || n + 16 > body.len() { return None; }
+    let (image, thumb) = body.split_at(body.len() - n);
+    thumb.starts_with(&[0x89, b'P', b'N', b'G']).then_some((image, Some(thumb)))
 }
 
 /// Image d'un partage (ou sa miniature), lue d'abord dans le cache disque.
@@ -933,6 +960,28 @@ mod tests {
         assert!(!valid_name("../x.png"));
         assert!(!valid_name("a.json"));
         assert!(!valid_name("a.b.png"));
+    }
+
+    #[test]
+    fn publication_animee_gardee_telle_quelle() {
+        let png = |extra: &[u8]| { let mut b = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]; b.extend_from_slice(b"IHDR"); b.extend_from_slice(&[0; 17]); b.extend_from_slice(extra); b };
+        let mut actl = vec![0, 0, 0, 8]; actl.extend_from_slice(b"acTL"); actl.extend_from_slice(&[0; 12]);
+        let mut idat = vec![0, 0, 0, 0]; idat.extend_from_slice(b"IDAT"); idat.extend_from_slice(&[0; 4]);
+        assert!(is_apng(&png(&actl)));
+        assert!(!is_apng(&png(&idat)));
+        assert!(!is_apng(b"pas un png"));
+        // miniature placée après l'image
+        let image = png(&actl);
+        let thumb = png(&[]);
+        let mut body = image.clone();
+        body.extend_from_slice(&thumb);
+        let (a, b) = split_thumb(&body, Some(thumb.len())).unwrap();
+        assert_eq!((a, b), (&image[..], Some(&thumb[..])));
+        assert_eq!(split_thumb(&image, None).unwrap(), (&image[..], None));
+        assert!(split_thumb(&body, Some(body.len())).is_none());
+        let mut jpeg = image.clone();
+        jpeg.extend_from_slice(&[0xff, 0xd8, 0xff, 0]);
+        assert!(split_thumb(&jpeg, Some(4)).is_none());
     }
 
     #[test]

@@ -10,6 +10,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.61",
+    date: "2026-12-05",
+    highlights: [
+      { icon: "sparkle", title: "Vos GIF bougent dans la Communauté", text: "Les GIF animés posés sur une image s’animent maintenant dans la publication, dans le fil comme en grand, chez tous les joueurs." },
+    ],
+  },
+  {
     version: "1.0.60",
     date: "2026-12-05",
     highlights: [

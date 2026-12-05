@@ -20,17 +20,27 @@ import {
   frameAt, type Doc, type History, type Point, type Sticker, type StickerSource, type Stroke, type Tool,
 } from "./drawing";
 import { decodeSticker, sniffType } from "./gifFrames";
+import { assembleApng, type ApngFrame } from "./apng";
+import { animatedRegion, timeline } from "./animatedPost";
 
 /** Taille la plus lourde acceptée par iNetbox (le serveur refuse au-delà). */
 const MAX_BYTES = 8 * 1024 * 1024;
+/** Miniature du fil : 480 px de large et 256 Ko au plus (limite du serveur). */
+const THUMB_WIDTH = 480;
+const THUMB_BYTES = 256 * 1024;
+
+const pngOf = async (c: HTMLCanvasElement) => {
+  const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/png"));
+  return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+};
 
 type Base = { image: ImageBitmap; size: { width: number; height: number }; game: string | null; platform: string | null };
 
 /**
  * Publier dans la Communauté : choisir une capture d'iBox (ou une image du PC), dessiner
  * dessus (feutre, crayon, gomme, toutes les couleurs, à la souris ou à la manette), y poser des
- * GIF animés, puis l'envoyer. La publication reste une image : chaque GIF y est figé à la pose
- * choisie, telle qu'elle s'affiche dans l'éditeur.
+ * GIF animés, puis l'envoyer. Avec un GIF animé, la publication part en PNG animé (`apng.ts`) :
+ * les GIF y bougent comme dans l'éditeur, partout où elle s'affiche (fil, grande image).
  */
 export function PostComposer({ start, onClose, onPosted }: { start?: LocalCapture | null; onClose: () => void; onPosted: () => void }) {
   const [base, setBase] = useState<Base | null>(null);
@@ -192,7 +202,7 @@ function Editor({ base, onDirty, onBack, onPosted }: { base: Base; onDirty: (d: 
       const { doc: d, selected: sel, tool: t, width: w } = live.current;
       ictx.clearRect(0, 0, size.width, size.height);
       drawStrokes(ictx, stroke.current ? [...d.strokes, stroke.current] : d.strokes);
-      // les GIF s'animent dans l'éditeur (l'image publiée garde leur première pose)
+      // les GIF s'animent dans l'éditeur (et dans l'image publiée, en PNG animé)
       const now = performance.now();
       compose(ctx, size, base.image, d, sources, ink, (_st, src) => frameAt(src, now - started.current));
       // repères de l'éditeur (jamais dans l'image publiée) : GIF choisi, curseur de la manette
@@ -487,12 +497,64 @@ function Editor({ base, onDirty, onBack, onPosted }: { base: Base; onDirty: (d: 
     }
     throw { message: "Image trop lourde (8 Mo au plus)." };
   };
+  /**
+   * PNG animé : la composition entière à l'instant 0, puis seulement la zone des GIF à chaque
+   * instant de la boucle. Plus petit (moins d'images, puis image réduite) s'il dépasse `limit` ;
+   * null si rien ne tient (la publication part alors en image fixe).
+   */
+  const renderAnimated = async (limit: number, maxWidth = size.width): Promise<Uint8Array | null> => {
+    const region = animatedRegion(doc.stickers, sources, size);
+    if (!region) return null;
+    const ictx = ink.getContext("2d")!;
+    ictx.clearRect(0, 0, size.width, size.height);
+    drawStrokes(ictx, doc.strokes);
+    const top = Math.min(1, maxWidth / size.width);
+    for (const [shrink, slower] of [[1, 1], [1, 2], [0.8, 2], [0.64, 4], [0.5, 4]] as const) {
+      const f = top * shrink;
+      const moments = timeline(doc.stickers, sources, slower);
+      if (moments.length < 2) return null;
+      const out = document.createElement("canvas");
+      out.width = Math.max(1, Math.round(size.width * f));
+      out.height = Math.max(1, Math.round(size.height * f));
+      const ctx = out.getContext("2d")!;
+      const rx = Math.floor(region.x * f), ry = Math.floor(region.y * f);
+      const crop = document.createElement("canvas");
+      crop.width = Math.max(1, Math.min(out.width - rx, Math.ceil((region.x + region.w) * f) - rx));
+      crop.height = Math.max(1, Math.min(out.height - ry, Math.ceil((region.y + region.h) * f) - ry));
+      const cctx = crop.getContext("2d")!;
+      const frames: ApngFrame[] = [];
+      let bytes = 0;
+      for (const [i, m] of moments.entries()) {
+        ctx.setTransform(f, 0, 0, f, 0, 0);
+        compose(ctx, size, base.image, doc, sources, ink, (_st, src) => frameAt(src, m.at));
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        let png: Uint8Array | null;
+        if (i === 0) png = await pngOf(out);
+        else {
+          cctx.clearRect(0, 0, crop.width, crop.height);
+          cctx.drawImage(out, rx, ry, crop.width, crop.height, 0, 0, crop.width, crop.height);
+          png = await pngOf(crop);
+        }
+        if (!png) return null;
+        bytes += png.length;
+        if (bytes > limit) break;
+        frames.push(i === 0 ? { png, x: 0, y: 0, delay: m.delay } : { png, x: rx, y: ry, delay: m.delay });
+      }
+      if (bytes > limit) continue;
+      try { return assembleApng(frames); } catch { return null; }
+    }
+    return null;
+  };
+  const animatedPost = doc.stickers.some((s) => (sources.get(s.src)?.frames.length ?? 0) > 1);
   const publish = async () => {
     setBusy(true);
     setStatus(null);
     try {
-      const png = await render();
-      await captures.shareImage(png, { game: base.game, platform: base.platform, caption: caption.trim() || undefined, mentions: mentionIds(caption, picked.current) });
+      // GIF animés : PNG animé, avec sa miniature animée pour le fil ; sinon image fixe
+      const moving = animatedPost ? await renderAnimated(MAX_BYTES - THUMB_BYTES) : null;
+      const thumb = moving ? await renderAnimated(THUMB_BYTES, THUMB_WIDTH) : null;
+      const png = moving ?? await render();
+      await captures.shareImage(png, { game: base.game, platform: base.platform, caption: caption.trim() || undefined, mentions: mentionIds(caption, picked.current) }, thumb);
       sound.play("select");
       onPosted();
     } catch (err) {

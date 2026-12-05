@@ -125,10 +125,17 @@ export const captures = {
   folder: () => invoke<void>("captures_folder"),
   share: (name: string, caption?: string, mentions: string[] = []) => invoke<{ id: string }>("community_share", { name, caption: caption ?? null, mentions }),
   /** Publication composée (capture annotée) : PNG brut, et jeu, légende et mentions en en-tête. */
-  shareImage: async (png: Uint8Array, post: ComposedPost) => {
+  /** `thumb` : miniature du fil déjà prête (PNG animé), placée après l'image ; sinon faite par le natif. */
+  shareImage: async (png: Uint8Array, post: ComposedPost, thumb?: Uint8Array | null) => {
     if (!isTauri()) throw { message: "Disponible dans l’application Windows." };
     const { invoke } = await import("@tauri-apps/api/core");
-    return invoke<{ id: string }>("community_share_image", png, { headers: { "x-post": asciiJson(post) } });
+    let body = png;
+    if (thumb?.length) {
+      body = new Uint8Array(png.length + thumb.length);
+      body.set(png);
+      body.set(thumb, png.length);
+    }
+    return invoke<{ id: string }>("community_share_image", body, { headers: { "x-post": asciiJson(thumb?.length ? { ...post, thumb: thumb.length } : post) } });
   },
   settings: (clips: boolean, hotkey: boolean, clip: ClipSettings, outputDevice?: string | null, micDevice?: string | null) =>
     (isTauri() ? invoke<void>("capture_settings", { clips, hotkey, clip, outputDevice: outputDevice ?? null, micDevice: micDevice ?? null }) : Promise.resolve()),
