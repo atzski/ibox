@@ -62,6 +62,16 @@ export interface Ended {
   error: string | null;
   /** Lancé par une boutique : la boutique suit la partie. */
   detached?: boolean;
+  /** Ce qui a lancé le jeu (« Steam », « Riot Games »…), noté par l'interface à la fin du lancement. */
+  by?: string;
+}
+
+/** Jeu lancé par une boutique qui rend la main aussitôt : seule Steam suit aussi le temps de jeu
+ * (un jeu Riot Games, Epic Games… n'annonçait plus « Steam a pris le relais »). */
+export function handOff(by: string | undefined): string {
+  if (by === "Steam") return "Steam a pris le relais : il suit la partie et le temps de jeu";
+  if (by && by !== "Ajout manuel" && by !== "Autre") return `${by} a pris le relais : le jeu continue hors d’iBox`;
+  return "Le jeu continue hors d’iBox";
 }
 
 /** Jeu de boutique (Steam) que la boutique fait tourner et qu'iBox suit (`launch://store-game`). */
@@ -299,7 +309,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     });
     const offEnded = await listen<Ended>("launch://ended", (e) => {
       music.setSuspended(get().storeGame !== null);
-      const ended = e.payload;
+      const ended: Ended = { ...e.payload, by: get().current?.emulatorName };
       if (ended.error) {
         sound.play("error");
         set({ phase: "error", error: ended.error, current: null, lastEnded: ended });

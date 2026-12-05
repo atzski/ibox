@@ -1,6 +1,6 @@
 import { SPRING, TWEEN } from "@/motion/tokens";
 import { useEffect, useState } from "react";
-import { formatPlayTime, useLauncher } from "@/services/launcher";
+import { formatPlayTime, handOff, useLauncher } from "@/services/launcher";
 import { AnimatePresence, motion } from "motion/react";
 import { useLibrary } from "@/services/library";
 import type { JobSummary } from "@/services/metadata";
@@ -160,7 +160,7 @@ function PlayingStatus() {
               {running
                 ? `${current.emulatorName ?? ""} · ${formatPlayTime((now - (current.startedAt ?? now)) / 1000)} · musique en pause`
                 : lastEnded!.detached
-                  ? "Steam a pris le relais : il suit la partie et le temps de jeu"
+                  ? handOff(lastEnded!.by)
                   : `Temps de jeu : ${formatPlayTime(lastEnded!.seconds)}`}
             </div>
           </div>

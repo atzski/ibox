@@ -172,6 +172,10 @@ export interface SettingsState {
   homeBackground?: HomeBackground | null;
   /** Dossier où sont exportés les accueils partagés (`services/homeShareIO.ts`) ; absent : `Documents/iBox/Home`. */
   homeShareFolder?: string;
+  /** Profil d'accueil à l'écran (fichier gardé par iBox, `services/homeProfiles.ts`) ; absent : aucun. */
+  homeProfileActive?: string;
+  /** Collections « média » créées par les derniers changements de profil, retirées au suivant. */
+  homeProfileDecor?: number[];
   /** Netteté de l'image de fond de l'accueil (`HOME_BLUR`, services/homeBackgrounds.ts) ; absent : « Presque net ». */
   homeBackgroundBlur?: HomeBlur;
   /** Case « Ma collection » : vitrine 3D (boîtiers qui tournent) ou étagères de jaquettes qui défilent. Absent = vitrine. */

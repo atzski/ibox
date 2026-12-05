@@ -37,6 +37,7 @@ pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
+        recenter_if_lost(&w);
         let _ = w.set_focus();
         let _ = app.emit("shell://visibility", true);
     }
@@ -52,12 +53,36 @@ pub fn hide_main(app: &AppHandle) -> bool {
     }
     match app.get_webview_window("main") {
         Some(w) if w.hide().is_ok() => {
+            crate::hang::note_hidden();
             // l'interface se met au repos (musique coupée) tant qu'elle est invisible
             let _ = app.emit("shell://visibility", false);
             true
         }
         _ => false,
     }
+}
+
+/// Fenêtre revenue hors de tous les écrans (écran débranché, changement de disposition) :
+/// recentrée sur l'écran principal, sinon elle se montre là où personne ne la voit.
+fn recenter_if_lost(w: &tauri::WebviewWindow) {
+    if w.is_fullscreen().unwrap_or(false) {
+        return;
+    }
+    let (Ok(pos), Ok(size), Ok(monitors)) = (w.outer_position(), w.outer_size(), w.available_monitors()) else { return };
+    let rect = (pos.x, pos.y, size.width as i32, size.height as i32);
+    let screens: Vec<_> = monitors.iter().map(|m| (m.position().x, m.position().y, m.size().width as i32, m.size().height as i32)).collect();
+    if !screens.is_empty() && !visible_on(rect, &screens) {
+        let _ = w.center();
+    }
+}
+
+/// Au moins 100 × 50 px de la fenêtre (x, y, largeur, hauteur) sur l'un des écrans.
+fn visible_on((x, y, w, h): (i32, i32, i32, i32), screens: &[(i32, i32, i32, i32)]) -> bool {
+    screens.iter().any(|&(sx, sy, sw, sh)| {
+        let ow = (x + w).min(sx + sw) - x.max(sx);
+        let oh = (y + h).min(sy + sh) - y.max(sy);
+        ow >= 100 && oh >= 50
+    })
 }
 
 fn show_and_go(app: &AppHandle, place: &str) {
@@ -631,6 +656,21 @@ async fn run_update(app: &AppHandle, emit: &impl Fn(UpdateProgress)) -> Result<(
 pub fn shell_minimize(app: AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.minimize();
+    }
+}
+
+#[cfg(test)]
+mod lost_window_tests {
+    use super::visible_on;
+
+    #[test]
+    fn fenetre_hors_ecran() {
+        let screens = [(0, 0, 1920, 1080), (1920, 0, 2560, 1440)];
+        assert!(visible_on((100, 100, 1440, 900), &screens));
+        assert!(visible_on((1800, 200, 1440, 900), &screens), "à cheval sur deux écrans");
+        assert!(!visible_on((5000, 100, 1440, 900), &screens), "écran débranché");
+        assert!(!visible_on((-32000, -32000, 160, 28), &screens), "position d'une fenêtre réduite");
+        assert!(!visible_on((1880, 1060, 1440, 900), &[(0, 0, 1920, 1080)]), "seul un coin dépasse");
     }
 }
 

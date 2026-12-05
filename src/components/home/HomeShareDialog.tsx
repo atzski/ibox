@@ -1,5 +1,6 @@
 /**
- * « Partager » de la personnalisation de l'accueil : exporter son accueil dans un fichier
+ * « Profils » de la personnalisation de l'accueil : les profils d'accueil gardés par iBox
+ * (HomeProfilesSection.tsx), puis exporter son accueil dans un fichier
  * `.ibxhome`, en importer un, revenir à l'accueil d'avant un import (services/homeShareIO.ts).
  * Tout est manuel : un fichier écrit dans un dossier du PC, qu'on envoie par ses propres moyens.
  *
@@ -11,8 +12,10 @@ import { tr } from "@/i18n";
 import { Button } from "@/components/ui/Button";
 import { Modal, MODAL_ACTIONS } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
-import { applyHome, chooseShareFolder, exportHome, homeBackups, homeBefore, openHome, restoreHome, revealExport, shareFolder, type OpenedHome } from "@/services/homeShareIO";
+import { chooseShareFolder, exportHome, homeBackups, homeBefore, openHome, restoreHome, revealExport, shareFolder, type OpenedHome } from "@/services/homeShareIO";
 import type { HomeBefore } from "@/services/homeShare";
+import { importAsProfile } from "@/services/homeProfiles";
+import { HomeProfilesSection } from "./HomeProfilesSection";
 import type { HomeLayout } from "@/services/homeTiles";
 import { saved } from "@/services/saved";
 import { useSettings } from "@/services/settings";
@@ -30,7 +33,7 @@ export function HomeShareKey({ layout, onReplaced }: {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="ghost" icon="folder" onClick={() => { sound.play("open"); setOpen(true); }}>Partager</Button>
+      <Button variant="ghost" icon="user" onClick={() => { sound.play("open"); setOpen(true); }}>Profils</Button>
       {open && <HomeShareDialog layout={layout} onClose={() => setOpen(false)} onReplaced={() => { setOpen(false); onReplaced(); }} />}
     </>
   );
@@ -49,6 +52,8 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
   const [takeLook, setTakeLook] = useState(true);
   const [takeMusic, setTakeMusic] = useState(true);
   const [busy, setBusy] = useState(false);
+  /** une action de la liste des profils est en cours */
+  const [profileBusy, setProfileBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -121,11 +126,11 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
               : "Une collection porte le nom d'une collection que vous avez déjà : la vôtre est gardée telle quelle."}
           </p>
         )}
-        <p className="mt-2 text-[0.88rem] font-semibold text-ink-soft">Avant de le remplacer, iBox enregistre une sauvegarde de votre accueil actuel : « Partager » permet d'y revenir.</p>
+        <p className="mt-2 text-[0.88rem] font-semibold text-ink-soft">Votre accueil actuel et celui-ci sont gardés dans vos profils : passez de l'un à l'autre quand vous voulez.</p>
         {error && <p role="alert" className="mt-2 text-[0.9rem] font-bold text-peach-deep">{error}</p>}
         <div className={MODAL_ACTIONS}>
           <Button variant="ghost" autoFocusScreen disabled={busy} onClick={() => setOpened(null)}>Annuler</Button>
-          <Button variant="primary" icon="check" disabled={busy} cue={null} onClick={() => void run(async () => { await applyHome(opened, layout, { look: takeLook, music: takeMusic }); saved("Accueil importé"); onReplaced(); })}>
+          <Button variant="primary" icon="check" disabled={busy} cue={null} onClick={() => void run(async () => { await importAsProfile(opened, layout, { look: takeLook, music: takeMusic }); saved("Accueil importé"); onReplaced(); })}>
             {busy ? "Import en cours…" : "Remplacer mon accueil"}
           </Button>
         </div>
@@ -149,8 +154,10 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
   }
 
   return (
-    <Modal title="Partager l'accueil" onClose={onClose} width="36rem" locked={busy}>
-      <h3 className="font-display text-[1.05rem] font-semibold text-ink">Exporter mon accueil</h3>
+    <Modal title="Profils d'accueil" onClose={onClose} width="38rem" locked={busy || profileBusy}>
+      <HomeProfilesSection layout={layout} onReplaced={onReplaced} onBusy={setProfileBusy} />
+
+      <h3 className="mt-6 font-display text-[1.05rem] font-semibold text-ink">Exporter mon accueil</h3>
       <p className="mt-1 text-[0.88rem] font-semibold text-ink-soft">
         Un fichier .ibxhome reprend vos cases avec leurs places et leurs tailles, vos collections, vos médias (images et GIF), le fond de l'accueil et l’image des étagères de Ma collection, l'apparence d'iBox (palette, mode clair ou sombre, nom du pack de thème, affichage de la bibliothèque) et votre musique des menus. Vos jeux n'y sont pas : seulement leurs titres, pour les retrouver chez la personne qui le reçoit.
       </p>

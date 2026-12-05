@@ -123,6 +123,11 @@ export async function openHome(from?: string): Promise<OpenedHome | null> {
     filters: [{ name: tr("Accueil iBox"), extensions: [HOME_SHARE_EXT] }],
   });
   if (typeof picked !== "string") return null;
+  return readHome(picked);
+}
+
+/** Lit un fichier `.ibxhome` connu (profil d'accueil gardé), sans rien changer. */
+export async function readHome(picked: string): Promise<OpenedHome> {
   const file = await call<{ manifest: string; wallpaper: boolean; shelf?: boolean; music?: boolean }>("home_share_read", { path: picked });
   if (!usePackLibrary.getState().loaded) await refreshPacks().catch(() => undefined);
   const share = parseShare(file.manifest);
@@ -145,8 +150,9 @@ const ARTS: ShareArt[] = ["logo", "hero", "icon"];
  * sauvegarde, rien n'est importé. L'accueil d'avant est aussi gardé pour y revenir d'un geste
  * (`restoreHome`). Si quelque chose échoue en route, les collections déjà créées sont retirées et
  * l'accueil n'a pas changé.
+ * Renvoie les collections « média » (cases image ou vidéo) créées par l'import.
  */
-export async function applyHome({ path, wallpaper, shelf, music, plan }: OpenedHome, current: HomeLayout, options: ApplyOptions = { look: true, music: true }): Promise<void> {
+export async function applyHome({ path, wallpaper, shelf, music, plan }: OpenedHome, current: HomeLayout, options: ApplyOptions = { look: true, music: true }): Promise<number[]> {
   const { share } = plan;
   // décrit avant la création des collections de l'import : la sauvegarde ne contient que l'accueil d'avant
   const backup = describeHome(current, tr(`Sauvegarde du ${backupStamp(new Date())}`));
@@ -237,6 +243,7 @@ export async function applyHome({ path, wallpaper, shelf, music, plan }: OpenedH
     useSettings.setState({ menuMusic: applied.music, menuMusicName: share.music?.name || tr("Musique de l’accueil importé") });
   }
   if (withLook) await applyLook(share.look!, share.pack === undefined ? undefined : plan.summary.pack?.installed ?? (share.pack === null ? null : undefined));
+  return created.filter((c) => c.planned.source.style.decor && made.includes(c.id)).map((c) => c.id);
 }
 
 /**

@@ -458,9 +458,101 @@ pub fn home_share_reveal(path: String) -> Result<(), String> {
     crate::shell::reveal(p)
 }
 
+// ——— Profils d'accueil (« Profils » de la personnalisation) ———
+// Accueils gardés par iBox, un fichier `.ibxhome` chacun, propres au joueur : le sien, ceux reçus
+// d'autres joueurs. Passer de l'un à l'autre est un import (`home_share_apply`).
+
+fn profiles_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let d = crate::profile::scoped_dir(&app.path().app_data_dir().map_err(|e| e.to_string())?.join("home-profiles"));
+    fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    Ok(d)
+}
+
+/// `path` est un fichier `.ibxhome` rangé directement dans `dir` (jamais ailleurs sur le PC).
+fn inside(dir: &Path, path: &Path) -> bool {
+    let is_home = path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case(EXT)) == Some(true);
+    match (dir.canonicalize(), path.canonicalize()) {
+        (Ok(dir), Ok(file)) => is_home && file.is_file() && file.parent() == Some(dir.as_path()),
+        _ => false,
+    }
+}
+
+#[derive(Serialize)]
+pub struct ProfileFile {
+    path: String,
+    /// `home.json` tel quel : c'est l'interface qui le valide
+    manifest: String,
+}
+
+/// Dossier des profils d'accueil du joueur (pour y exporter).
+#[tauri::command]
+pub fn home_profiles_folder(app: tauri::AppHandle) -> Result<String, String> {
+    Ok(profiles_dir(&app)?.to_string_lossy().into_owned())
+}
+
+/// Profils d'accueil gardés ; un fichier illisible est ignoré.
+#[tauri::command]
+pub async fn home_profiles_list(app: tauri::AppHandle) -> Result<Vec<ProfileFile>, String> {
+    let dir = profiles_dir(&app)?;
+    blocking(move || {
+        Ok(archives(&dir)
+            .into_iter()
+            .filter_map(|p| read_archive(&p).ok().map(|f| ProfileFile { path: p.to_string_lossy().into_owned(), manifest: f.manifest }))
+            .collect())
+    })
+    .await
+}
+
+/// Garde un accueil importé parmi les profils (copie du fichier) ; renvoie le chemin de la copie.
+#[tauri::command]
+pub async fn home_profile_keep(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let dir = profiles_dir(&app)?;
+    blocking(move || {
+        let src = Path::new(&path);
+        if inside(&dir, src) {
+            return Ok(path);
+        }
+        read_archive(src)?;
+        let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("Accueil");
+        let dest = free_path(&dir, &file_stem(stem));
+        fs::copy(src, &dest).map_err(|e| e.to_string())?;
+        Ok(dest.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+/// Supprime un profil d'accueil (seulement un fichier du dossier des profils).
+#[tauri::command]
+pub fn home_profile_delete(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let dir = profiles_dir(&app)?;
+    if !inside(&dir, Path::new(&path)) {
+        return Err("Profil introuvable.".into());
+    }
+    fs::remove_file(&path).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn profil_seulement_dans_son_dossier() {
+        let base = std::env::temp_dir().join(format!("ibox-profils-{}", std::process::id()));
+        let dir = base.join("home-profiles");
+        fs::create_dir_all(&dir).unwrap();
+        let mine = dir.join("Mon accueil.ibxhome");
+        let other = base.join("Ailleurs.ibxhome");
+        let text = dir.join("note.txt");
+        for f in [&mine, &other, &text] {
+            fs::write(f, b"x").unwrap();
+        }
+        assert!(super::inside(&dir, &mine));
+        assert!(!super::inside(&dir, &other), "fichier hors du dossier des profils");
+        assert!(!super::inside(&dir, &text), "pas un accueil");
+        assert!(!super::inside(&dir, &dir.join("..").join("Ailleurs.ibxhome")), "remontée de dossier");
+        assert!(!super::inside(&dir, &dir.join("absent.ibxhome")));
+        let _ = fs::remove_dir_all(&base);
+    }
+
 
     const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
     const GIF: &[u8] = b"GIF89a-anime";

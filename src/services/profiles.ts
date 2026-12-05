@@ -10,7 +10,7 @@ import { isTauri } from "./native";
  */
 export const PROFILE_PREF_KEYS = [
   "theme", "appTheme", "themePack", "themePackDark", "themePackTheme", "paletteBeforePack", "uiScale", "motion", "animatedBackground", "backgroundStyle", "customBackground", "backdropVisibility", "clearSheet",
-  "homeBackground", "collectionBackground", "homeBlocks", "homeLayout", "libraryView", "coverZoom", "librarySort", "consoleFrames", "classicCases",
+  "homeBackground", "collectionBackground", "homeBlocks", "homeLayout", "homeProfileActive", "homeProfileDecor", "libraryView", "coverZoom", "librarySort", "consoleFrames", "classicCases",
   "avatarFavorites", "riotAvatars", "raUsername", "soundEnabled", "soundVolume",
   "ambienceEnabled", "ambienceVolume", "jingleVolume", "gameSounds", "clock12h", "friendAlerts",
   "doNotDisturb", "downloadPopups", "favorites", "launchAnimation", "discordPresence",

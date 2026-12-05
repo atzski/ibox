@@ -55,6 +55,7 @@ pub mod shortcut;
 pub mod plugins;
 pub mod clips;
 pub mod crash;
+mod hang;
 pub mod toast;
 pub mod webview_memory;
 pub mod remote_play;
@@ -102,6 +103,9 @@ fn app_quit(app: tauri::AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     platform::prepare_webview();
+    // iBox déjà ouvert mais figé : arrêté avant que l'instance unique ne l'attende sans fin
+    #[cfg(desktop)]
+    hang::unfreeze_previous();
     let builder = tauri::Builder::default();
     // bureau seulement : Android gère lui-même l'instance unique, le démarrage et les mises à jour
     #[cfg(desktop)]
@@ -139,6 +143,9 @@ pub fn run() {
             if let Ok(dir) = app.path().app_log_dir() {
                 crash::install(&dir);
             }
+            // fil principal muet plus de 15 s : noté dans logs/crash.log (fenêtre qui ne revient plus)
+            #[cfg(desktop)]
+            hang::watch(app.handle().clone());
             if let Ok(dir) = app.path().app_data_dir() {
                 metadata::keys::set_fallback_dir(dir.join("vault"));
             }
@@ -268,6 +275,7 @@ pub fn run() {
             capture::overlay_save_shot,
             capture::overlay_save_clip,
             capture::overlay_close,
+            capture::overlay_ready,
             capture::overlay_open_community,
             plugins::plugins_list,
             plugins::plugins_install,
@@ -415,6 +423,10 @@ pub fn run() {
             home_share::home_share_restore_shelf,
             home_share::home_share_forget,
             home_share::home_share_reveal,
+            home_share::home_profiles_folder,
+            home_share::home_profiles_list,
+            home_share::home_profile_keep,
+            home_share::home_profile_delete,
             menu_music::menu_music_set,
             menu_music::menu_music_read,
             menu_music::menu_music_clear,

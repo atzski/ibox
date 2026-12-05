@@ -46,8 +46,9 @@ export function OverlayWindow() {
   useEffect(() => {
     document.documentElement.style.background = "transparent";
     document.body.style.background = "transparent";
-    void refresh();
+    // iBox ne montre la fenêtre qu'après ce signal : jamais de calque invisible qui prend les clics
     const off = listen("overlay-open", () => void refresh());
+    void off.then(() => invoke("overlay_ready")).catch(() => undefined);
     return () => void off.then((f) => f());
   }, [refresh]);
 

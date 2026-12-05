@@ -422,7 +422,8 @@ pub fn valid_key(key: &str) -> bool {
 
 /// Jeux possédés par un compte : `IPlayerService/GetOwnedGames` (API Web officielle,
 /// clé personnelle de l'utilisateur, conservée dans le coffre Windows).
-/// `free` : inclure les jeux gratuits auxquels le compte a joué.
+/// `free` : inclure les jeux gratuits, joués ou seulement ajoutés à la bibliothèque
+/// (`include_free_sub` : sans lui, un jeu gratuit ajouté sans y jouer n'apparaissait qu'installé).
 pub fn owned_games(key: &str, steamid: &str, free: bool) -> Result<Vec<OwnedGame>, String> {
     if !valid_key(key) {
         return Err("Clé API Web Steam invalide (32 caractères attendus).".into());
@@ -461,7 +462,7 @@ enum Attempt {
 fn owned_once(client: &reqwest::blocking::Client, key: &str, steamid: &str, free: bool) -> Result<Vec<OwnedGame>, Attempt> {
     let url = reqwest::Url::parse_with_params(
         "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/",
-        &[("key", key), ("steamid", steamid), ("include_appinfo", "1"), ("include_played_free_games", if free { "1" } else { "0" }), ("format", "json")],
+        &[("key", key), ("steamid", steamid), ("include_appinfo", "1"), ("include_played_free_games", if free { "1" } else { "0" }), ("include_free_sub", if free { "1" } else { "0" }), ("format", "json")],
     )
     .map_err(|e| Attempt::Fatal(e.to_string()))?;
     let res = client

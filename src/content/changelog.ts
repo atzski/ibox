@@ -10,6 +10,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.62",
+    date: "2026-12-05",
+    highlights: [
+      { icon: "user", title: "Vos accueils en profils", text: "Dans Personnaliser l’accueil, Partager devient Profils : iBox garde votre accueil et ceux que vous importez d’autres joueurs, et vous passez de l’un à l’autre en un clic. L’accueil quitté est enregistré avec ses modifications ; un profil se supprime d’un geste. L’export et l’import sont dans la même fenêtre." },
+      { icon: "power", title: "iBox revient toujours", text: "Si iBox cessait de répondre après avoir été fermé dans la zone de notification, le relancer depuis le menu Démarrer le redémarre maintenant au lieu de ne rien faire. Une fenêtre perdue hors de l’écran revient aussi au centre." },
+      { icon: "sparkle", title: "Corrections", text: "Le raccourci de capture ne bloque plus iBox quand l’overlay ne peut pas s’ouvrir. À la fin d’un lancement, la notification nomme la bonne boutique (plus de « Steam a pris le relais » pour League of Legends)." },
+    ],
+  },
+  {
     version: "1.0.61",
     date: "2026-12-05",
     highlights: [

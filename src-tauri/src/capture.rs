@@ -28,6 +28,12 @@ static GAME: Mutex<Option<(String, String)>> = Mutex::new(None);
 /// Réglage « Clips » : la mémoire des dernières secondes est tenue pendant les parties.
 static CLIPS: AtomicBool = AtomicBool::new(true);
 static HOTKEY: AtomicBool = AtomicBool::new(true);
+/// La page de l'overlay est chargée et écoute `overlay-open` (`overlay_ready`).
+static READY: AtomicBool = AtomicBool::new(false);
+/// Ouverture demandée avant que la page soit prête : faite par `overlay_ready`.
+static WANTED: AtomicBool = AtomicBool::new(false);
+/// Délai au-delà duquel une page d'overlay pas prête n'est plus attendue.
+const READY_WAIT: Duration = Duration::from_secs(6);
 
 struct Shot { png: Vec<u8>, game: Option<(String, String)>, at: u64 }
 
@@ -302,30 +308,64 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
 
 /// Ouvre l'overlay sur tout l'écran principal. Comme pour les notifications, la fenêtre
 /// est créée par la boucle d'événements depuis un autre fil (jamais dans une commande).
+///
+/// La fenêtre n'est montrée qu'une fois sa page prête (`overlay_ready`) : transparente, au
+/// premier plan et sur tout l'écran, une page pas encore (ou jamais) affichée prenait tous
+/// les clics sans rien montrer, et iBox semblait figé (signalé le 05/12/2026, sans iClips).
 fn show(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let main = app.clone();
         let _ = main.run_on_main_thread(move || {
             let Some(w) = window(&app) else { return };
-            if let Ok(Some(m)) = w.primary_monitor() {
-                let _ = w.set_position(*m.position());
-                let _ = w.set_size(*m.size());
-            }
             crate::webview_memory::set_low(&w, false);
-            let _ = w.show();
-            let _ = w.set_always_on_top(true);
-            let _ = w.set_focus();
-            // appui lu sur l'état des touches (jeu qui coupe `WM_HOTKEY`) : Windows n'accorde
-            // pas le premier plan d'office, on le prend comme le panneau musique
-            #[cfg(windows)]
-            if let Ok(h) = w.hwnd() {
-                crate::music::overlay::force_foreground(h.0 as isize);
+            if READY.load(Ordering::Relaxed) {
+                present(&app, &w);
+                return;
             }
-            let _ = app.emit_to(LABEL, "overlay-open", ());
-            crate::music::diag::after_show(&app, LABEL);
+            WANTED.store(true, Ordering::Relaxed);
+            std::thread::spawn(move || {
+                std::thread::sleep(READY_WAIT);
+                if WANTED.swap(false, Ordering::Relaxed) {
+                    crate::crash::record("overlay de capture : page pas prête après 6 s, fenêtre laissée masquée");
+                    if let Ok(mut p) = PENDING.lock() { *p = None; }
+                }
+            });
         });
     });
+}
+
+/// Montre l'overlay, page prête, au premier plan (fil principal).
+fn present(app: &AppHandle, w: &tauri::WebviewWindow) {
+    if let Ok(Some(m)) = w.primary_monitor() {
+        let _ = w.set_position(*m.position());
+        let _ = w.set_size(*m.size());
+    }
+    let _ = w.show();
+    let _ = w.set_always_on_top(true);
+    let _ = w.set_focus();
+    // appui lu sur l'état des touches (jeu qui coupe `WM_HOTKEY`) : Windows n'accorde
+    // pas le premier plan d'office, on le prend comme le panneau musique
+    #[cfg(windows)]
+    if let Ok(h) = w.hwnd() {
+        crate::music::overlay::force_foreground(h.0 as isize);
+    }
+    let _ = app.emit_to(LABEL, "overlay-open", ());
+    crate::music::diag::after_show(app, LABEL);
+}
+
+/// La page de l'overlay est chargée et écoute `overlay-open` : une ouverture en attente a lieu.
+#[tauri::command]
+pub async fn overlay_ready(app: AppHandle) {
+    READY.store(true, Ordering::Relaxed);
+    if WANTED.swap(false, Ordering::Relaxed) {
+        let main = app.clone();
+        let _ = main.run_on_main_thread(move || {
+            if let Some(w) = app.get_webview_window(LABEL) {
+                present(&app, &w);
+            }
+        });
+    }
 }
 
 fn hide(app: &AppHandle) {
