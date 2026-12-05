@@ -186,7 +186,8 @@ if (-not $Publish) {
     $checks = @(
       @{ Name = "Types TypeScript"; Dir = $root; Cmd = { npx tsc -b --noEmit } },
       @{ Name = "Tests de l'interface"; Dir = $root; Cmd = { npx vitest run --silent } },
-      @{ Name = "Tests natifs (Rust)"; Dir = (Join-Path $root "src-tauri"); Cmd = { cargo test --lib --quiet } }
+      # tests d'intégration compris (src-tauri/tests), comme la compilation publique
+      @{ Name = "Tests natifs (Rust)"; Dir = (Join-Path $root "src-tauri"); Cmd = { cargo test --quiet } }
     )
     foreach ($check in $checks) {
       Write-Host "Vérification : $($check.Name)…"

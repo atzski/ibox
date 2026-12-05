@@ -43,7 +43,7 @@ fn base_gametdb_reelle() {
     let pikmin = gametdb::lookup(&conn, "gamecube", "GPIP01").unwrap().expect("GPIP01");
     println!("{:?}", pikmin);
     assert_eq!(pikmin.platform_id, "gamecube");
-    assert!(pikmin.title().is_some());
+    assert!(pikmin.title(false).is_some() && pikmin.title(true).is_some());
     let gc: i64 = conn.query_row("SELECT count(*) FROM ref_gametdb WHERE platform_id = 'gamecube'", [], |r| r.get(0)).unwrap();
     println!("dont GameCube : {gc}");
     assert!(gc > 1000);
