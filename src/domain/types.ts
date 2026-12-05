@@ -170,6 +170,8 @@ export interface Game {
   playSeconds?: number;
   /** Fiche principale dont ce jeu est une version (régions, révisions, doublons). */
   variantOf?: number;
+  /** Masqué par l'utilisateur depuis sa fiche (« Masquer ») : hors de la bibliothèque. */
+  hidden?: boolean;
   /** Fiche principale : ses autres versions (masquées de la bibliothèque). */
   variants?: Game[];
   art: CoverArtSpec;

@@ -25,6 +25,31 @@ pub struct Expected<'a> {
     pub sha256: &'a str,
     pub signature: &'a str,
     pub publisher: &'a str,
+    /// Permissions annoncées par le catalogue (celles affichées avant l'installation) : le
+    /// manifeste signé ne peut pas en demander d'autres.
+    pub permissions: &'a [String],
+    /// Version déjà installée : une version plus ancienne est refusée (retour arrière).
+    pub installed: Option<&'a str>,
+}
+
+/// Le paquet ne demande-t-il que des permissions annoncées par le catalogue ?
+pub fn permissions_announced(manifest: &[String], announced: &[String]) -> bool {
+    manifest.iter().all(|p| announced.contains(p))
+}
+
+/// `version` est-elle plus ancienne que `installed` ? (une version illisible l'est aussi)
+pub fn older(version: &str, installed: &str) -> bool {
+    match (manifest::parse_version(version), manifest::parse_version(installed)) {
+        (Some(v), Some(i)) => v < i,
+        _ => true,
+    }
+}
+
+/// Permissions accordées après une installation ou une mise à jour : celles du manifeste que
+/// l'utilisateur avait déjà accordées (`previous`) ou qu'il vient de voir et d'accepter
+/// (`accepted`). Une permission nouvelle d'une mise à jour reste en attente sans son accord.
+pub fn grant(manifest: &[String], previous: &[String], accepted: &[String]) -> Vec<String> {
+    manifest.iter().filter(|p| previous.contains(p) || accepted.contains(p)).cloned().collect()
 }
 
 pub fn version_dir(root: &Path, id: &str, version: &str) -> PathBuf {
@@ -57,6 +82,12 @@ pub fn install(root: &Path, bytes: &[u8], exp: &Expected, ibox_version: &str) ->
     };
     if manifest.id != exp.id || manifest.version != exp.version {
         return Err("Le manifeste ne correspond pas au paquet signé.".into());
+    }
+    if !permissions_announced(&manifest.permissions, exp.permissions) {
+        return Err("Le paquet demande des permissions que le catalogue n'annonce pas.".into());
+    }
+    if exp.installed.is_some_and(|i| older(exp.version, i)) {
+        return Err("Cette version est plus ancienne que celle installée.".into());
     }
     if !manifest::ibox_satisfies(manifest.ibox.as_deref(), ibox_version) {
         return Err(format!("Ce plugin demande une version plus récente d'iBox ({}).", manifest.ibox.as_deref().unwrap_or("")));
@@ -176,8 +207,52 @@ pub mod tests {
     }
 
     fn run(root: &Path, bytes: &[u8], id: &str, version: &str) -> Result<Manifest, String> {
+        run_with(root, bytes, id, version, &["overlay".into()], None)
+    }
+
+    fn run_with(root: &Path, bytes: &[u8], id: &str, version: &str, permissions: &[String], installed: Option<&str>) -> Result<Manifest, String> {
         let (sha, sig) = trust::sign_for_tests(bytes, id, version);
-        install(root, bytes, &Expected { id, version, sha256: &sha, signature: &sig, publisher: "test" }, "0.1.106")
+        install(root, bytes, &Expected { id, version, sha256: &sha, signature: &sig, publisher: "test", permissions, installed }, "0.1.106")
+    }
+
+    #[test]
+    fn the_package_cannot_ask_more_than_the_catalog_shows() {
+        let dir = tempfile::tempdir().unwrap();
+        // le catalogue affiche « overlay » seulement, le manifeste signé demande aussi « clips »
+        let mut m = manifest_json("demo", "1.0.0");
+        m["permissions"] = serde_json::json!(["overlay", "clips"]);
+        let z = zip_of(&[("manifest.json", m.to_string().as_bytes()), ("ui/index.html", b"x")]);
+        let e = run_with(dir.path(), &z, "demo", "1.0.0", &["overlay".into()], None).unwrap_err();
+        assert!(e.contains("permissions"), "{e}");
+        assert!(!dir.path().join("demo/1.0.0").exists());
+        // le catalogue peut en annoncer plus que le paquet n'en demande
+        run_with(dir.path(), &z, "demo", "1.0.0", &["overlay".into(), "clips".into(), "hotkey".into()], None).unwrap();
+    }
+
+    #[test]
+    fn an_older_version_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = ["overlay".to_string()];
+        assert!(run_with(dir.path(), &package("demo", "1.0.9"), "demo", "1.0.9", &p, Some("1.0.10")).is_err());
+        assert!(!dir.path().join("demo/1.0.9").exists());
+        // même version (réparation) ou plus récente : accepté
+        run_with(dir.path(), &package("demo", "1.0.10"), "demo", "1.0.10", &p, Some("1.0.10")).unwrap();
+        run_with(dir.path(), &package("demo", "1.1.0"), "demo", "1.1.0", &p, Some("1.0.10")).unwrap();
+        assert!(older("1.0.9", "1.0.10") && !older("1.0.10", "1.0.10") && older("x", "1.0.0"));
+    }
+
+    #[test]
+    fn new_permissions_of_an_update_wait_for_the_user() {
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let manifest = v(&["overlay", "hotkey", "clips"]);
+        // mise à jour sans accord : seules les anciennes restent accordées
+        assert_eq!(grant(&manifest, &v(&["overlay", "hotkey"]), &[]), v(&["overlay", "hotkey"]));
+        // nouvelle permission acceptée
+        assert_eq!(grant(&manifest, &v(&["overlay", "hotkey"]), &v(&["clips"])), manifest);
+        // une permission retirée du manifeste n'est plus accordée, même acceptée avant
+        assert_eq!(grant(&v(&["overlay"]), &v(&["overlay", "hotkey"]), &v(&["hotkey"])), v(&["overlay"]));
+        // première installation : ce que l'utilisateur a vu
+        assert_eq!(grant(&manifest, &[], &manifest), manifest);
     }
 
     #[test]
@@ -202,7 +277,8 @@ pub mod tests {
         let mut tampered = bytes.clone();
         let last = tampered.len() - 30;
         tampered[last] ^= 0xFF;
-        let e = install(dir.path(), &tampered, &Expected { id: "demo", version: "1.0.0", sha256: &sha, signature: &sig, publisher: "test" }, "0.1.106");
+        let p = ["overlay".to_string()];
+        let e = install(dir.path(), &tampered, &Expected { id: "demo", version: "1.0.0", sha256: &sha, signature: &sig, publisher: "test", permissions: &p, installed: None }, "0.1.106");
         assert!(e.is_err());
         assert!(!dir.path().join("demo").exists());
     }
@@ -238,7 +314,8 @@ pub mod tests {
         let s = |k: &str| e[k].as_str().unwrap().to_string();
         let bytes = fs::read(dir.join(s("url"))).unwrap();
         let out = tempfile::tempdir().unwrap();
-        let exp = Expected { id: &s("id"), version: &s("version"), sha256: &s("sha256"), signature: &s("signature"), publisher: &s("publisher") };
+        let perms: Vec<String> = e["permissions"].as_array().map(|a| a.iter().filter_map(|p| p.as_str().map(String::from)).collect()).unwrap_or_default();
+        let exp = Expected { id: &s("id"), version: &s("version"), sha256: &s("sha256"), signature: &s("signature"), publisher: &s("publisher"), permissions: &perms, installed: None };
         install(out.path(), &bytes, &exp, "99.0.0").unwrap();
         let tampered = fs::read(dir.join("tampered.iboxplugin")).unwrap();
         assert!(install(out.path(), &tampered, &exp, "99.0.0").is_err());

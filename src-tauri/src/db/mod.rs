@@ -36,6 +36,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/023_single_games.sql"),
     include_str!("migrations/024_launchbox_all.sql"),
     include_str!("migrations/025_launchbox_names.sql"),
+    include_str!("migrations/026_hidden_games.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -75,13 +76,14 @@ fn configure(conn: &Connection) -> rusqlite::Result<()> {
 }
 
 /// Copies de sécurité gardées.
-const BACKUPS_KEPT: usize = 7;
+const BACKUPS_KEPT: usize = 3;
 /// Intervalle minimal entre deux copies (heures).
 const BACKUP_EVERY_HOURS: u64 = 6;
 
 /// Copie de sécurité de la base, au lancement : `backups/library-<horodatage>.db`.
 /// Seulement si la base est saine (`PRAGMA quick_check`), au plus toutes les
-/// 6 heures ; les 7 plus récentes sont gardées. Renvoie le chemin créé.
+/// 6 heures ; les 3 plus récentes sont gardées (les plus anciennes partent dès le lancement
+/// suivant, même sans nouvelle copie). Renvoie le chemin créé.
 pub fn backup(conn: &Connection, dir: &Path) -> Result<Option<std::path::PathBuf>, String> {
     let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if check != "ok" {
@@ -95,6 +97,10 @@ pub fn backup(conn: &Connection, dir: &Path) -> Result<Option<std::path::PathBuf
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     existing.sort();
+    while existing.len() > BACKUPS_KEPT {
+        let (_, old) = existing.remove(0);
+        let _ = std::fs::remove_file(old);
+    }
     if let Some((newest, _)) = existing.last() {
         if newest.elapsed().map(|d| d.as_secs() < BACKUP_EVERY_HOURS * 3600).unwrap_or(false) {
             return Ok(None);

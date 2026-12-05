@@ -25,6 +25,7 @@ import { Icon } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
 import { CorrectionModal, Notice } from "./GameScreen";
 import { FactStrip, PcCase } from "./PcGameSheet";
+import { humanError } from "@/services/humanError";
 
 /** Emplacement de l'icône de l'application parmi les logos (`android_apps::ICON_SLOT`). */
 const ICON_SLOT = 1;
@@ -89,7 +90,7 @@ export function AndroidAppSheet({ game }: { game: Game }) {
       sound.play(still ? "back" : "select");
     } catch (e) {
       sound.play("error");
-      setNote({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+      setNote({ tone: "error", text: humanError(e) });
     } finally {
       setBusy(false);
     }
@@ -105,7 +106,7 @@ export function AndroidAppSheet({ game }: { game: Game }) {
       back();
     } catch (e) {
       sound.play("error");
-      setNote({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+      setNote({ tone: "error", text: humanError(e) });
       setBusy(false);
     }
   };

@@ -200,7 +200,7 @@ pub async fn media_candidates(
         if plan.iidb && query.is_none() && keys::has(crate::assets::iidb::KEY) {
             match crate::assets::games::iidb_candidates(conn, game_id, kind) {
                 Ok(list) => iidb = list,
-                Err(e) => notes.push(format!("iiDB : {e}")),
+                Err(e) => notes.push(format!("Galerie des illustrations : {e}")),
             }
         }
 
@@ -213,7 +213,7 @@ pub async fn media_candidates(
             let absent = lb_state == launchbox::IndexState::Absent;
             if st.launchbox_failed.load(Ordering::SeqCst) {
                 if absent {
-                    notes.push("LaunchBox : base des vraies boîtes indisponible pour l'instant".into());
+                    notes.push("Base des vraies boîtes indisponible pour l'instant".into());
                 }
             } else {
                 pending = absent;
@@ -271,7 +271,7 @@ pub async fn media_candidates(
                         }
                     }
                 }
-                Err(e) => notes.push(format!("libretro : {e}")),
+                Err(e) => notes.push(format!("Jaquettes scannées : {e}")),
             }
         }
         if options.uses("launchbox") && plan.launchbox {
@@ -299,14 +299,14 @@ pub async fn media_candidates(
             boxes.extend(list.into_iter().filter(|c| own || c.console.as_deref() == Some(format.as_str())));
         }
         if options.uses("gametdb") && plan.gametdb && query.is_none() && kind == MediaKind::Disc {
-            for url in gametdb::disc_urls(conn, &platform, serial.as_deref(), &title)? {
+            for url in gametdb::disc_urls(conn, &platform, serial.as_deref(), &title, pref)? {
                 let region = url.split('/').rev().nth(1).unwrap_or("").to_string();
-                let label = format!("GameTDB · {region}{}", if url.contains("/disccustom/") { " · retouchée" } else { "" });
+                let label = format!("Scan · {region}{}", if url.contains("/disccustom/") { " · retouchée" } else { "" });
                 boxes.push(Candidate { provider: "gametdb", kind, thumb: url.clone(), url, label, width: None, height: None, score: 1.0, source_game: None, console: Some(platform.clone()), variant: None });
             }
         }
         if options.uses("gametdb") && plan.gametdb && query.is_none() && kind == MediaKind::Full {
-            for url in gametdb::full_cover_urls(conn, &platform, serial.as_deref(), &title)? {
+            for url in gametdb::full_cover_urls(conn, &platform, serial.as_deref(), &title, pref)? {
                 let region = url.split('/').rev().nth(1).unwrap_or("").to_string();
                 let hd = url.contains("coverfullHQ");
                 boxes.push(Candidate {
@@ -314,7 +314,7 @@ pub async fn media_candidates(
                     kind,
                     thumb: url.clone(),
                     url,
-                    label: format!("GameTDB · {region}{}", if hd { " · HD" } else { "" }),
+                    label: format!("Scan · {region}{}", if hd { " · HD" } else { "" }),
                     width: None,
                     height: None,
                     score: 1.0,
@@ -351,7 +351,7 @@ pub async fn media_candidates(
             }
             match steamgriddb::candidates(&st.http, &wanted, sg_kind, square) {
                 Ok(list) => grids.extend(as_kind(list)),
-                Err(e) => notes.push(format!("SteamGridDB : {e}")),
+                Err(e) => notes.push(format!("Galerie en ligne : {e}")),
             }
         }
 
@@ -613,7 +613,7 @@ pub async fn avatar_steam_images(app: AppHandle, id: u64) -> Res<Vec<steamgriddb
 
 #[tauri::command]
 pub async fn avatar_steam_download(url: String) -> Res<tauri::ipc::Response> {
-    if !steamgriddb::avatar_host(&url) { return Err("Adresse SteamGridDB invalide.".into()); }
+    if !steamgriddb::avatar_host(&url) { return Err("Adresse d'image invalide.".into()); }
     tauri::async_runtime::spawn_blocking(move || {
         use std::io::Read;
         const MAX: u64 = 8 * 1024 * 1024;

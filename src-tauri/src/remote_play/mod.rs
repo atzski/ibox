@@ -12,6 +12,7 @@ pub mod audio;
 pub mod capture;
 pub mod config;
 pub mod diagnostics;
+pub mod firewall;
 pub mod encode;
 pub mod input;
 /// « Depuis mon PC » : jouer aux jeux de son PC depuis ses autres appareils (docs/PC-STREAM.md).

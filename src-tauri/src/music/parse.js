@@ -249,6 +249,25 @@ var ytmParse = (function () {
     return null;
   }
 
+  // Le menu d'ajout de YouTube Music indique les destinations modifiables pour ce titre.
+  function playlistChoices(json) {
+    var menu = find(json, 'addToPlaylistRenderer') || json;
+    var items = [], seen = new Set();
+    collect(menu, 'playlistAddToOptionRenderer').forEach(function (r) {
+      var endpoint = find(r, 'playlistEditEndpoint') || {};
+      var id = String(r.playlistId || endpoint.playlistId || '').replace(/^VL/, '');
+      var title = text(r.title);
+      if (!/^[\w-]+$/.test(id) || id === 'LM' || id === 'WL' || !title || seen.has(id)) return;
+      seen.add(id);
+      items.push({
+        id: 'VL' + id, playlistId: id, title: title, subtitle: text(r.subtitle),
+        thumbnail: thumb(r.thumbnailRenderer || r.thumbnail),
+        containsTrack: r.selected === true || r.hasVideo === true || r.containsSelectedVideos === 'ALL' || r.containsSelectedVideos === 'SOME'
+      });
+    });
+    return { items: items, next: continuation(menu) };
+  }
+
   // Une page de playlist : seulement l'étagère de la playlist (pas les « suggestions » de
   // YouTube en dessous), et le jeton de sa page suivante.
   function playlistPage(json) {
@@ -377,5 +396,5 @@ var ytmParse = (function () {
     return { lines: lines, times: times, source: (typeof source === 'string' && source.trim()) || null };
   }
 
-  return { text: text, collect: collect, track: track, tracks: tracks, artists: artists, artistPage: artistPage, albums: albums, albumPage: albumPage, playlists: playlists, continuation: continuation, playlistPage: playlistPage, likeStatus: likeStatus, queue: queue, queueItems: queueItems, panelVideo: panelVideo, queueInfo: queueInfo, lyricsId: lyricsId, lyrics: lyrics, timedLyrics: timedLyrics };
+  return { text: text, collect: collect, track: track, tracks: tracks, artists: artists, artistPage: artistPage, albums: albums, albumPage: albumPage, playlists: playlists, continuation: continuation, playlistChoices: playlistChoices, playlistPage: playlistPage, likeStatus: likeStatus, queue: queue, queueItems: queueItems, panelVideo: panelVideo, queueInfo: queueInfo, lyricsId: lyricsId, lyrics: lyrics, timedLyrics: timedLyrics };
 })();

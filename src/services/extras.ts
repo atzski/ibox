@@ -165,7 +165,11 @@ export const useCollections = create<CollectionsState>((set, get) => ({
   setGame: async (id, gameId, member) => set({ list: await call<Collection[]>("collection_set_game", { id, gameId, member }) }),
 }));
 
-// ——— Sauvegardes de jeu ———
+// ——— Sauvegardes de jeu (natif : src-tauri/src/saves, docs/SAUVEGARDES.md) ———
+
+/** Fichier propre au jeu, carte mémoire partagée par plusieurs jeux, ou disque de toute la console. */
+export type SaveShape = "game" | "card" | "disk";
+export type CopyReason = "auto" | "manual" | "added" | "beforeRestore" | "legacy" | "otherDevice";
 
 export interface SaveItem {
   path: string;
@@ -173,13 +177,136 @@ export interface SaveItem {
   size: number;
   modified: string | null;
   source: string;
+  shape: SaveShape;
+}
+
+export interface SaveCopy {
+  id: string;
+  date: string;
+  device: string;
+  size: number;
+  reason: CopyReason;
+  items: { stored: string; original: string; folder: boolean; shape: SaveShape; source: string }[];
+}
+
+export interface SaveCandidate {
+  path: string;
+  size: number;
+  modified: string | null;
+}
+
+export interface SaveSettings {
+  /** Copies gardées par jeu. */
+  keep: number;
+  /** Copie automatique à la fin d'une partie. */
+  auto: boolean;
+  /** Dossier de synchronisation choisi (Google Drive, OneDrive, Dropbox, Syncthing…), ou aucun. */
+  syncDir: string | null;
+  /** Synchronisation par Google Drive en direct (après connexion). */
+  drive: boolean;
+}
+
+/** Copie d'un autre appareil, lue dans le dossier de synchronisation. */
+export interface RemoteCopy extends SaveCopy {
+  /** iBox sait où la remettre sur cet appareil. */
+  ready: boolean;
+}
+
+/** Question posée avant de lancer un jeu (synchronisation). */
+export interface SyncOffer {
+  /**
+   * `newer` : copie plus récente venue d'un autre appareil ; `conflict` : les deux ont changé,
+   * ou la copie distante est datée du futur (`clockAhead`).
+   */
+  kind: "newer" | "conflict";
+  remote: RemoteCopy;
+  /** Image du jeu jointe à la copie distante (`data:` JPEG). */
+  remoteCapture: string | null;
+  local: { size: number; modified: string | null; capture: string | null } | null;
+  /** Nom de cet appareil. */
+  device: string;
+  /** Copie distante datée du futur : une des deux horloges est fausse. */
+  clockAhead: boolean;
+}
+
+/** Réponse à la question : garder celle d'ici, prendre l'autre, ou garder les deux. */
+export type SyncChoice = "keep" | "take" | "both";
+
+export interface SyncStatus {
+  dir: string | null;
+  /** Le dossier choisi n'existe plus. */
+  missing: boolean;
+  device: string;
+  devices: { name: string; os: string; updated: string }[];
+  drive: {
+    /** Cette version d'iBox peut se connecter à Google Drive. */
+    available: boolean;
+    connected: boolean;
+    lastSync: string | null;
+    error: string | null;
+  };
+}
+
+export interface SavesReport {
+  items: SaveItem[];
+  copies: SaveCopy[];
+  candidates: SaveCandidate[];
+  added: string[];
+  settings: SaveSettings;
+  /** Une partie est en cours : rien ne peut être remis. */
+  playing: boolean;
+  note: string | null;
+  device: string;
+  /** Copies des autres appareils (même émulateur). */
+  remote: RemoteCopy[];
+  syncDir: string | null;
+  /** Copies en conflit laissées par l'outil de synchronisation (ignorées). */
+  syncConflicts: number;
 }
 
 export const savesApi = {
-  list: (gameId: number) => call<{ items: SaveItem[]; backups: string[] }>("saves_list", { gameId }),
-  backup: (gameId: number) => call<number>("saves_backup", { gameId }),
+  list: (gameId: number) => call<SavesReport>("saves_list", { gameId }),
+  backup: (gameId: number) => call<SaveCopy>("saves_backup", { gameId }),
+  restore: (gameId: number, copyId: string) => call<SavesReport>("saves_restore", { gameId, copyId }),
+  remove: (gameId: number, copyId: string) => call<SavesReport>("saves_delete", { gameId, copyId }),
+  add: (gameId: number, path: string) => call<SavesReport>("saves_add", { gameId, path }),
+  candidate: (gameId: number, path: string, keep: boolean) => call<SavesReport>("saves_candidate", { gameId, path, keep }),
+  forget: (gameId: number, path: string) => call<SavesReport>("saves_forget", { gameId, path }),
   reveal: (gameId: number, path?: string) => call<void>("saves_reveal", { gameId, path: path ?? null }),
+  settings: (settings?: SaveSettings) => call<SaveSettings>("saves_settings", { settings: settings ?? null }),
+  syncCheck: (gameId: number) => call<SyncOffer | null>("saves_sync_check", { gameId }),
+  syncApply: (gameId: number, remoteId: string) => call<SavesReport>("saves_sync_apply", { gameId, remoteId }),
+  syncKeep: (gameId: number, remoteId: string) => call<void>("saves_sync_keep", { gameId, remoteId }),
+  /** Garde la sauvegarde d'ici et range la copie de l'autre appareil dans l'historique. */
+  syncKeepBoth: (gameId: number, remoteId: string) => call<void>("saves_sync_keep_both", { gameId, remoteId }),
+  syncStatus: () => call<SyncStatus>("saves_sync_status"),
+  /** Toutes les sauvegardes trouvées, copiées d'un coup (seulement celles qui ont changé). */
+  backupAll: () => call<{ found: number; copied: number }>("saves_backup_all"),
+  driveConnect: () => call<SyncStatus>("saves_drive_connect"),
+  driveCancel: () => call<void>("saves_drive_cancel"),
+  driveSync: () => call<SyncStatus>("saves_drive_sync"),
+  /** Première synchronisation avec Google Drive terminée (après la connexion). */
+  onDrive: async (cb: () => void): Promise<() => void> => {
+    if (!isTauri()) return () => {};
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen("saves://drive", () => cb());
+  },
+  driveDisconnect: () => call<SyncStatus>("saves_drive_disconnect"),
+  /** Copie automatique faite, ou fichiers à confirmer, pour ce jeu. */
+  onChanged: async (cb: (gameId: number) => void): Promise<() => void> => {
+    if (!isTauri()) return () => {};
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<number>("saves://changed", (e) => cb(e.payload));
+  },
 };
+
+/** Taille lisible (o, Ko, Mo, Go). */
+export function formatSize(n: number): string {
+  if (n < 1024) return `${n} o`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} Ko`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} Mo`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(1)} Go`;
+}
 
 export function formatDuration(seconds: number): string {
   if (seconds > 0 && seconds < 60) return "< 1 min";

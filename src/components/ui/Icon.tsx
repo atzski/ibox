@@ -30,6 +30,16 @@ const PATHS = {
       <path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" />
     </>
   ),
+  // tasse fumante (Soutenir iBox) : anse ronde, deux volutes de vapeur
+  cup: (
+    <>
+      <path className="ibox-facet" d="M5.2 10.4h10.6v3.4a5.3 5.3 0 0 1-10.6 0z" />
+      <path d="M5.2 10.4h10.6v3.4a5.3 5.3 0 0 1-10.6 0z" />
+      <path d="M15.8 11.6h1.3a2.3 2.3 0 0 1 0 4.6h-1.9" />
+      <path d="M8.6 7.6c-.9-1 .9-1.9 0-3M12.4 7.6c-.9-1 .9-1.9 0-3" />
+      <path d="M4.6 20.8h11.8" />
+    </>
+  ),
   trophy: (
     <>
       <path d="M7.5 4.5h9v4.2a4.5 4.5 0 0 1-9 0z" />
@@ -56,6 +66,7 @@ const PATHS = {
   back: <path d="M14.5 5.5 8 12l6.5 6.5" />,
   chevronRight: <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />,
   chevronLeft: <path d="m14.5 5.5-6.5 6.5 6.5 6.5" />,
+  chevronUp: <path d="m5.5 14.5 6.5-6.5 6.5 6.5" />,
   // carnet (manuel du jeu) : couverture, tranche de pages, deux lignes de texte
   manual: (
     <>
@@ -165,6 +176,13 @@ const PATHS = {
       <path d="M5 19.5c1.2-3.3 3.8-5 7-5s5.8 1.7 7 5" />
     </>
   ),
+  // Communauté : bulle qui sourit (yeux en accent circonflexe), corps en facette
+  community: (
+    <>
+      <path className="ibox-facet" d="M12 4c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.1-2.9-.4L5 19.5l1.2-3.4C4.6 14.8 3.5 13 3.5 11c0-3.9 3.8-7 8.5-7z" />
+      <path d="M8.6 10.2 9.8 9l1.2 1.2M13 10.2 14.2 9l1.2 1.2M9.5 13a3 3 0 0 0 5 0" />
+    </>
+  ),
   globe: (
     <>
       <circle cx="12" cy="12" r="8.5" />
@@ -175,6 +193,24 @@ const PATHS = {
     <>
       <circle cx="8" cy="12" r="3.5" />
       <path d="M11.5 12h9M17.5 12v3M20.5 12v2" />
+    </>
+  ),
+  /** maison pleine (facette sur tout le corps) : l'onglet Accueil de l'accueil */
+  homeTab: (
+    <>
+      <path className="ibox-facet" d="M4.5 10.6 12 4.4l7.5 6.2V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19z" />
+      <path d="M4.5 10.6 12 4.4l7.5 6.2V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19z" />
+      <path d="M9.8 20.5v-5.2a1 1 0 0 1 1-1h2.4a1 1 0 0 1 1 1v5.2" />
+    </>
+  ),
+  /** manette pleine (facette sur tout le corps) : l'onglet Consoles de l'accueil */
+  consoles: (
+    <>
+      <path className="ibox-facet" d="M7 8h10a4.5 4.5 0 0 1 4.3 5.8l-.9 3a2.3 2.3 0 0 1-4 .7L15 16H9l-1.4 1.5a2.3 2.3 0 0 1-4-.7l-.9-3A4.5 4.5 0 0 1 7 8z" />
+      <path d="M7 8h10a4.5 4.5 0 0 1 4.3 5.8l-.9 3a2.3 2.3 0 0 1-4 .7L15 16H9l-1.4 1.5a2.3 2.3 0 0 1-4-.7l-.9-3A4.5 4.5 0 0 1 7 8z" />
+      <path d="M8 11v3M6.5 12.5h3" />
+      <circle cx="15.5" cy="11.5" r=".6" fill="currentColor" />
+      <circle cx="17.3" cy="13.3" r=".6" fill="currentColor" />
     </>
   ),
   gamepad: (
@@ -278,6 +314,24 @@ const PATHS = {
       <rect x="4" y="4" width="16" height="16" rx="3" />
       <circle cx="9" cy="9.5" r="1.6" />
       <path d="m4.5 17 5-5 4 4 2-2 4 4" />
+    </>
+  ),
+  marker: (
+    <>
+      <path className="ibox-facet" d="M14 4.5l5.5 5.5-7 7-5.5-5.5z" />
+      <path d="M14 4.5l5.5 5.5-7 7-5.5-5.5zM7 11.5l-2.5 5L7.5 19.5l5-2.5M4.5 16.5L3 20h4" />
+    </>
+  ),
+  eraser: (
+    <>
+      <path className="ibox-facet" d="M13 5l6 6-5.5 5.5-6-6z" />
+      <path d="M13 5l6 6-8 8H7l-3-3a1.4 1.4 0 0 1 0-2zM7.5 10.5l6 6M11 19h9" />
+    </>
+  ),
+  redo: (
+    <>
+      <path d="M19 13a7 7 0 1 1-2.4-5.3" />
+      <path d="M19.5 4v4.5H15" />
     </>
   ),
   dice: (

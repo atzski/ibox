@@ -17,8 +17,8 @@ describe("fondu des rangées de l'accueil", () => {
   });
 
   it("fondu seulement du côté où la rangée continue", () => {
-    expect(rowMask(false, true)).toBe("linear-gradient(to right, black 0, black calc(100% - 48px), transparent 100%)");
-    expect(rowMask(true, false)).toBe("linear-gradient(to right, transparent 0, black 48px, black 100%)");
-    expect(rowMask(true, true)).toContain("transparent 0, black 48px, black calc(100% - 48px), transparent 100%");
+    expect(rowMask(false, true)).toBe("linear-gradient(to right, black 0, black calc(100% - min(5rem, 10%)), transparent 100%)");
+    expect(rowMask(true, false)).toBe("linear-gradient(to right, transparent 0, black min(5rem, 10%), black 100%)");
+    expect(rowMask(true, true)).toContain("transparent 0, black min(5rem, 10%), black calc(100% - min(5rem, 10%)), transparent 100%");
   });
 });

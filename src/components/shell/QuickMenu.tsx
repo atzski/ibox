@@ -27,7 +27,7 @@ export const CONTROLS: { pad: PadKey[]; keys: string; label: string }[] = [
   { pad: ["rsH"], keys: "− / +", label: "Jaquettes : reculer / avancer" },
   { pad: ["start"], keys: "F1", label: "Menu rapide" },
   { pad: ["select"], keys: "/", label: "Recherche" },
-  { pad: ["guide"], keys: "—", label: "Accueil" },
+  { pad: ["guide"], keys: "H", label: "Accueil" },
 ];
 
 /** Aide-mémoire des commandes, avec les boutons de la manette branchée. */
@@ -54,7 +54,7 @@ const DESTINATIONS: { label: string; icon: IconName; route?: Route; action?: "se
   { label: "Toute la collection", icon: "shelf", route: { name: "library", platformId: "all" } },
   { label: "iBox Platforms", icon: "gamepad", route: { name: "platforms" }, needs: "platforms" },
   { label: "Succès", icon: "trophy", route: { name: "achievements" } },
-  { label: "Communauté", icon: "chat", route: { name: "community" } },
+  { label: "Communauté", icon: "community", route: { name: "community" } },
   { label: "SmartConfig", icon: "tune", route: { name: "smartconfig" }, needs: "smartConfig" },
   { label: "Au hasard", icon: "dice", action: "draw" },
   { label: "Recherche", icon: "search", action: "search" },

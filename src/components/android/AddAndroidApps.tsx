@@ -7,6 +7,7 @@ import { addAndroidApps, androidAppsApi, type AndroidAppEntry } from "@/services
 import { sound } from "@/services/sound";
 import { useNav } from "@/app/navigation";
 import { useCapability } from "@/services/capabilities";
+import { humanError } from "@/services/humanError";
 
 /**
  * Choix des applications Android à ajouter à la bibliothèque : les jeux (déclarés comme tels par
@@ -27,7 +28,7 @@ export function AddAndroidAppsModal({ onClose }: { onClose: () => void }) {
     let alive = true;
     androidAppsApi.list().then(
       (list) => alive && setApps(list),
-      (e) => alive && setError(e instanceof Error ? e.message : String(e)),
+      (e) => alive && setError(humanError(e)),
     );
     return () => { alive = false; };
   }, []);
@@ -60,7 +61,7 @@ export function AddAndroidAppsModal({ onClose }: { onClose: () => void }) {
       if (ids.length === 1) go({ name: "game", gameId: `lib-${ids[0]}` });
     } catch (e) {
       sound.play("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     } finally {
       setBusy(false);
     }

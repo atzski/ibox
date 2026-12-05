@@ -4,6 +4,7 @@ import { sound } from "@/services/sound";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { gameArtApi, useGameArtSync, type GameCandidate, type GameLinkStats } from "@/services/platformArt";
+import { humanError } from "@/services/humanError";
 
 const PHASE: Record<string, string> = {
   resolve: "Reconnaissance des jeux",
@@ -43,14 +44,12 @@ export function GamesArtPanel() {
             {stats.notFound ? <span>{` · ${stats.notFound} introuvable${stats.notFound > 1 ? "s" : ""}`}</span> : null}
             {stats.unresolved ? <span>{` · ${stats.unresolved} pas encore cherché${stats.unresolved > 1 ? "s" : ""}`}</span> : null}
             {" · "}
-            <span>{`${stats.iidbImages} image${stats.iidbImages > 1 ? "s" : ""} iiDB`}</span>
+            <span>{`${stats.iidbImages} image${stats.iidbImages > 1 ? "s" : ""} téléchargée${stats.iidbImages > 1 ? "s" : ""}`}</span>
           </span>
         )}
       </div>
       <p className="mt-1 max-w-[58rem] text-[0.82rem] font-semibold text-ink-soft">
-        Complète ce qui manque (jaquette, logo, fond) avec les images iiDB, en préférant celles de la
-        console du jeu. Aucune image existante n'est remplacée : pour en changer une, ouvrez « Illustrations » sur la fiche
-        du jeu, où iiDB apparaît désormais.
+        {"Complète ce qui manque (jaquette, logo, fond) avec les images de la galerie en ligne, en préférant celles de la console du jeu. Aucune image existante n'est remplacée : pour en changer une, ouvrez « Illustrations » sur la fiche du jeu, où elles apparaissent aussi."}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         {sync.running ? (
@@ -140,7 +139,7 @@ function AssociateModal({ onClose }: { onClose: () => void }) {
 
   const next = () => setIndex((i) => i + 1);
   return (
-    <Modal title="Associer des jeux à iiDB" subtitle={cur ? `${index + 1} / ${pending.length} · ${cur.title}` : "Aucun jeu en attente"} onClose={onClose} width="40rem">
+    <Modal title="Associer des jeux au catalogue" subtitle={cur ? `${index + 1} / ${pending.length} · ${cur.title}` : "Aucun jeu en attente"} onClose={onClose} width="40rem">
       {cur ? (
         <>
           <div className="flex gap-2">
@@ -148,11 +147,11 @@ function AssociateModal({ onClose }: { onClose: () => void }) {
               data-focusable
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void gameArtApi.candidates(cur.id, q).then(setCands).catch((err) => setError(String(err)))}
+              onKeyDown={(e) => e.key === "Enter" && void gameArtApi.candidates(cur.id, q).then(setCands).catch((err) => setError(humanError(err)))}
               aria-label="Rechercher un jeu"
               className="h-10 flex-1 rounded-full bg-white px-4 text-[0.9rem] text-ink outline-none focus:ring-2 focus:ring-[var(--accent)]"
             />
-            <Button icon="search" onClick={() => void gameArtApi.candidates(cur.id, q).then(setCands).catch((err) => setError(String(err)))}>
+            <Button icon="search" onClick={() => void gameArtApi.candidates(cur.id, q).then(setCands).catch((err) => setError(humanError(err)))}>
               Rechercher
             </Button>
           </div>

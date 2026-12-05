@@ -20,6 +20,8 @@ export interface PcSyncSummary {
   added: number;
   updated: number;
   uninstalled: number;
+  /** Supprimés du disque : retirés de la collection. */
+  removed: number;
   notInstalled: number;
   family: number;
   newGameIds: number[];
@@ -45,6 +47,8 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export const pcApi = {
   setSteamFolder: (folder: string) => call<void>("pc_set_steam_folder", { folder }),
+  /** Dossier choisi comme dossier de jeux : rangé comme Steam s'il en est un (sinon `null`). */
+  addSteamFolder: (path: string) => call<"root" | "library" | null>("pc_add_steam_folder", { path }),
   setEpicFolder: (folder: string) => call<void>("pc_set_epic_folder", { folder }),
   connectors: () => (isTauri() ? call<PcConnector[]>("pc_connectors") : Promise.resolve([] as PcConnector[])),
   addManual: (exePath: string, title: string) => call<number>("pc_add_manual", { exePath, title }),
@@ -107,8 +111,12 @@ export function pcInstallsOf(game: Game): PcInstall[] {
   return [...(game.pcInstalls ?? [])].sort((a, b) => Number(b.preferred) - Number(a.preferred) || Number(b.installed) - Number(a.installed));
 }
 
-/** Jeu PC masqué : toutes ses installations le sont (outil, logiciel…). */
+/**
+ * Jeu masqué : depuis sa fiche (« Masquer », tout jeu), ou jeu PC dont toutes les
+ * installations le sont (outil, logiciel masqué par version).
+ */
 export function isHidden(game: Game): boolean {
+  if (game.hidden) return true;
   const list = game.pcInstalls ?? [];
   return game.platformId === "pc" && list.length > 0 && list.every((i) => i.hidden);
 }

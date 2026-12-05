@@ -4,6 +4,7 @@ import { scrollerOf } from "./gamepad";
 import { useNav } from "@/app/navigation";
 import { sound } from "@/services/sound";
 import { isConsoleMode } from "@/services/interactionMode";
+import { syncMainInert, trapTab } from "./modalLayer";
 import { findByKey, remember, rememberedIn, restorePlace, ROOT_SELECTOR, type FocusPlace } from "./focusMemory";
 
 /**
@@ -55,6 +56,9 @@ const KEYMAP: Record<string, InputAction> = {
   F1: "menu",
   "/": "search",
   BrowserHome: "home",
+  // Accueil au clavier (Début est pris par « début de la liste »)
+  h: "home",
+  H: "home",
 };
 
 /** Saut horizontal d'une page dans une rangée (étagères de l'accueil, consoles…). */
@@ -109,6 +113,8 @@ class InputControllerImpl {
    */
   private syncLayers(): void {
     const top = this.root();
+    // une couche par-dessus : l'interface principale n'est plus atteignable (souris, Tab, lecteur d'écran)
+    syncMainInert(top);
     const before = this.top;
     if (top === before) return;
     this.top = top;
@@ -429,6 +435,8 @@ class InputControllerImpl {
       const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA");
 
       if (e.key === "Tab" || e.key.startsWith("Arrow")) html.dataset.input = "keyboard";
+      // Tab ne quitte jamais la couche ouverte (assistant, fenêtre, panneau)
+      if (trapTab(this.root(), e)) return;
 
       const action = KEYMAP[e.key];
       if (!action) return;
@@ -474,6 +482,7 @@ class InputControllerImpl {
       });
     });
     this.top = this.root();
+    syncMainInert(this.top);
     layers.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-nav-root", "inert"] });
 
     window.addEventListener("keydown", onKey);

@@ -7,7 +7,7 @@
 
   var P = ytmParse;
   var results = {};
-  var VERSION = 17;
+  var VERSION = 18;
   /** Pages lues au plus pour une playlist (environ 100 titres par page). */
   var MAX_PAGES = 10;
 
@@ -1535,6 +1535,29 @@
     playlists: async function () {
       if (!cfg('LOGGED_IN')) throw new Error('non-connecte');
       return P.playlists(await innertube('browse', { browseId: 'FEmusic_liked_playlists' }));
+    },
+    playlistChoices: async function (a) {
+      if (!cfg('LOGGED_IN')) throw new Error('non-connecte');
+      var videoId = String((a && a.videoId) || '');
+      if (!/^[\w-]{11}$/.test(videoId)) throw new Error('titre-inconnu');
+      var next = a.next;
+      if (!next) return P.playlistChoices(await innertube('playlist/get_add_to_playlist', { videoIds: [videoId] }));
+      var json = next.legacy
+        ? await innertube('browse', {}, '&ctoken=' + encodeURIComponent(next.token) + '&continuation=' + encodeURIComponent(next.token) + '&type=next')
+        : await innertube('browse', { continuation: next.token });
+      return P.playlistChoices(json);
+    },
+    addToPlaylist: async function (a) {
+      if (!cfg('LOGGED_IN')) throw new Error('non-connecte');
+      var videoId = String((a && a.videoId) || '');
+      var playlistId = String((a && a.playlistId) || '').replace(/^VL/, '');
+      if (!/^[\w-]{11}$/.test(videoId) || !/^[\w-]+$/.test(playlistId) || playlistId === 'LM' || playlistId === 'WL') throw new Error('playlist-invalide');
+      var response = await innertube('browse/edit_playlist', {
+        playlistId: playlistId,
+        actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: videoId }]
+      });
+      if (response.status !== 'STATUS_SUCCEEDED') throw new Error('ajout-playlist-refuse');
+      return true;
     },
     playlist: function (a) { return playlistTracks(String((a && a.id) || '')); },
     // une page à la fois : {id} pour la première, puis {next} rendu par la page précédente.

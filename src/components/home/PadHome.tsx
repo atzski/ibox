@@ -368,7 +368,7 @@ function PadFace({ tile }: { tile: Tile }) {
     case "recent":
       return <PadIcon label="Ajoutés récemment" tint="var(--pad-teal)" onOpen={library}><Glyph icon="clock" slot="tileRecent" /></PadIcon>;
     case "favorites":
-      return <PadIcon label="Favoris" tint="var(--pad-yellow)" onOpen={library}><Glyph icon="star" slot="tileFavorites" /></PadIcon>;
+      return <PadIcon label="Favoris" tint="var(--pad-yellow)" onOpen={() => go({ name: "library", platformId: "all", favorites: true })}><Glyph icon="star" slot="tileFavorites" /></PadIcon>;
     case "consoles":
       return <PadIcon label="Consoles" tint="var(--pad-grey)" onOpen={() => setTab("consoles")}><Glyph icon="gamepad" slot="tileConsoles" /></PadIcon>;
     case "lastPlayed": {
@@ -483,19 +483,21 @@ function PadRow({ editing, onFriends, onCommunity, onLibrary, onSearch, onCustom
   return (
     <nav data-nav-group="pad-row" className="ibox-pad-row">
       <PadKey slot="rowFriends" label="Amis" icon="user" color="var(--pad-orange)" onClick={onFriends} badge={waiting} off={editing} />
-      <PadKey slot="rowCommunity" label="Communauté" icon="chat" color="var(--pad-green)" onClick={onCommunity} off={editing} />
+      <PadKey slot="rowCommunity" label="Communauté" icon="community" color="var(--pad-green)" onClick={onCommunity} off={editing} />
       <PadKey slot="rowLibrary" label="Bibliothèque" icon="shelf" color="var(--pad-yellow)" onClick={onLibrary} off={editing} />
       <PadKey slot="rowSearch" label="Rechercher" icon="search" color="var(--pad-blue)" onClick={onSearch} off={editing} />
-      {onCustomize && <PadKey slot="rowCustomize" label={editing ? "Terminé" : "Personnaliser l'accueil"} icon={editing ? "check" : "edit"} color="var(--pad-teal)" onClick={onCustomize} pressed={editing} />}
+      {onCustomize && <PadKey slot="rowCustomize" label={editing ? "Terminé" : "Personnaliser l'accueil"} caption={editing ? "Terminé" : "Personnaliser"} icon={editing ? "check" : "edit"} color="var(--pad-teal)" onClick={onCustomize} pressed={editing} />}
       <PadKey slot="rowSettings" label="Paramètres" icon="gear" color="var(--pad-grey)" onClick={onSettings} off={editing} />
     </nav>
   );
 }
 
-function PadKey({ slot, label, icon, color, onClick, badge, pressed, off }: {
+function PadKey({ slot, label, caption = label, icon, color, onClick, badge, pressed, off }: {
   /** image du pack pour cette touche */
   slot: PackImage;
   label: string;
+  /** libellé court, toujours visible sous la touche */
+  caption?: string;
   icon: IconName;
   color: string;
   onClick: () => void;
@@ -510,7 +512,8 @@ function PadKey({ slot, label, icon, color, onClick, badge, pressed, off }: {
       {/* « Terminé » garde sa coche : l'image du pack dirait encore « Personnaliser » */}
       {art && !pressed ? <img src={art} alt="" draggable={false} className="ibox-pad-key-art" /> : <span className="ibox-pad-key-face"><Icon name={icon} size="2.3rem" /></span>}
       {!!badge && <span className="ibox-pad-badge" data-no-i18n>{badge > 9 ? "9+" : badge}</span>}
-      <span className="ibox-pad-balloon" aria-hidden>{label}</span>
+      {/* libellé visible sous la touche (avant : une bulle seulement au survol ou au focus) */}
+      <span className="ibox-pad-key-caption" aria-hidden>{caption}</span>
     </button>
   );
 }

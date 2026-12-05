@@ -20,22 +20,17 @@ import { sound } from "@/services/sound";
 import { useSettings } from "@/services/settings";
 import { DEFAULT_KEYS } from "@/services/shortcuts";
 import { capabilities, useCapability } from "@/services/capabilities";
+import { Shortcut } from "@/components/ui/Shortcut";
+import { PostComposer } from "@/components/community/PostComposer";
 
 type Tab = "feed" | "mine" | "moderation";
 
 /**
- * Hub de la communauté : le fil des captures et clips partagés par vos amis
- * (et les profils publics), et vos propres captures prises en jeu avec leur raccourci (Alt+X par défaut).
+ * Hub de la communauté : le fil des captures et clips partagés par toute la communauté iBox (amis et profils publics)
+ * (et les profils publics), vos propres captures prises avec le raccourci de l'overlay, et
+ * « Publier » : une capture annotée (dessin, GIF) envoyée au fil.
  */
 export function CommunityScreen() {
-  const [tab, setTab] = useState<Tab>("feed");
-  // Android : rien n'est capturé sur l'appareil, seul le fil des amis reste
-  const local = useCapability("localCaptures");
-  const { role, open: waiting } = useModeration();
-  const shown: Tab = tab === "moderation" && !role ? "feed" : tab;
-  // rôle et suspension suivent le compte connecté ; le fil les relit
-  const account = useInetbox((s) => s.user?.id);
-  useEffect(() => () => useModeration.setState(NO_MODERATION), [account]);
   useScreenChrome({
     title: "Communauté",
     hints: [
@@ -45,43 +40,112 @@ export function CommunityScreen() {
       { keys: ["Échap"], label: "Retour" },
     ],
   });
+  return <CommunityBody />;
+}
+
+/**
+ * Contenu de la Communauté : seul (écran `community`), ou dans l'onglet Communauté de l'accueil
+ * (`embedded` : la page de l'accueil défile déjà et garde ses propres aides).
+ */
+export function CommunityBody({ embedded = false }: { embedded?: boolean }) {
+  const [tab, setTab] = useState<Tab>("feed");
+  // Android : rien n'est capturé sur l'appareil, seul le fil de la communauté reste
+  const local = useCapability("localCaptures");
+  const { role, open: waiting } = useModeration();
+  const shown: Tab = tab === "moderation" && !role ? "feed" : tab;
+  // rôle et suspension suivent le compte connecté ; le fil les relit
+  const account = useInetbox((s) => s.user?.id);
+  useEffect(() => () => useModeration.setState(NO_MODERATION), [account]);
+  // outil de publication : vide (choix de la capture) ou ouvert sur une capture précise
+  const [compose, setCompose] = useState<{ start: LocalCapture | null } | null>(null);
+  const [posted, setPosted] = useState(0);
   return (
-    <div className="h-full overflow-y-auto px-[3rem] pb-10">
+    <div className={embedded ? "px-[3rem] pb-10" : "h-full overflow-y-auto px-[3rem] pb-10"}>
       <div className="mt-2">
         <div className="flex flex-wrap items-end justify-between gap-5">
-          <div>
-            <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={SPRING.smooth}
-              className="font-display text-ink text-[2.3rem] leading-tight font-semibold">Vos meilleurs moments</motion.h1>
-            {!local && (
-              <p className="mt-1 max-w-[36rem] text-[0.95rem] font-semibold text-ink-soft">Les captures et clips partagés par vos amis, et leurs profils publics.</p>
-            )}
-            {local && <p className="mt-1 max-w-[36rem] text-[0.95rem] font-semibold text-ink-soft">
-              À tout moment, appuyez sur <kbd className="rounded-md bg-cream-deep px-1.5 py-0.5 font-extrabold text-ink">Alt</kbd> + <kbd className="rounded-md bg-cream-deep px-1.5 py-0.5 font-extrabold text-ink">E</kbd>: l’overlay iBox fige l’écran ; en pleine partie, il garde aussi les 12 dernières secondes en clip.
-            </p>}
+          <div className="min-w-0">
+            <div className="flex items-center gap-3.5">
+              <motion.span aria-hidden initial={{ opacity: 0, scale: 0.6, rotate: -14 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={SPRING.pop}
+                className="ibox-community-badge grid size-14 shrink-0 place-items-center rounded-2xl bg-[var(--brand)] text-[var(--brand-on)] shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line),0_4px_0_var(--key-line)] [--icon-facet:#ffffffa0]">
+                <Icon name="community" size="2rem" />
+              </motion.span>
+              <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={SPRING.smooth}
+                className="font-display text-ink text-[2.3rem] leading-tight font-semibold">La communauté iBox</motion.h1>
+            </div>
+            <p className="mt-2 max-w-[38rem] text-[0.95rem] font-semibold text-ink-soft">Partagez vos plus beaux moments de jeu avec toute la communauté iBox et réagissez à ceux des autres joueurs.</p>
+            <div className="mt-3 flex flex-wrap items-center gap-2.5">
+              <FriendsHere />
+              {local && <OverlayLine />}
+            </div>
           </div>
+          <div className="flex flex-wrap items-center gap-3">
+          {local && <Button variant="primary" icon="plus" onClick={() => { sound.play("open"); setCompose({ start: null }); }}>Publier</Button>}
           {(local || role) && <Segmented<Tab>
             label="Communauté"
             value={shown}
             onChange={(v) => { sound.play("tab"); setTab(v); }}
             options={[
-              { value: "feed", label: "Fil des amis", icon: "globe" },
+              { value: "feed", label: "Fil de la communauté", icon: "community" },
               ...(local ? [{ value: "mine" as const, label: "Mes captures", icon: "front" as const }] : []),
               ...(role ? [{ value: "moderation" as const, label: waiting > 0 ? `Modération (${waiting})` : "Modération", icon: "alert" as const }] : []),
             ]}
           />}
+          </div>
         </div>
       </div>
       <SuspensionNotice />
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={shown} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={TWEEN.fast}>
-          {shown === "feed" ? <Feed onMine={local ? () => setTab("mine") : undefined} /> : shown === "mine" ? <Mine /> : <ModerationPanel />}
+          {shown === "feed" ? <Feed version={posted} onMine={local ? () => setTab("mine") : undefined} /> : shown === "mine" ? <Mine onCompose={(c) => setCompose({ start: c })} /> : <ModerationPanel />}
         </motion.div>
       </AnimatePresence>
+      {compose && (
+        <PostComposer start={compose.start} onClose={() => setCompose(null)}
+          onPosted={() => { setCompose(null); setTab("feed"); setPosted((n) => n + 1); }} />
+      )}
+      {posted > 0 && <Burst key={posted} />}
     </div>
   );
 }
 
-function Feed({ onMine }: { onMine?: () => void }) {
+/**
+ * Comment capturer (C5) : le raccourci réel de l'overlay et la durée réelle des clips, lus dans
+ * les réglages, jamais écrits en dur.
+ */
+function OverlayLine() {
+  const enabled = useSettings((s) => s.captureHotkey !== false);
+  const keys = useSettings((s) => s.captureKeys ?? DEFAULT_KEYS.capture);
+  const chip = "flex items-center gap-2 rounded-full bg-[var(--ibox-white)] px-3.5 py-1.5 text-[0.88rem] font-bold text-ink shadow-xs ring-1 ring-ink/5";
+  if (!enabled) return <span className={chip}><Icon name="image" size="1.1em" />Le raccourci de l’overlay est désactivé : Paramètres › Système › Overlay et clips.</span>;
+  return (
+    <span className={chip}>
+      <Icon name="image" size="1.1em" className="text-accent-text" />
+      Capturer un moment
+      <Shortcut combo={keys} />
+    </span>
+  );
+}
+
+/** Les amis du joueur en petite grappe de visages, ceux en ligne d'abord ; rien sans amis. */
+function FriendsHere() {
+  const friends = useInetbox((s) => s.friends);
+  const user = useInetbox((s) => s.user);
+  if (!user) return null;
+  const online = friends.filter((f) => f.status !== "offline");
+  const shown = [...online, ...friends.filter((f) => f.status === "offline")].slice(0, 5);
+  if (shown.length === 0) return null;
+  return (
+    <span className="flex items-center rounded-full bg-[var(--ibox-white)] p-1 shadow-xs ring-1 ring-ink/5">
+      {shown.map((f, i) => (
+        <span key={f.id} className="relative shrink-0 rounded-full bg-[var(--ibox-white)] ring-2 ring-[var(--ibox-white)]" style={{ marginLeft: i ? -8 : 0, zIndex: shown.length - i }}>
+          <Avatar size={28} name={f.displayName} choice={f.avatar ?? null} className={f.status === "offline" ? "grayscale-[0.7] brightness-90" : ""} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function Feed({ onMine, version = 0 }: { onMine?: () => void; version?: number }) {
   const user = useInetbox((s) => s.user);
   const blocks = useInetbox((s) => s.blocks);
   const { supported, role } = useModeration();
@@ -105,7 +169,8 @@ function Feed({ onMine }: { onMine?: () => void }) {
     if (!user) return;
     setError(null);
     community.feed().then(setItems).catch((e) => setError((e as { message?: string }).message ?? "Fil indisponible."));
-  }, [user]);
+    // `version` : une publication vient de partir, le fil se relit
+  }, [user, version]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(load, [load]);
   // arrivée depuis une mention : la publication s'ouvre d'elle-même
   useEffect(() => {
@@ -119,7 +184,7 @@ function Feed({ onMine }: { onMine?: () => void }) {
 
   if (!user) {
     return (
-      <Empty icon="globe" title="Connectez-vous à iNetbox" body="Le fil montre les captures partagées par vos amis et les profils publics.">
+      <Empty icon="globe" title="Connectez-vous à iNetbox" body="Le fil montre les captures et clips partagés par toute la communauté iBox.">
         <Button variant="primary" icon="user" onClick={() => useInetbox.getState().show()}>Se connecter</Button>
       </Empty>
     );
@@ -134,7 +199,7 @@ function Feed({ onMine }: { onMine?: () => void }) {
   }
   if (items.length === 0) {
     return (
-      <Empty icon="sparkle" title="Le fil est encore vide" body={onMine ? "Partagez votre première capture, ou invitez vos amis à partager les leurs." : "Les captures que vos amis partagent apparaîtront ici."}>
+      <Empty icon="sparkle" title="Le fil est encore vide" body={onMine ? "Partagez votre première capture avec la communauté iBox." : "Les captures partagées par la communauté iBox apparaîtront ici."}>
         {onMine && <Button variant="primary" icon="front" onClick={onMine}>Mes captures</Button>}
       </Empty>
     );
@@ -229,7 +294,7 @@ function SharedCard({ item, index, people, onOpen, onReact }: { item: SharedCapt
   );
 }
 
-function Mine() {
+function Mine({ onCompose }: { onCompose: (capture: LocalCapture) => void }) {
   const captureKeys = useSettings((s) => s.captureKeys ?? DEFAULT_KEYS.capture);
   const user = useInetbox((s) => s.user);
   const [items, setItems] = useState<LocalCapture[] | null>(null);
@@ -277,7 +342,7 @@ function Mine() {
               try {
                 await captures.share(open.name, caption, mentionIds(caption, picked.current));
                 sound.play("select");
-                setStatus("Partagé avec vos amis !");
+                setStatus("Partagé avec la communauté !");
                 setCelebrate((n) => n + 1);
                 loadQuota();
               } catch (err) {
@@ -296,11 +361,12 @@ function Mine() {
                 <MentionField value={caption} onChange={setCaption} onPick={(f) => picked.current.set(f.id, f.displayName)} maxLength={200}
                   placeholder="Un mot sur ce moment… (@ pour identifier un ami)" label="Légende" />
               </div>
-              <Button type="submit" variant="primary" icon="globe" disabled={busy || full || status === "Partagé avec vos amis !"}>{busy ? "Envoi…" : status === "Partagé avec vos amis !" ? "Partagé" : "Partager"}</Button>
+              <Button type="submit" variant="primary" icon="globe" disabled={busy || full || status === "Partagé avec la communauté !"}>{busy ? "Envoi…" : status === "Partagé avec la communauté !" ? "Partagé" : "Partager"}</Button>
             </form>
           ) : (
-            <Button icon="user" onClick={() => useInetbox.getState().show()}>Se connecter pour partager</Button>
+            <Button icon="user" onClick={() => useInetbox.getState().show()}>Se connecter</Button>
           )}
+          {open.kind !== "clip" && <Button icon="marker" onClick={() => { const c = open; setOpen(null); onCompose(c); }}>Dessiner dessus</Button>}
           <Button icon="x" onClick={async () => {
             await captures.remove(open.name).catch(() => undefined);
             setOpen(null);
@@ -312,7 +378,7 @@ function Mine() {
           <AnimatePresence>
             {status && (
               <motion.p key={status} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-                className={`w-full text-[0.9rem] font-extrabold ${status === "Partagé avec vos amis !" ? "text-mint-deep" : "text-peach-deep"}`}>
+                className={`w-full text-[0.9rem] font-extrabold ${status === "Partagé avec la communauté !" ? "text-mint-deep" : "text-peach-deep"}`}>
                 {status}
               </motion.p>
             )}

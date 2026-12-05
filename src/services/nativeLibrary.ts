@@ -1,4 +1,4 @@
-import { tr } from "@/i18n";
+import { defaultLang, tr } from "@/i18n";
 import { isTauri } from "./native";
 import { useSettings } from "./settings";
 import type { MediaRef } from "./metadata";
@@ -81,6 +81,8 @@ export interface GameRowDto {
   pcInstalls: import("@/domain/types").PcInstall[];
   /** Version regroupée sous une autre fiche. */
   variantOf: number | null;
+  /** Masqué par l'utilisateur depuis sa fiche. */
+  hidden?: boolean;
 }
 
 export interface ScanProgress {
@@ -161,13 +163,15 @@ export const nativeLibrary = {
   removeMissingGame: (id: number) => call<void>("library_remove_missing", { id }),
   listGames: () => call<GameRowDto[]>("library_list"),
   // langue de l'interface : nom des jeux PS5 (param.json en donne plusieurs)
-  scan: (folderIds?: number[]) => call<ScanSummary>("library_scan", { folderIds: folderIds ?? null, lang: useSettings.getState().language ?? "fr" }),
+  scan: (folderIds?: number[]) => call<ScanSummary>("library_scan", { folderIds: folderIds ?? null, lang: useSettings.getState().language ?? defaultLang() }),
   cancelScan: () => call<void>("library_scan_cancel"),
   isoQueue: () => call<IsoQueueDto>("iso_queue"),
   /** Range des .iso en attente dans une console (null : « ce n'est pas un jeu ») ; renvoie les jeux créés. */
   isoAssign: (paths: string[], platformId: string | null) => call<number[]>("iso_assign", { paths, platformId }),
   isoRestoreIgnored: () => call<number>("iso_restore_ignored"),
   setFavorite: (id: number, favorite: boolean) => call<void>("game_set_favorite", { id, favorite }),
+  /** Masque un jeu (et ses versions regroupées) ou le réaffiche. */
+  setHidden: (id: number, hidden: boolean) => call<void>("game_set_hidden", { id, hidden }),
   updateGame: (id: number, patch: GamePatch) => call<void>("game_update", { id, patch }),
   /** Regroupe `other` (et ses versions) sous la fiche `keep` ; renvoie la fiche principale. */
   linkVariant: (keep: number, other: number) => call<number>("game_link_variant", { keep, other }),

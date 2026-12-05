@@ -27,6 +27,7 @@ import { PLATFORMS } from "@/domain/platforms";
 import { sound } from "@/services/sound";
 import { POKEMON, SHOWDOWN, pokemonImages } from "@/content/decorations";
 import { platformOnDevice } from "@/services/capabilities";
+import { humanError } from "@/services/humanError";
 
 /**
  * Collections sur l'accueil en cases : chaque collection (ou décoration) est une case
@@ -338,7 +339,7 @@ function CollectionEditor({ collection, games, onClose }: { collection: Collecti
       saved();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(humanError(err));
     } finally { submitting.current = false; setSaving(false); }
   };
   const iconMode = Boolean(style.iconStamp || images.icon);
@@ -544,7 +545,7 @@ function CollectionEditor({ collection, games, onClose }: { collection: Collecti
                     await remove(collection.id);
                     onClose();
                   } catch (err) {
-                    setError(err instanceof Error ? err.message : String(err));
+                    setError(humanError(err));
                     setDeleting(false);
                   }
                 }}
@@ -645,6 +646,9 @@ function CollectionShelf({ collection, games, returnGameId, onClose }: { collect
   return createPortal(
     <motion.div
       {...navRoot}
+      role="dialog"
+      aria-modal="true"
+      aria-label={collection.name}
       // écran plus large que le 21:9 : l'étagère garde la largeur de la scène de l'interface
       className="fixed inset-0 z-40 flex flex-col bg-cream p-6 px-[calc(var(--stage-inset)+1.5rem)]"
       initial={{ opacity: 0, scale: 0.98 }}
@@ -741,7 +745,7 @@ function ArtSearch({ kind, onPicked }: { kind: "logo" | "hero"; onPicked: (image
   const run = async <T,>(f: () => Promise<T>) => {
     setBusy(true);
     setError(null);
-    try { return await f(); } catch (e) { setError(String(e)); } finally { setBusy(false); }
+    try { return await f(); } catch (e) { setError(humanError(e)); } finally { setBusy(false); }
   };
   const search = () => run(async () => {
     setPics(null);
@@ -824,7 +828,7 @@ function IconSearch({ onPicked }: { onPicked: (image: Pic) => void }) {
   const run = async (f: () => Promise<void>) => {
     setBusy(true);
     setError(null);
-    try { await f(); } catch (e) { setError(String(e)); } finally { setBusy(false); }
+    try { await f(); } catch (e) { setError(humanError(e)); } finally { setBusy(false); }
   };
   const search = () => {
     if (busy || !q.trim()) return;
@@ -1195,8 +1199,11 @@ function PokemonPicker({ onPicked }: { onPicked: (url: string) => void }) {
 /** Recherches proposées : des personnages de jeux qui rendent bien en sticker. */
 const GIPHY_IDEAS = ["Kirby", "Mario", "Yoshi", "Sonic", "Pac-Man", "Link Zelda", "Pikachu", "Donkey Kong", "Mega Man", "Minecraft", "Among Us", "Pixel art"];
 
-/** Stickers GIPHY : GIF animés détourés, tout public, avec la clé du joueur (Paramètres › Accueil). */
-function GiphyPicker({ onPicked }: { onPicked: (url: string) => void }) {
+/**
+ * Stickers GIPHY : GIF animés détourés, tout public, avec la clé du joueur (Paramètres › Accueil).
+ * Sert aussi aux GIF posés sur une publication de la Communauté (`columns` : grille plus étroite).
+ */
+export function GiphyPicker({ onPicked, columns = 6, fieldClassName = "bg-white" }: { onPicked: (url: string) => void; columns?: number; fieldClassName?: string }) {
   const [q, setQ] = useState("");
   const [found, setFound] = useState<{ url: string; thumb: string }[] | null>(null);
   const [next, setNext] = useState<number | null>(null);
@@ -1207,7 +1214,7 @@ function GiphyPicker({ onPicked }: { onPicked: (url: string) => void }) {
   const run = async (f: () => Promise<void>) => {
     setBusy(true);
     setError(null);
-    try { await f(); } catch (e) { setError(String(e)); } finally { setBusy(false); }
+    try { await f(); } catch (e) { setError(humanError(e)); } finally { setBusy(false); }
   };
   type GiphyPage = { stickers: { url: string; thumb: string }[]; next: number | null };
   const search = (text: string) => {
@@ -1249,7 +1256,7 @@ function GiphyPicker({ onPicked }: { onPicked: (url: string) => void }) {
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); search(q); } }}
           placeholder="Personnage ou jeu (ex. Kirby, Sonic, Pac-Man)"
           aria-label="Chercher un sticker"
-          className="ibox-focusable h-10 min-w-0 flex-1 rounded-full bg-white px-4 font-bold text-ink [--ring-radius:999px]"
+          className={`ibox-focusable h-10 min-w-0 flex-1 rounded-full px-4 font-bold text-ink [--ring-radius:999px] ${fieldClassName}`}
         />
         <Button type="button" icon="search" disabled={busy || !q.trim()} onClick={() => search(q)}>Chercher</Button>
       </div>
@@ -1260,7 +1267,8 @@ function GiphyPicker({ onPicked }: { onPicked: (url: string) => void }) {
       {error && <p role="alert" className="text-[0.8rem] font-bold text-peach-deep">{error}</p>}
       {found && (found.length === 0 ? <p className="text-[0.85rem] text-ink-soft">Aucun sticker trouvé.</p> : (
         <div
-          className="grid max-h-[22rem] grid-cols-6 content-start gap-2 overflow-y-auto p-0.5"
+          className="grid max-h-[22rem] content-start gap-2 overflow-y-auto p-0.5"
+          style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
           onScroll={(e) => { const el = e.currentTarget; if (el.scrollHeight - el.scrollTop - el.clientHeight < 240) void loadMore(); }}
         >
           {found.map((st) => (
@@ -1374,7 +1382,7 @@ function DecorEditor({ decor, onClose }: { decor: Collection | null; onClose: ()
       onClose();
     } catch (err) {
       if (created !== undefined) await remove(created).catch(() => undefined);
-      setError(err instanceof Error ? err.message : String(err));
+      setError(humanError(err));
       sound.play("error");
     } finally { setSaving(false); }
   };
@@ -1412,7 +1420,7 @@ function DecorEditor({ decor, onClose }: { decor: Collection | null; onClose: ()
             confirm ? (
               <Button type="button" icon="trash" cue="back" disabled={saving} onClick={async () => {
                 setSaving(true);
-                try { await remove(decor.id); onClose(); } catch (err) { setError(String(err)); setSaving(false); }
+                try { await remove(decor.id); onClose(); } catch (err) { setError(humanError(err)); setSaving(false); }
               }}>Confirmer la suppression</Button>
             ) : <Button type="button" icon="trash" cue="back" onClick={() => setConfirm(true)}>Retirer</Button>
           ) : <span />}

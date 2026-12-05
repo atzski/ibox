@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { COLLECTION_COLORS, matchesSmartRule, useCollections, useCollectionStyles } from "@/services/extras";
 import { sound } from "@/services/sound";
+import { humanError } from "@/services/humanError";
 
 /** Ranger un jeu dans ses collections (cases à cocher) ou en créer une. */
 export function CollectionsModal({ game, onClose }: { game: Game; onClose: () => void }) {
@@ -20,7 +21,7 @@ export function CollectionsModal({ game, onClose }: { game: Game; onClose: () =>
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
       sound.play("error");
     }
   };

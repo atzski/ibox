@@ -10,10 +10,12 @@ import { isTauri } from "./native";
  */
 export const PROFILE_PREF_KEYS = [
   "theme", "appTheme", "themePack", "themePackDark", "themePackTheme", "paletteBeforePack", "uiScale", "motion", "animatedBackground", "backgroundStyle", "customBackground", "backdropVisibility", "clearSheet",
-  "homeBackground", "homeBlocks", "homeLayout", "libraryView", "gridDensity", "coverZoom", "librarySort", "consoleFrames", "classicCases",
+  "homeBackground", "collectionBackground", "homeBlocks", "homeLayout", "libraryView", "coverZoom", "librarySort", "consoleFrames", "classicCases",
   "avatarFavorites", "riotAvatars", "raUsername", "soundEnabled", "soundVolume",
   "ambienceEnabled", "ambienceVolume", "jingleVolume", "gameSounds", "clock12h", "friendAlerts",
   "doNotDisturb", "downloadPopups", "favorites", "launchAnimation", "discordPresence",
+  // carte suivie par le compte iNetbox du joueur (services/profileSync.ts)
+  "profileCardUpdatedAt", "profileCardAccount",
 ] as const satisfies readonly (keyof SettingsState)[];
 export type ProfilePrefs = Partial<Pick<SettingsState, (typeof PROFILE_PREF_KEYS)[number]>>;
 
@@ -58,6 +60,7 @@ function activeCard(): LocalProfile {
     platform: s.profilePlatform,
     game: s.profileGame,
     featuredGames: s.profileFeaturedGames,
+    favoriteCovers: s.profileFavoriteCovers,
     prefs: pickPrefs(s),
   };
 }
@@ -95,6 +98,7 @@ export async function switchProfile(id: string): Promise<void> {
     profilePlatform: next.platform,
     profileGame: next.game,
     profileFeaturedGames: next.featuredGames,
+    profileFavoriteCovers: next.favoriteCovers,
   });
   if (!same) {
     const { useInetbox } = await import("./inetbox");

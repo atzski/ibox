@@ -47,6 +47,8 @@ impl Active {
 static ACTIVE: Mutex<Option<HashMap<String, Arc<Active>>>> = Mutex::new(None);
 /// Dernier catalogue lu (l'installation reprend son entrée).
 static CATALOG: Mutex<Vec<catalog::Entry>> = Mutex::new(Vec::new());
+/// Versions retirées par leur éditeur, lues avec le catalogue.
+static REVOKED: Mutex<Vec<catalog::Revoked>> = Mutex::new(Vec::new());
 /// Une seule installation à la fois.
 static BUSY: Mutex<()> = Mutex::new(());
 /// Langue et thème d'iBox (`plugins_look`), passés aux pages des plugins à leur ouverture.
@@ -144,6 +146,8 @@ pub struct InstalledView {
     pub version: String,
     pub enabled: bool,
     pub granted: Vec<String>,
+    /// Version retirée par son éditeur : désactivée, à mettre à jour ou désinstaller.
+    pub revoked: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -153,6 +157,8 @@ pub struct AvailableView {
     pub notes: String,
     pub size: u64,
     pub compatible: bool,
+    /// Permissions annoncées par le catalogue pour cette version (affichées avant l'installation).
+    pub permissions: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -291,8 +297,37 @@ fn newer(a: &str, b: &str) -> bool {
     matches!((manifest::parse_version(a), manifest::parse_version(b)), (Some(x), Some(y)) if x > y)
 }
 
+fn available_view(e: &catalog::Entry) -> AvailableView {
+    AvailableView { version: e.version.clone(), notes: e.notes.clone(), size: e.size, compatible: compatible(e), permissions: e.permissions.clone() }
+}
+
+fn cached_revoked() -> Vec<catalog::Revoked> {
+    REVOKED.lock().map(|r| r.clone()).unwrap_or_default()
+}
+
+/// Désactive les plugins installés dont la version est retirée par son éditeur.
+fn disable_revoked(app: &AppHandle) {
+    let revoked = cached_revoked();
+    let Some(root) = root(app) else { return };
+    let mut reg = Registry::load(&root);
+    let hit: Vec<String> = reg.plugins.iter().filter(|(id, p)| p.enabled && catalog::is_revoked(&revoked, id, &p.version)).map(|(id, _)| id.clone()).collect();
+    if hit.is_empty() {
+        return;
+    }
+    for id in &hit {
+        if let Some(p) = reg.plugins.get_mut(id) {
+            p.enabled = false;
+        }
+        host::stop(app, id);
+    }
+    if reg.save(&root).is_ok() {
+        changed(app);
+    }
+}
+
 fn list_view(app: &AppHandle, entries: &[catalog::Entry], catalog_error: Option<String>) -> PluginList {
     let root = root(app);
+    let revoked = cached_revoked();
     let reg = root.as_deref().map(Registry::load).unwrap_or_default();
     let mut out: Vec<PluginView> = Vec::new();
     for (id, p) in &reg.plugins {
@@ -309,9 +344,9 @@ fn list_view(app: &AppHandle, entries: &[catalog::Entry], catalog_error: Option<
             author: catalog::Author { name: entry.map(|e| e.author.name.clone()).unwrap_or_else(|| m.author.name.clone()), inetbox: m.author.inetbox.clone().or_else(|| entry.and_then(|e| e.author.inetbox.clone())), username: m.author.username.clone() },
             permissions: m.permissions.clone(),
             icon: dir.as_deref().and_then(icon_of).or_else(|| entry.and_then(|e| e.icon.clone())),
-            installed: Some(InstalledView { version: p.version.clone(), enabled: p.enabled, granted: p.granted.clone() }),
+            installed: Some(InstalledView { version: p.version.clone(), enabled: p.enabled, granted: p.granted.clone(), revoked: catalog::is_revoked(&revoked, id, &p.version) }),
             update: entry.is_some_and(|e| newer(&e.version, &p.version) && compatible(e)),
-            available: entry.map(|e| AvailableView { version: e.version.clone(), notes: e.notes.clone(), size: e.size, compatible: compatible(e) }),
+            available: entry.map(available_view),
             screen: m.screen.as_ref().map(|s| s.title.clone().unwrap_or_else(|| m.name.clone())),
         });
     }
@@ -324,7 +359,7 @@ fn list_view(app: &AppHandle, entries: &[catalog::Entry], catalog_error: Option<
             permissions: e.permissions.clone(),
             icon: e.icon.clone(),
             installed: None,
-            available: Some(AvailableView { version: e.version.clone(), notes: e.notes.clone(), size: e.size, compatible: compatible(e) }),
+            available: Some(available_view(e)),
             update: false,
             screen: None,
             i18n: e.i18n.clone(),
@@ -346,8 +381,12 @@ pub async fn plugins_list(app: AppHandle, refresh: Option<bool>) -> Result<Plugi
             match catalog::fetch() {
                 Ok(list) => {
                     if let Ok(mut c) = CATALOG.lock() {
-                        *c = list;
+                        *c = list.entries;
                     }
+                    if let Ok(mut r) = REVOKED.lock() {
+                        *r = list.revoked;
+                    }
+                    disable_revoked(&app);
                 }
                 Err(e) => error = Some(e),
             }
@@ -359,21 +398,42 @@ pub async fn plugins_list(app: AppHandle, refresh: Option<bool>) -> Result<Plugi
 }
 
 /// Installe (ou met à jour) un plugin du catalogue : téléchargement, vérification, extraction,
-/// puis activation avec les permissions du manifeste (affichées avant par l'interface).
+/// puis activation. Le manifeste signé ne peut demander que des permissions annoncées par le
+/// catalogue ; sont accordées celles déjà accordées et celles que l'utilisateur vient
+/// d'accepter (`accepted`, affichées avant par l'interface). Une nouvelle permission d'une
+/// mise à jour non acceptée reste en attente (`plugins_grant`).
 #[tauri::command]
-pub async fn plugins_install(app: AppHandle, id: String) -> Result<PluginList, String> {
+pub async fn plugins_install(app: AppHandle, id: String, accepted: Option<Vec<String>>) -> Result<PluginList, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _busy = BUSY.lock().map_err(|_| "Installation déjà en cours.")?;
         let entry = cached_catalog().into_iter().find(|e| e.id == id).ok_or("Plugin absent du catalogue.")?;
         let root = root(&app).ok_or("Dossier des plugins indisponible.")?;
+        let before = Registry::load(&root).plugins.get(&entry.id).cloned();
+        if let Some(b) = &before {
+            // refusé avant le téléchargement ; `install` le vérifie aussi
+            if install::older(&entry.version, &b.version) {
+                return Err("Cette version est plus ancienne que celle installée.".into());
+            }
+        }
         let bytes = catalog::download(&entry)?;
-        let exp = install::Expected { id: &entry.id, version: &entry.version, sha256: &entry.sha256, signature: &entry.signature, publisher: &entry.publisher };
+        let exp = install::Expected {
+            id: &entry.id,
+            version: &entry.version,
+            sha256: &entry.sha256,
+            signature: &entry.signature,
+            publisher: &entry.publisher,
+            permissions: &entry.permissions,
+            installed: before.as_ref().map(|b| b.version.as_str()),
+        };
         let m = install::install(&root, &bytes, &exp, env!("CARGO_PKG_VERSION"))?;
         let mut reg = Registry::load(&root);
-        let was_enabled = reg.plugins.get(&m.id).map(|p| p.enabled).unwrap_or(true);
+        let previous = reg.plugins.get(&m.id).map(|p| p.granted.clone()).unwrap_or_default();
+        // une version retirée désactivée revient activée par sa mise à jour
+        let was_enabled = reg.plugins.get(&m.id).map(|p| p.enabled || catalog::is_revoked(&cached_revoked(), &m.id, &p.version)).unwrap_or(true);
+        let granted = install::grant(&m.permissions, &previous, &accepted.unwrap_or_default());
         reg.plugins.insert(
             m.id.clone(),
-            registry::Installed { version: m.version.clone(), enabled: was_enabled, granted: m.permissions.clone(), publisher: entry.publisher.clone(), installed_at: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) },
+            registry::Installed { version: m.version.clone(), enabled: was_enabled, granted, publisher: entry.publisher.clone(), installed_at: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) },
         );
         // le plugin en place est arrêté avant la bascule de version
         host::stop(&app, &m.id);
@@ -392,11 +452,35 @@ pub async fn plugins_set_enabled(app: AppHandle, id: String, enabled: bool) -> R
         let root = root(&app).ok_or("Dossier des plugins indisponible.")?;
         let mut reg = Registry::load(&root);
         let p = reg.plugins.get_mut(&id).ok_or("Plugin non installé.")?;
+        if enabled && catalog::is_revoked(&cached_revoked(), &id, &p.version) {
+            return Err("Cette version a été retirée par son éditeur.".into());
+        }
         p.enabled = enabled;
         reg.save(&root)?;
         if !enabled {
             host::stop(&app, &id);
         }
+        changed(&app);
+        Ok(list_view(&app, &cached_catalog(), None))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Accorde des permissions qu'un plugin installé demande et que l'utilisateur vient
+/// d'accepter (« Nouvelles permissions » après une mise à jour). Seules celles de son
+/// manifeste peuvent l'être.
+#[tauri::command]
+pub async fn plugins_grant(app: AppHandle, id: String, permissions: Vec<String>) -> Result<PluginList, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _busy = BUSY.lock().map_err(|_| "Installation en cours.")?;
+        let root = root(&app).ok_or("Dossier des plugins indisponible.")?;
+        let mut reg = Registry::load(&root);
+        let p = reg.plugins.get_mut(&id).ok_or("Plugin non installé.")?;
+        let m = load_manifest(&install::version_dir(&root, &id, &p.version)).ok_or("Plugin non installé.")?;
+        p.granted = install::grant(&m.permissions, &p.granted, &permissions);
+        host::stop(&app, &id);
+        reg.save(&root)?;
         changed(&app);
         Ok(list_view(&app, &cached_catalog(), None))
     })

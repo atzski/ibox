@@ -200,23 +200,63 @@ pub fn windows_tool(rel: &str) -> std::path::PathBuf {
 /// (Explorateur sous Windows, `xdg-open` sous Linux). La cible est passée comme un seul
 /// argument : aucun interpréteur de commandes.
 pub fn open_target(target: impl AsRef<std::ffi::OsStr>) -> Result<(), String> {
+    // Une adresse longue (connexion Google : plus de 260 caractères) est prise par
+    // l'Explorateur pour un chemin trop long, et il ouvre « Documents » : les adresses
+    // passent par le gestionnaire de protocoles de Windows, sans limite de longueur.
     #[cfg(windows)]
-    let mut cmd = std::process::Command::new(windows_tool("explorer.exe"));
+    let mut cmd = if is_web_address(target.as_ref()) {
+        let mut c = std::process::Command::new(windows_tool(r"System32\rundll32.exe"));
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else {
+        std::process::Command::new(windows_tool("explorer.exe"))
+    };
     #[cfg(not(windows))]
     let mut cmd = std::process::Command::new("xdg-open");
     cmd.arg(target).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// Montre un fichier dans le gestionnaire de fichiers (sélectionné sous Windows ;
-/// sous Linux, son dossier est ouvert, faute de sélection standard).
+/// Adresse web (`http://` ou `https://`), sans espace ni guillemet.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_web_address(target: &std::ffi::OsStr) -> bool {
+    let t = target.to_string_lossy().to_ascii_lowercase();
+    (t.starts_with("https://") || t.starts_with("http://")) && !t.contains([' ', '"'])
+}
+
+/// Chemin écrit à la manière du système (séparateurs `\` sous Windows, sans préfixe `\\?\`),
+/// remonté jusqu'au premier élément qui existe : l'Explorateur ouvre « Documents » à la
+/// place d'un chemin qu'il ne comprend pas.
+fn native_existing(path: &std::path::Path) -> std::path::PathBuf {
+    let text = path.to_string_lossy();
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    let mut p: std::path::PathBuf = std::path::Path::new(text).components().collect();
+    while !p.exists() {
+        match p.parent() {
+            Some(parent) if parent != p => p = parent.to_path_buf(),
+            _ => break,
+        }
+    }
+    p
+}
+
+/// Montre un emplacement dans le gestionnaire de fichiers : un dossier est ouvert, un
+/// fichier est sélectionné dans le sien (sous Linux, son dossier est ouvert, faute de
+/// sélection standard).
 pub fn reveal(path: &std::path::Path) -> Result<(), String> {
+    let path = native_existing(path);
+    if path.is_dir() {
+        return open_target(&path);
+    }
     #[cfg(windows)]
     {
-        std::process::Command::new(windows_tool("explorer.exe")).arg(format!("/select,{}", path.display())).spawn().map(|_| ()).map_err(|e| e.to_string())
+        // `/select,"chemin"` tel quel : entouré de guillemets en entier (ce que fait `arg`
+        // dès qu'il y a une espace), l'Explorateur ne le comprend pas et ouvre « Documents »
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new(windows_tool("explorer.exe")).raw_arg(format!("/select,\"{}\"", path.display())).spawn().map(|_| ()).map_err(|e| e.to_string())
     }
     #[cfg(not(windows))]
     {
-        open_target(path.parent().unwrap_or(path))
+        open_target(path.parent().unwrap_or(&path))
     }
 }
 
@@ -606,6 +646,27 @@ mod autostart_window_tests {
         assert!(flag.exists());
         super::write_flag(&flag, false).unwrap();
         assert!(!flag.exists());
+    }
+
+    #[test]
+    fn emplacement_montre_tel_que_l_explorateur_le_comprend() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Mes sauvegardes").join("jeu");
+        std::fs::create_dir_all(&dir).unwrap();
+        // séparateurs mélangés et dossier disparu : on remonte au premier qui existe
+        let mixed = std::path::PathBuf::from(format!("{}/Mes sauvegardes/jeu/disparu/x.sav", tmp.path().display()));
+        let got = super::native_existing(&mixed);
+        assert_eq!(got, dir);
+        #[cfg(windows)]
+        assert!(!got.to_string_lossy().contains('/'));
+    }
+
+    #[test]
+    fn adresses_longues_hors_de_l_explorateur() {
+        let long = format!("https://accounts.google.com/o/oauth2/v2/auth?client_id={}&scope=x", "a".repeat(300));
+        assert!(super::is_web_address(std::ffi::OsStr::new(&long)));
+        assert!(!super::is_web_address(std::ffi::OsStr::new(r"C:\Users\x\Saves")));
+        assert!(!super::is_web_address(std::ffi::OsStr::new("https://a b")));
     }
 }
 

@@ -12,8 +12,10 @@ export interface PluginView {
   author: PluginAuthor;
   permissions: string[];
   icon?: string | null;
-  installed?: { version: string; enabled: boolean; granted: string[] } | null;
-  available?: { version: string; notes: string; size: number; compatible: boolean } | null;
+  /** `permissions` (plus haut) : celles du manifeste installé ; `granted` : celles accordées. */
+  installed?: { version: string; enabled: boolean; granted: string[]; revoked?: boolean } | null;
+  /** `permissions` : celles que le catalogue annonce pour cette version. */
+  available?: { version: string; notes: string; size: number; compatible: boolean; permissions?: string[] } | null;
   update: boolean;
   /** Titre de l'écran plein du plugin installé (iClips Studio), s'il en a un. */
   screen?: string | null;
@@ -41,7 +43,10 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
 }
 
 export const listPlugins = (refresh = true) => invoke<PluginList>("plugins_list", { refresh });
-export const installPlugin = (id: string) => invoke<PluginList>("plugins_install", { id });
+/** `accepted` : permissions montrées à l'utilisateur et acceptées (les nouvelles d'une mise à jour, ou toutes). */
+export const installPlugin = (id: string, accepted: string[]) => invoke<PluginList>("plugins_install", { id, accepted });
+/** Accorde des permissions demandées par un plugin installé (« Nouvelles permissions »). */
+export const grantPlugin = (id: string, permissions: string[]) => invoke<PluginList>("plugins_grant", { id, permissions });
 export const setPluginEnabled = (id: string, enabled: boolean) => invoke<PluginList>("plugins_set_enabled", { id, enabled });
 export const uninstallPlugin = (id: string) => invoke<PluginList>("plugins_uninstall", { id });
 /** Langue et thème d'iBox pour les pages des plugins (panneau en jeu, Studio). */
@@ -50,6 +55,23 @@ export const setPluginLook = (lang: string, dark: boolean) => (isTauri() ? invok
 /** Ouvre l'écran plein d'un plugin (iClips Studio) dans la langue et le thème d'iBox. */
 export const openPluginScreen = (id: string, lang: string) =>
   invoke<void>("plugins_open_screen", { id, lang, dark: getComputedStyle(document.documentElement).colorScheme.includes("dark") });
+
+/**
+ * Permissions d'une installation ou d'une mise à jour : `kept`, déjà accordées et toujours
+ * demandées ; `added`, nouvelles, à montrer à part et à accepter. Première installation : tout
+ * ce que le catalogue annonce est nouveau.
+ */
+export function permissionChanges(p: PluginView): { kept: string[]; added: string[] } {
+  const wanted = p.available?.permissions ?? p.permissions;
+  if (!p.installed) return { kept: [], added: wanted };
+  const granted = p.installed.granted;
+  return { kept: wanted.filter((x) => granted.includes(x)), added: wanted.filter((x) => !granted.includes(x)) };
+}
+
+/** Permissions que le plugin installé demande sans les avoir reçues (mise à jour acceptée sans elles). */
+export function pendingPermissions(p: PluginView): string[] {
+  return p.installed ? p.permissions.filter((x) => !p.installed!.granted.includes(x)) : [];
+}
 
 /** Libellé lisible d'une permission (affiché avant l'installation). */
 export function permissionLabel(p: string): string {

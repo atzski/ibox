@@ -6,6 +6,7 @@ use super::http::Http;
 use super::text::{attr, locale, tag, unescape};
 use super::{MetaError, Result};
 use crate::library::now_iso;
+use crate::scanner::Region;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::io::{Cursor, Read};
 
@@ -71,9 +72,21 @@ fn title_key(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
-/// Sorties GameTDB d'un jeu : par identifiant exact (disque, cartouche), sinon
-/// — Switch, dont iBox ne connaît que l'identifiant de titre — par titre exact.
-fn releases(conn: &Connection, platform: &str, serial: Option<&str>, title: &str) -> Result<Vec<(String, Option<String>)>> {
+/// Région GameTDB (« PAL », « NTSC-U », « NTSC-J ») de la région choisie dans les réglages.
+fn region_code(pref: Region) -> &'static str {
+    match pref {
+        Region::Pal => "PAL",
+        Region::NtscU => "NTSC-U",
+        Region::NtscJ => "NTSC-J",
+    }
+}
+
+/// Sorties GameTDB d'un jeu, la région choisie d'abord : par identifiant exact (disque,
+/// cartouche) et ses sorties dans les autres régions (même code sauf la lettre de région :
+/// un disque américain trouve sa jaquette européenne), sinon — Switch, dont iBox ne connaît
+/// que l'identifiant de titre — par titre exact.
+fn releases(conn: &Connection, platform: &str, serial: Option<&str>, title: &str, pref: Region) -> Result<Vec<(String, Option<String>)>> {
+    let wanted = region_code(pref);
     if let Some(s) = serial {
         let key = serial_key(platform, s);
         let hit: Option<(String, Option<String>)> = conn
@@ -82,7 +95,17 @@ fn releases(conn: &Connection, platform: &str, serial: Option<&str>, title: &str
             })
             .optional()?;
         if let Some(h) = hit {
-            return Ok(vec![h]);
+            let mut out = vec![h];
+            if platform != "switch" && key.len() >= 6 && key.is_ascii() && out[0].1.as_deref() != Some(wanted) {
+                let pattern = format!("{}_{}", &key[..3], &key[4..]);
+                let mut stmt = conn.prepare("SELECT serial, region FROM ref_gametdb WHERE serial LIKE ?1 AND platform_id = ?2 AND serial <> ?3 AND region = ?4")?;
+                let others = stmt.query_map(params![pattern, platform, key, wanted], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                for o in others {
+                    out.insert(0, o?);
+                }
+                out.truncate(3);
+            }
+            return Ok(out);
         }
         if platform != "switch" {
             return Ok(Vec::new());
@@ -103,18 +126,18 @@ fn releases(conn: &Connection, platform: &str, serial: Option<&str>, title: &str
             out.push((id, region));
         }
     }
-    // la sortie européenne d'abord (jaquettes françaises), puis les autres
-    out.sort_by_key(|(_, r)| r.as_deref() != Some("PAL"));
+    // la sortie de la région choisie d'abord, puis les autres
+    out.sort_by_key(|(_, r)| r.as_deref() != Some(wanted));
     out.truncate(3);
     Ok(out)
 }
 
 /// Adresses possibles du scan complet d'un jeu, la meilleure d'abord (HD puis
 /// standard, région de la sortie). Liste courte : chaque essai est une requête.
-pub fn full_cover_urls(conn: &Connection, platform: &str, serial: Option<&str>, title: &str) -> Result<Vec<String>> {
+pub fn full_cover_urls(conn: &Connection, platform: &str, serial: Option<&str>, title: &str, pref: Region) -> Result<Vec<String>> {
     let Some((root, ext)) = art_root(platform) else { return Ok(Vec::new()) };
     let mut out = Vec::new();
-    for (id, region) in releases(conn, platform, serial, title)? {
+    for (id, region) in releases(conn, platform, serial, title, pref)? {
         for r in art_regions(platform, &id, region.as_deref()).iter().take(3) {
             for kind in ["coverfullHQ", "coverfull"] {
                 let url = format!("{ART_HOST}/{root}/{kind}/{r}/{id}.{ext}");
@@ -135,12 +158,12 @@ pub fn has_discs(platform: &str) -> bool {
 
 /// Adresses possibles de la galette d'un jeu (scan officiel, puis version retouchée),
 /// région de la sortie d'abord. Images PNG au trou central transparent.
-pub fn disc_urls(conn: &Connection, platform: &str, serial: Option<&str>, title: &str) -> Result<Vec<String>> {
+pub fn disc_urls(conn: &Connection, platform: &str, serial: Option<&str>, title: &str, pref: Region) -> Result<Vec<String>> {
     if !has_discs(platform) {
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
-    for (id, region) in releases(conn, platform, serial, title)? {
+    for (id, region) in releases(conn, platform, serial, title, pref)? {
         for r in art_regions(platform, &id, region.as_deref()).iter().take(3) {
             for kind in ["disc", "disccustom"] {
                 let url = format!("{ART_HOST}/wii/{kind}/{r}/{id}.png");
@@ -171,11 +194,15 @@ pub struct Row {
 }
 
 impl Row {
-    pub fn title(&self) -> Option<&str> {
-        self.title_fr.as_deref().or(self.title_en.as_deref())
+    /// Titre dans la langue de l'interface : le français pour une interface en français,
+    /// l'anglais sinon ; l'autre en repli.
+    pub fn title(&self, french: bool) -> Option<&str> {
+        let (fr, en) = (self.title_fr.as_deref(), self.title_en.as_deref());
+        if french { fr.or(en) } else { en.or(fr) }
     }
-    pub fn synopsis(&self) -> Option<&str> {
-        self.synopsis_fr.as_deref().or(self.synopsis_en.as_deref())
+    pub fn synopsis(&self, french: bool) -> Option<&str> {
+        let (fr, en) = (self.synopsis_fr.as_deref(), self.synopsis_en.as_deref());
+        if french { fr.or(en) } else { en.or(fr) }
     }
 }
 
@@ -420,14 +447,17 @@ mod tests {
         assert_eq!(rows.len(), 2, "le WiiWare est ignoré");
         let p = &rows[0];
         assert_eq!((p.platform_id.as_str(), p.year, p.players), ("gamecube", Some(2002), Some(1)));
-        assert_eq!(p.synopsis(), Some("Olimar s'écrase sur une planète."));
+        assert_eq!(p.synopsis(true), Some("Olimar s'écrase sur une planète."));
+        // interface dans une autre langue : l'anglais d'abord
+        assert_eq!(p.synopsis(false), Some("Olimar crashes & must rebuild."));
         assert_eq!(p.synopsis_en.as_deref(), Some("Olimar crashes & must rebuild."));
         assert_eq!(p.genre.as_deref(), Some("Stratégie, Réflexion"));
         assert_eq!(translate_genre("Platform").as_deref(), Some("Plateforme"));
         assert_eq!(translate_genre("Strategy").as_deref(), Some("Stratégie"));
         assert_eq!(translate_genre("Lancer de nains"), None);
         assert_eq!(rows[1].platform_id, "wii");
-        assert_eq!(rows[1].synopsis(), None);
+        assert_eq!(rows[1].synopsis(true), None);
+        assert_eq!(rows[1].title(false), Some("Mario Kart Wii"));
     }
 
     #[test]
@@ -452,17 +482,34 @@ mod tests {
              INSERT INTO ref_gametdb (serial, platform_id, region, title_en) VALUES ('AUBQB', 'switch', 'PAL', 'Kirby and the Forgotten Land');",
         )
         .unwrap();
-        let gc = full_cover_urls(&conn, "gamecube", Some("GPIP01"), "Pikmin").unwrap();
+        let gc = full_cover_urls(&conn, "gamecube", Some("GPIP01"), "Pikmin", Region::Pal).unwrap();
         assert_eq!(gc[0], "https://art.gametdb.com/wii/coverfullHQ/FR/GPIP01.png");
         assert_eq!(gc[1], "https://art.gametdb.com/wii/coverfull/FR/GPIP01.png");
         // identifiant inconnu sur GameCube : aucune supposition par titre
-        assert!(full_cover_urls(&conn, "gamecube", Some("GXXP01"), "Pikmin").unwrap().is_empty());
+        assert!(full_cover_urls(&conn, "gamecube", Some("GXXP01"), "Pikmin", Region::Pal).unwrap().is_empty());
         // Switch : identifiant de titre inconnu de GameTDB, sortie européenne d'abord
-        let sw = full_cover_urls(&conn, "switch", Some("01004D300C5AE000"), "Kirby and the Forgotten Land").unwrap();
+        let sw = full_cover_urls(&conn, "switch", Some("01004D300C5AE000"), "Kirby and the Forgotten Land", Region::Pal).unwrap();
         assert_eq!(sw[0], "https://art.gametdb.com/switch/coverfullHQ/FR/AUBQB.jpg");
         assert!(sw.len() <= 8 && sw.iter().all(|u| steam_safe(u)));
-        assert!(full_cover_urls(&conn, "switch", None, "Kirby").unwrap().is_empty());
-        assert!(full_cover_urls(&conn, "ds", Some("ADME"), "x").unwrap().is_empty());
+        assert!(full_cover_urls(&conn, "switch", None, "Kirby", Region::Pal).unwrap().is_empty());
+        assert!(full_cover_urls(&conn, "ds", Some("ADME"), "x", Region::Pal).unwrap().is_empty());
+    }
+
+    #[test]
+    fn jaquette_de_la_region_choisie_meme_pour_un_jeu_d_une_autre_region() {
+        let conn = crate::db::open_in_memory().unwrap();
+        conn.execute_batch(
+            "INSERT INTO ref_gametdb (serial, platform_id, region, title_en) VALUES ('GPIE01', 'gamecube', 'NTSC-U', 'Pikmin');
+             INSERT INTO ref_gametdb (serial, platform_id, region, title_en) VALUES ('GPIP01', 'gamecube', 'PAL', 'Pikmin');",
+        )
+        .unwrap();
+        // disque américain, région Europe choisie : la jaquette européenne d'abord
+        let eu = full_cover_urls(&conn, "gamecube", Some("GPIE01"), "Pikmin", Region::Pal).unwrap();
+        assert_eq!(eu[0], "https://art.gametdb.com/wii/coverfullHQ/FR/GPIP01.png");
+        assert!(eu.iter().any(|u| u.ends_with("/US/GPIE01.png")));
+        // même disque, région États-Unis : la sienne
+        let us = full_cover_urls(&conn, "gamecube", Some("GPIE01"), "Pikmin", Region::NtscU).unwrap();
+        assert_eq!(us[0], "https://art.gametdb.com/wii/coverfullHQ/US/GPIE01.png");
     }
 
     fn steam_safe(u: &str) -> bool {

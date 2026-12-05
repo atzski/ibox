@@ -4,6 +4,7 @@ import { androidApi } from "@/services/android";
 import { sound } from "@/services/sound";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { humanError } from "@/services/humanError";
 
 /**
  * BIOS d'une console sur Android (docs/ANDROID.md §17) : les fichiers attendus et ce qu'iBox en
@@ -27,7 +28,7 @@ export function AndroidBiosPanel({ detail, consoleName, onChanged }: { detail: A
       sound.play("select");
       onChanged();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     }
   };
 

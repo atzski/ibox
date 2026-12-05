@@ -22,7 +22,7 @@ import { isTauri } from "@/services/native";
 import { sound } from "@/services/sound";
 import { usePlatform } from "@/services/platform";
 
-type StepId = "welcome" | "profile" | "games" | "emulators" | "pc" | "keys" | "background" | "done";
+type StepId = "welcome" | "profile" | "games" | "emulators" | "pc" | "keys" | "saves" | "background" | "done";
 const ALL_STEPS: { id: StepId; label: string }[] = [
   { id: "welcome", label: "Bienvenue" },
   { id: "profile", label: "Profil" },
@@ -30,6 +30,7 @@ const ALL_STEPS: { id: StepId; label: string }[] = [
   { id: "emulators", label: "Émulateurs" },
   { id: "pc", label: "PC" },
   { id: "keys", label: "Clés" },
+  { id: "saves", label: "Sauvegardes" },
   { id: "background", label: "Windows" },
   { id: "done", label: "Prêt" },
 ];
@@ -37,7 +38,7 @@ const ALL_STEPS: { id: StepId; label: string }[] = [
 /**
  * Première configuration d'iBox, en quelques étapes simples : profil,
  * dossiers de jeux, émulateurs, jeux PC, clés gratuites facultatives (avec le
- * chemin exact pour les obtenir), comportement dans Windows. Tout est modifiable
+ * chemin exact pour les obtenir), Google Drive pour les sauvegardes de jeu, comportement dans Windows. Tout est modifiable
  * ensuite dans les Paramètres ; chaque étape peut être passée.
  */
 export function SetupWizard() {
@@ -47,7 +48,7 @@ export function SetupWizard() {
   // Android : ni émulateurs pour PC, ni jeux PC, ni clés (pas de coffre), ni étape Windows
   const android = usePlatform((p) => p.android === true);
   const STEPS = android
-    ? ALL_STEPS.filter((s) => s.id !== "background" && s.id !== "emulators" && s.id !== "pc" && s.id !== "keys")
+    ? ALL_STEPS.filter((s) => s.id !== "background" && s.id !== "emulators" && s.id !== "pc" && s.id !== "keys" && s.id !== "saves")
     : linux ? ALL_STEPS.filter((s) => s.id !== "background") : ALL_STEPS;
   const [i, setI] = useState(0);
   const [dir, setDir] = useState(1);
@@ -81,6 +82,9 @@ export function SetupWizard() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ibox-wizard-step"
       {...navRoot}
     >
       <div className="flex h-[min(46rem,92vh)] w-[min(60rem,94vw)] flex-col overflow-hidden rounded-[2rem] bg-white shadow-[var(--shadow-slab)]">
@@ -120,6 +124,7 @@ export function SetupWizard() {
               )}
               {step.id === "pc" && <PcStep />}
               {step.id === "keys" && <KeysStep />}
+              {step.id === "saves" && <SavesStep />}
               {step.id === "background" && <BackgroundStep />}
               {step.id === "done" && <Done />}
             </motion.div>
@@ -157,7 +162,7 @@ function Step({ icon, title, lead, children }: { icon: IconName; title: string; 
   return (
     <div>
       <Icon name={icon} size={36} className="text-ink" />
-      <h2 className="mt-4 font-display text-[1.9rem] leading-tight font-semibold text-ink">{title}</h2>
+      <h2 id="ibox-wizard-step" className="mt-4 font-display text-[1.9rem] leading-tight font-semibold text-ink">{title}</h2>
       <p className="mt-2 max-w-[40rem] text-[1rem] font-semibold text-ink-soft">{lead}</p>
       {children && <div className="mt-6">{children}</div>}
     </div>
@@ -197,9 +202,10 @@ function Welcome() {
   return (
     <div className="flex flex-col items-center pt-2 text-center">
       <LanguagePicker />
-      <div className="h-5" />
-      <motion.img src="/logo.svg" alt="" width={96} height={96} initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={SPRING.pop} />
-      <h2 className="mt-6 font-display text-[2.6rem] font-semibold text-ink">Bienvenue dans iBox</h2>
+      {/* espacements bornés par la hauteur : la page tient sans défiler sur un Deck (mode Console) */}
+      <div className="ibox-welcome-gap h-[min(1.25rem,1.5vh)]" />
+      <motion.img src="/logo.svg" alt="" width={96} height={96} className="size-[min(6rem,9vh)]" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={SPRING.pop} />
+      <h2 id="ibox-wizard-step" className="mt-[min(1.5rem,2.5vh)] font-display text-[2.6rem] font-semibold text-ink">Bienvenue dans iBox</h2>
       {android ? (
         <p className="mt-3 max-w-[34rem] text-[1.05rem] font-semibold text-ink-soft">
           Tous vos jeux de console, réunis dans une seule bibliothèque. Quelques étapes pour tout mettre en place — chacune peut être passée et
@@ -211,7 +217,7 @@ function Welcome() {
           modifiée plus tard dans les Paramètres.
         </p>
       )}
-      <div className={`mt-8 grid w-full max-w-[38rem] ${android ? "grid-cols-2" : "grid-cols-3"} gap-3 text-left`}>
+      <div className={`mt-[min(2rem,2.5vh)] grid w-full max-w-[38rem] ${android ? "grid-cols-2" : "grid-cols-3"} gap-3 text-left`}>
         {(
           [
             ["folder", "Vos dossiers", "lus, jamais modifiés"],
@@ -323,7 +329,7 @@ function KeyCard({
               setMsg({ ok: true, text });
               saved();
             } catch (e) {
-              setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+              setMsg({ ok: false, text: humanError(e) });
               sound.play("error");
             } finally {
               setBusy(false);
@@ -338,7 +344,9 @@ function KeyCard({
   );
 }
 
+import { GoogleDriveRow } from "@/screens/settings/GoogleDrive";
 import { artApi } from "@/services/platformArt";
+import { humanError } from "@/services/humanError";
 
 function PcStep() {
   const linux = usePlatform((p) => p.os === "linux");
@@ -375,6 +383,19 @@ function PcStep() {
 }
 
 /** Clés gratuites des sources d'images, des succès et des stickers (Windows et Steam Deck). */
+/** Google Drive (facultatif) : la même ligne que dans Paramètres › Vous › Services connectés. */
+function SavesStep() {
+  return (
+    <Step
+      icon="database"
+      title="Vos sauvegardes de jeu"
+      lead="iBox copie les sauvegardes de vos jeux à la fin de chaque partie. Connectez Google Drive pour les retrouver sur vos autres appareils avec iBox : iBox n'utilise qu'un dossier caché qui lui est propre et ne voit rien d'autre de votre Drive. Facultatif."
+    >
+      <GoogleDriveRow />
+    </Step>
+  );
+}
+
 function KeysStep() {
   const linux = usePlatform((p) => p.os === "linux");
   return (
@@ -504,11 +525,11 @@ function Done() {
       >
         <Icon name="check" size={48} />
       </motion.span>
-      <h2 className="mt-6 font-display text-[2.4rem] font-semibold text-ink">Tout est prêt</h2>
+      <h2 id="ibox-wizard-step" className="mt-6 font-display text-[2.4rem] font-semibold text-ink">Tout est prêt</h2>
       <p className="mt-3 max-w-[32rem] text-[1.05rem] font-semibold text-ink-soft">
         {folders > 0
           ? "iBox va lire vos dossiers et récupérer les jaquettes de vos jeux. Vous pouvez commencer à jouer pendant ce temps."
-          : "Ajoutez vos dossiers de jeux quand vous voulez, dans Paramètres › Bibliothèque."}
+          : "Ajoutez vos dossiers de jeux quand vous voulez, dans Paramètres › Jeux › Sources de jeux."}
       </p>
     </div>
   );

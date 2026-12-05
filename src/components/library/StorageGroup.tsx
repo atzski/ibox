@@ -7,6 +7,7 @@ import { saved } from "@/services/saved";
 import { useSettings } from "@/services/settings";
 import { sound } from "@/services/sound";
 import { formatSize, joinPath, storageApi, type StorageInfo, type StorageMoved, type StorageProgress } from "@/services/storage";
+import { humanError } from "@/services/humanError";
 
 /** Demande en cours : destination (`null` : retour au dossier d'iBox), puis déplacement, puis bilan. */
 type Step =
@@ -49,7 +50,7 @@ export function StorageGroup() {
       saved();
     } catch (e) {
       sound.play("error");
-      setStep({ kind: "failed", target, message: e instanceof Error ? e.message : String(e) });
+      setStep({ kind: "failed", target, message: humanError(e) });
     } finally {
       off();
     }
@@ -57,7 +58,7 @@ export function StorageGroup() {
 
   const reveal = () => {
     setError(null);
-    storageApi.reveal().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    storageApi.reveal().catch((e: unknown) => setError(humanError(e)));
   };
 
   return (

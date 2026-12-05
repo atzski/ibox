@@ -59,6 +59,10 @@ pub struct GuestStats {
     pub jitter_ms: Option<f64>,
     pub loss: Option<f32>,
     pub nacks: u64,
+    /// Paquets reçus de l'hôte depuis le début (0 après l'échec : rien ne nous parvient).
+    pub peer_packets: u64,
+    /// Le lien a été coupé puis rétabli (ICE).
+    pub reconnects: u64,
 }
 
 pub struct GuestPeer {
@@ -166,9 +170,22 @@ impl GuestPeer {
                 self.stats.connect_ms = Some(now.saturating_duration_since(self.started).as_millis() as u64);
                 events.push(GuestEvent::Connected);
             }
+            // str0m peut passer par `Disconnected` avant toute connexion (vérifications en
+            // cours) : seule une coupure après connexion est remontée, et un retour à
+            // `Connected` la referme (réseau qui hoquette, Wi-Fi qui change de borne)
             Event::IceConnectionStateChange(IceConnectionState::Disconnected) => {
-                self.stats.connected = false;
-                events.push(GuestEvent::Disconnected);
+                if self.stats.connected {
+                    self.stats.connected = false;
+                    events.push(GuestEvent::Disconnected);
+                }
+            }
+            Event::IceConnectionStateChange(IceConnectionState::Connected | IceConnectionState::Completed) => {
+                if !self.stats.connected && self.stats.connect_ms.is_some() {
+                    self.stats.connected = true;
+                    self.stats.reconnects += 1;
+                    self.need_keyframe = true;
+                    events.push(GuestEvent::Connected);
+                }
             }
             Event::MediaAdded(m) => match m.kind {
                 MediaKind::Video => self.video = Some(m.mid),

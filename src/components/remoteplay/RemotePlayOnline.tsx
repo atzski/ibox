@@ -36,7 +36,8 @@ import { useSettings } from "@/services/settings";
 import { setFullscreen } from "@/services/native";
 import { sound } from "@/services/sound";
 import { isLinux } from "@/services/platform";
-import { NativeGuestSession } from "@/services/nativeGuest";
+import { guestEngine, knownGuestEngine, NativeGuestSession, type GuestEngine } from "@/services/nativeGuest";
+import { allowInFirewall, explainFailure, firewallStatus, type FirewallStatus } from "@/services/remotePlayNetwork";
 import { useScenePause } from "@/services/scenePause";
 import { tr } from "@/i18n";
 
@@ -85,7 +86,7 @@ function useConfig() {
 function NotEnabled({ onClose }: { onClose: () => void }) {
   return (
     <div className="space-y-3">
-      <p className="text-[0.9rem] text-ink-soft">Remote Play est désactivé. Activez-le dans Paramètres › Remote Play (fonction expérimentale).</p>
+      <p className="text-[0.9rem] text-ink-soft">Remote Play est désactivé. Activez-le dans Paramètres › Système › Remote Play (fonction expérimentale).</p>
       <Button
         variant="primary"
         icon="gear"
@@ -589,8 +590,18 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
   const [leaving, setLeaving] = useState(false);
   const { family } = useGamepad();
   const side = useSettings((st) => st.gamepadConfirm);
-  // Steam Deck (WebKitGTK, sans WebRTC) : invité natif str0m + WebCodecs dans un canvas
-  const native = isLinux();
+  // invité natif (str0m dans iBox + WebCodecs dans un canvas) : Steam Deck, et Windows dès que
+  // WebCodecs décode le H.264 ; sinon WebRTC du WebView (`guestEngine`)
+  const [engine, setEngine] = useState<GuestEngine | null>(() => knownGuestEngine(isLinux()));
+  useEffect(() => {
+    if (!engine) void guestEngine(isLinux()).then(setEngine);
+  }, [engine]);
+  const native = engine === "native";
+  // pare-feu Windows : une règle de blocage sur iBox empêche toute connexion directe
+  const [firewall, setFirewall] = useState<FirewallStatus | null>(null);
+  useEffect(() => {
+    if (!isLinux()) void firewallStatus().then(setFirewall);
+  }, [join]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const session = useRef<GuestSession | NativeGuestSession | null>(null);
   const detach = useRef<(() => void) | null>(null);
@@ -603,15 +614,23 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
   const play = join.mode === "play";
 
   useEffect(() => {
+    if (!engine) return;
     // la scène 3D s'arrête pendant la session : le fil principal reste au décodage
     useScenePause.setState({ paused: true });
     let s: GuestSession | NativeGuestSession;
     let unmute: (() => void) | null = null;
+    let failTimer = 0;
     if (native) {
       const n = new NativeGuestSession(canvas.current!, rumble, join.stunServers);
-      // aucune image 20 s après la réponse : la connexion directe n'a pas abouti
-      const failTimer = window.setTimeout(() => {
-        if (!n.connected) setError("Connexion impossible : un pare-feu ou le routeur de l'un de vous bloque la connexion directe (iBox n'utilise aucun relais).");
+      // aucune connexion 20 s après la réponse : la connexion directe n'a pas abouti ; on dit
+      // pourquoi d'après ce que l'invité a vu (pare-feu de ce PC, STUN, NAT, rien reçu de l'hôte)
+      failTimer = window.setTimeout(() => {
+        if (n.connected) return;
+        void Promise.all([n.diagnosis().catch(() => null), firewallStatus()]).then(([diag, fw]) => {
+          if (n.connected) return;
+          setFirewall(fw);
+          setError(explainFailure(diag, fw, mypc));
+        });
       }, 20_000);
       n.onConnection = (now) => {
         if (now) window.clearTimeout(failTimer);
@@ -635,7 +654,11 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
           connected = now;
           void backend.guestState(now).catch(() => undefined);
         }
-        if (w.pc.connectionState === "failed") setError("Connexion impossible : un pare-feu ou le routeur de l'un de vous bloque la connexion directe (iBox n'utilise aucun relais).");
+        if (w.pc.connectionState === "failed")
+          void firewallStatus().then((fw) => {
+            setFirewall(fw);
+            setError(explainFailure(null, fw, mypc));
+          });
       });
       void w
         .accept(join.offer, 2500, (c) => void backend.candidates([c]).catch(() => undefined))
@@ -660,6 +683,7 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
     const surface = native ? canvas.current : video.current;
     const detachMouse = join.mode === "play" && surface ? attachInputs(s, surface, { pad: false, keyboard: false }) : null;
     return () => {
+      window.clearTimeout(failTimer);
       useScenePause.setState({ paused: false });
       useRemoteLatency.setState({ latency: null });
       if (unmute) {
@@ -674,7 +698,8 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
       padCapture.active = false;
       s.close();
     };
-  }, [join]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [join, engine]);
 
   const toggleControl = () => {
     if (detach.current) {
@@ -698,7 +723,7 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
   useEffect(() => {
     const s = session.current;
     if (s) s.onHostGone = () => setHostGone(true);
-  }, [join]);
+  }, [join, engine]);
   const finished = (mypc ? endedReason !== undefined : status?.role === "guest" && status.stage === "ended") || hostGone;
   useEffect(() => {
     if (!finished) return;
@@ -891,9 +916,17 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
       {(error || ended) && !menu && !leaving && (
         <div role="alert" className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-2xl bg-black/70 px-4 py-3 shadow-2xl ring-1 ring-[#F0504A]/40 backdrop-blur-xl">
           <span className="max-w-[36rem] text-[0.9rem] font-semibold text-[#FFB4B4]">{error ?? (mypc ? endedReason : status?.error) ?? "Session terminée."}</span>
-          <Button variant="primary" icon="back" onClick={quit}>
+          {!!firewall?.blocked && <FirewallFixButton onFixed={setFirewall} />}
+          <Button variant={firewall?.blocked ? "soft" : "primary"} icon="back" onClick={quit}>
             Retour à iBox
           </Button>
+        </div>
+      )}
+      {/* blocage repéré avant tout échec : on le signale tout de suite, sans gêner la session */}
+      {!error && !ended && !!firewall?.blocked && !menu && !leaving && (
+        <div className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-2xl bg-black/70 px-4 py-3 shadow-2xl ring-1 ring-[#F5B841]/40 backdrop-blur-xl">
+          <span className="max-w-[32rem] text-[0.9rem] font-semibold text-[#FFE2A8]">Le pare-feu Windows de ce PC bloque iBox : la connexion directe risque d'échouer.</span>
+          <FirewallFixButton onFixed={setFirewall} />
         </div>
       )}
 
@@ -1087,6 +1120,7 @@ function HostCard({ status }: { status: OnlineStatus }) {
       </div>
       <p className="text-[0.9rem] font-semibold">{STAGE[status.stage]}</p>
       {status.error && <p className={`text-[0.85rem] font-semibold ${status.stage === "failed" ? "text-[#B4232C]" : "text-ink-soft"}`}>{status.error}</p>}
+      {status.stage === "failed" && <FirewallHint />}
       {status.safetyCode && (
         <p className="text-[0.85rem]">
           Code de sécurité : <b className="font-mono tracking-wider">{status.safetyCode}</b>
@@ -1205,5 +1239,45 @@ export function RemotePlayLayer() {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Autorise iBox dans le pare-feu Windows : une invite de Windows retire les règles de blocage qui
+ * visent iBox (souvent créées par « Annuler » à la première demande de Windows) et ajoute une
+ * autorisation entrante. `onFixed` reçoit le nouvel état.
+ */
+function FirewallFixButton({ onFixed }: { onFixed: (s: FirewallStatus) => void }) {
+  const [busy, setBusy] = useState(false);
+  const fix = () => {
+    if (busy) return;
+    setBusy(true);
+    void allowInFirewall()
+      .then((s) => {
+        onFixed(s);
+        if (!s.blocked) notify({ title: "Remote Play", body: tr("iBox est autorisé dans le pare-feu Windows. Relancez la session."), icon: "check", tone: "ok" });
+      })
+      .catch((e) => notify({ title: "Remote Play", body: errText(e), icon: "alert", tone: "warn" }))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Button variant="primary" icon="lock" disabled={busy} onClick={fix}>
+      {busy ? "Autorisation…" : "Autoriser iBox"}
+    </Button>
+  );
+}
+
+/** Après un échec côté hôte : vérifie le pare-feu de ce PC et propose de lever le blocage. */
+function FirewallHint() {
+  const [fw, setFw] = useState<FirewallStatus | null>(null);
+  useEffect(() => {
+    if (!isLinux()) void firewallStatus().then(setFw);
+  }, []);
+  if (!fw?.blocked) return null;
+  return (
+    <div className="space-y-2">
+      <p className="text-[0.85rem] font-semibold">Le pare-feu Windows de ce PC bloque iBox.</p>
+      <FirewallFixButton onFixed={setFw} />
+    </div>
   );
 }

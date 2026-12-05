@@ -252,7 +252,3 @@ html[data-theme="system"] {
 html[data-mode="console"] {
   --mode-scale: 1.25;
 }
-/* le mode TV agrandit déjà l'interface (`tvMode.ts`, ×1,3) : pas de second agrandissement */
-html.ibox-tv[data-mode="console"] {
-  --mode-scale: 1;
-}

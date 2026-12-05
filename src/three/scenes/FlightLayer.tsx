@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useGraphics } from "@/services/budget";
 import { tuneRenderer } from "../rendererTuning";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
@@ -16,6 +16,8 @@ const FOV = 26;
 const CAMERA_Z = 10;
 /** Durée du vol (s). */
 const DURATION = 0.78;
+/** Au-delà (textures lentes, shaders à compiler, machine chargée), la jaquette se pose directement (ms). */
+export const MAX_FLIGHT_MS = 2200;
 
 /** Écart d'angle ramené dans ]-π, π] : le plus court chemin d'une orientation à l'autre. */
 export const shortest = (d: number) => d - 2 * Math.PI * Math.round(d / (2 * Math.PI));
@@ -35,11 +37,22 @@ export function FlightLayer() {
   if (spec) lastSpec.current = spec;
   const lights = spec ?? lastSpec.current;
   const flying = !!game && !!spec;
+  // durée maximale : quoi qu'il arrive au rendu, la fiche reprend la main
+  useEffect(() => {
+    if (!flying) return;
+    const id = window.setTimeout(() => {
+      if (!useFlight.getState().landed) landFlight();
+    }, MAX_FLIGHT_MS);
+    return () => window.clearTimeout(id);
+  }, [flying, game]);
   if (!lights) return null;
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 z-[60]" style={flying ? undefined : { visibility: "hidden" }}>
+      {/* r3f pose `pointer-events: auto` sur son conteneur : sans ce style, l'écran entier
+          avalait les clics pendant le vol (Retour, Paramètres, Jouer) */}
       <Canvas
         key={graphics.antialias ? "msaa" : "no-msaa"}
+        style={{ pointerEvents: "none" }}
         frameloop={flying ? "always" : "never"}
         flat
         dpr={graphics.profile === "quality" ? [1, 2] : graphics.dpr}
@@ -68,12 +81,11 @@ function ClearWhenIdle({ idle }: { idle: boolean }) {
 function estimate(): ScreenPose {
   const f = useFlight.getState();
   if (f.back && f.from) return f.from;
-  // fiche PC : la visionneuse est à gauche ; fiches consoles : à droite
-  const pc = f.game?.platformId === "pc";
+  // toutes les fiches (consoles et PC) : la visionneuse est à droite
   return {
-    cx: pc ? 48 + Math.min(432, Math.max(304, window.innerWidth * 0.27)) / 2 : window.innerWidth * 0.66,
+    cx: window.innerWidth * 0.66,
     cy: window.innerHeight * 0.5,
-    h: window.innerHeight * (pc ? 0.4 : 0.55),
+    h: window.innerHeight * 0.55,
     yaw: InspectController.REST_YAW,
     pitch: InspectController.REST_PITCH + 0.06,
   };
@@ -83,6 +95,8 @@ function Flyer({ game, spec }: { game: Game; spec: CaseSpec }) {
   const textures = useCaseTextures(game, spec);
   const group = useRef<Group>(null);
   const t = useRef(0);
+  /** Début du trajet (horloge réelle) : une image lente ne rallonge plus le vol. */
+  const started = useRef<number | null>(null);
   const waited = useRef(0);
   const waitedTarget = useRef(0);
 
@@ -101,7 +115,11 @@ function Flyer({ game, spec }: { game: Game; spec: CaseSpec }) {
     if (!from) return;
     // vol retour : la place sur l'étagère arrive une ou deux images plus tard
     if (back && !to && waitedTarget.current < 0.6) waitedTarget.current += dt;
-    else t.current = Math.min(1, t.current + dt / (back ? DURATION * 1.05 : DURATION));
+    else {
+      const now = performance.now();
+      started.current ??= now - dt * 1000;
+      t.current = Math.min(1, (now - started.current) / 1000 / (back ? DURATION * 1.05 : DURATION));
+    }
     const e = easeInOut(t.current);
     const target = to ?? estimate();
     const mix = (a: number, b: number) => a + (b - a) * e;

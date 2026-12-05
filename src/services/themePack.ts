@@ -241,8 +241,9 @@ export function playPackEvent(name: keyof PackState["events"]): boolean {
 }
 
 /** Passage à l'onglet Accueil ou Consoles : le son du pack s'il en a un, sinon celui des onglets. */
-export function playHomeTabSound(tab: "home" | "consoles"): void {
-  if (!playPackEvent(tab === "home" ? "tabHome" : "tabConsoles")) sound.play("tab");
+export function playHomeTabSound(tab: "home" | "consoles" | "community"): void {
+  // la Communauté n'a pas de son de pack : le son des onglets
+  if (tab === "community" || !playPackEvent(tab === "home" ? "tabHome" : "tabConsoles")) sound.play("tab");
 }
 
 let startupPlayed = false;
@@ -746,6 +747,9 @@ const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
  * l'accueil, puis le rideau s'ouvre sur le son de démarrage du pack. `force` : même si ce pack est
  * déjà actif (réinstallation).
  */
+/** Nom du thème d'origine (texte d'interface, traduit ; les noms de packs, eux, ne le sont pas). */
+export const DEFAULT_PACK_NAME = "Par défaut";
+
 export async function switchPack(id: string | null, force = false): Promise<void> {
   const s = useSettings.getState();
   if (!force && (s.themePack ?? null) === id) return;
@@ -755,7 +759,7 @@ export async function switchPack(id: string | null, force = false): Promise<void
   const r = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement.getBoundingClientRect() : null;
   usePackSwitch.setState({
     phase: "cover",
-    name: pack?.manifest.name ?? "Default",
+    name: pack?.manifest.name ?? DEFAULT_PACK_NAME,
     preview: pack?.preview,
     logo: pack?.logo,
     x: r ? r.left + r.width / 2 : window.innerWidth / 2,

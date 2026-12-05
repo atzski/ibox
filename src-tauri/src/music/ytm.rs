@@ -52,6 +52,49 @@ pub fn set_scripts(scripts: Option<String>) {
     }
 }
 
+/// Domaines où la fenêtre peut naviguer : YouTube Music, puis ce que la connexion Google
+/// traverse (compte, consentement, cookies posés pour YouTube, écran de sécurité après la
+/// connexion). Tout le reste (liens d'artistes, aide, publicités) s'ouvre dans le navigateur.
+const HOSTS: [&str; 8] = [
+    "music.youtube.com",
+    "accounts.google.com",
+    "accounts.youtube.com",
+    "consent.youtube.com",
+    "consent.google.com",
+    "www.youtube.com",
+    "youtube.com",
+    "gds.google.com",
+];
+
+/// Adresse permise dans la fenêtre : https vers un domaine de `HOSTS` (ou page vide).
+fn allowed(url: &str) -> bool {
+    if url == "about:blank" {
+        return true;
+    }
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // ni identifiant (`user@hôte`) ni port : l'hôte nu seulement
+    if authority.contains('@') || authority.contains(':') {
+        return false;
+    }
+    HOSTS.contains(&authority.to_ascii_lowercase().as_str())
+}
+
+/// Lien sorti de la liste : le navigateur par défaut, pour une adresse web seulement.
+fn open_outside(url: &str) {
+    if url.starts_with("https://") || url.starts_with("http://") {
+        let _ = crate::shell::open_target(url);
+    }
+}
+
+/// Le pont (celui d'iBox ou celui du plugin) ne s'active que sur music.youtube.com : une page
+/// de connexion Google ne reçoit pas le script.
+fn guard(script: &str) -> String {
+    format!("if (window.location.hostname === 'music.youtube.com') {{
+{script}
+}}")
+}
+
 /// Ferme la fenêtre (plugin désactivé, mis à jour ou désinstallé). La musique s'arrête.
 pub fn close(app: &AppHandle) {
     let a = app.clone();
@@ -76,7 +119,7 @@ fn build(app: &AppHandle) -> Option<WebviewWindow> {
     if let Some(w) = window(app) {
         return Some(w);
     }
-    let bridge = SCRIPTS.lock().ok().and_then(|s| s.clone()).unwrap_or_else(|| BRIDGE.to_string());
+    let bridge = guard(&SCRIPTS.lock().ok().and_then(|s| s.clone()).unwrap_or_else(|| BRIDGE.to_string()));
     let url = WebviewUrl::External(HOME.parse().ok()?);
     let w = WebviewWindowBuilder::new(app, LABEL, url)
         .title("iBox - YouTube Music")
@@ -88,6 +131,18 @@ fn build(app: &AppHandle) -> Option<WebviewWindow> {
         .data_directory(data_dir(app)?)
         .additional_browser_args(BROWSER_ARGS)
         .initialization_script(&bridge)
+        // YouTube Music et la connexion Google seulement ; le reste part dans le navigateur
+        .on_navigation(|u| {
+            let ok = allowed(u.as_str());
+            if !ok {
+                open_outside(u.as_str());
+            }
+            ok
+        })
+        .on_new_window(|u, _| {
+            open_outside(u.as_str());
+            tauri::webview::NewWindowResponse::Deny
+        })
         .build()
         .map_err(|e| eprintln!("iBox : fenêtre YouTube Music indisponible : {e}"))
         .ok()?;
@@ -230,6 +285,31 @@ pub fn log_lines(v: &Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn navigation_stays_on_youtube_music_and_google_sign_in() {
+        assert!(allowed("https://music.youtube.com/watch?v=abc"));
+        assert!(allowed("https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com"));
+        assert!(allowed("https://consent.youtube.com/m?continue=x"));
+        assert!(allowed("https://accounts.youtube.com/accounts/SetSID"));
+        assert!(allowed("https://MUSIC.youtube.com/"));
+        assert!(allowed("about:blank"));
+        assert!(!allowed("http://music.youtube.com/"));
+        assert!(!allowed("https://example.com/"));
+        assert!(!allowed("https://music.youtube.com.evil.example/"));
+        assert!(!allowed("https://music.youtube.com@evil.example/"));
+        assert!(!allowed("https://evil.example/?h=music.youtube.com"));
+        assert!(!allowed("https://music.youtube.com:8443/"));
+        assert!(!allowed("https://support.google.com/youtubemusic"));
+        assert!(!allowed("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn bridge_is_wrapped_to_run_on_youtube_music_only() {
+        let g = guard("var x = 1;");
+        assert!(g.starts_with("if (window.location.hostname === 'music.youtube.com') {"));
+        assert!(g.contains("var x = 1;") && g.trim_end().ends_with('}'));
+    }
 
     #[test]
     fn bridge_log_lines_are_read_one_per_line() {

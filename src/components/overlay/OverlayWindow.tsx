@@ -148,7 +148,7 @@ export function OverlayWindow() {
                   busy={busy === "clip"}
                   onClick={() => void save("clip")}
                 />
-                <Action icon="globe" label="Ouvrir la Communauté" onClick={() => void invoke("overlay_open_community")} />
+                <Action icon="community" label="Ouvrir la Communauté" onClick={() => void invoke("overlay_open_community")} />
                 <Action icon="back" label="Reprendre la partie" hint="Échap" onClick={close} />
               </div>
             </div>

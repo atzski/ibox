@@ -13,6 +13,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
 import { PlatformPicker } from "@/components/platform/PlatformPicker";
+import { humanError } from "@/services/humanError";
 
 /**
  * Monte la question « De quelle console s'agit-il ? » : d'elle-même quand un scan
@@ -181,7 +182,7 @@ function Question({
       if (choice) saved();
     } catch (e) {
       sound.play("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
       setBusy(false);
     }
   };

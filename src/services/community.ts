@@ -112,11 +112,24 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   return invoke<T>(cmd, args);
 }
 
+export type ComposedPost = { game?: string | null; platform?: string | null; caption?: string; mentions?: string[] };
+
+/** JSON lisible dans un en-tête HTTP : tout caractère hors ASCII imprimable devient une séquence d'échappement. */
+export function asciiJson(value: unknown): string {
+  return JSON.stringify(value).replace(/[^ -~]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+}
+
 export const captures = {
   list: () => (isTauri() ? invoke<LocalCapture[]>("captures_list") : Promise.resolve([])),
   remove: (name: string) => invoke<void>("captures_delete", { name }),
   folder: () => invoke<void>("captures_folder"),
   share: (name: string, caption?: string, mentions: string[] = []) => invoke<{ id: string }>("community_share", { name, caption: caption ?? null, mentions }),
+  /** Publication composée (capture annotée) : PNG brut, et jeu, légende et mentions en en-tête. */
+  shareImage: async (png: Uint8Array, post: ComposedPost) => {
+    if (!isTauri()) throw { message: "Disponible dans l’application Windows." };
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<{ id: string }>("community_share_image", png, { headers: { "x-post": asciiJson(post) } });
+  },
   settings: (clips: boolean, hotkey: boolean, clip: ClipSettings, outputDevice?: string | null, micDevice?: string | null) =>
     (isTauri() ? invoke<void>("capture_settings", { clips, hotkey, clip, outputDevice: outputDevice ?? null, micDevice: micDevice ?? null }) : Promise.resolve()),
 };

@@ -6,6 +6,7 @@ import { Icon } from "@/components/ui/Icon";
 import { input } from "@/input/InputController";
 import { androidApi, type Browse } from "@/services/android";
 import { sound } from "@/services/sound";
+import { humanError } from "@/services/humanError";
 
 /**
  * Sélecteur de dossier d'iBox sur Android (docs/ANDROID.md §17) : à la manette comme au toucher,
@@ -90,7 +91,7 @@ function FolderBrowser({ request, onDone }: { request: Request; onDone: (path: s
       onDone((await androidApi.pickFolder(at)).path);
     } catch (e) {
       if (e instanceof Error && /annulé/.test(e.message)) return;
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     }
   };
 

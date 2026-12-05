@@ -121,6 +121,11 @@ pub fn home_wallpaper_set(app: tauri::AppHandle, path: String) -> Result<(), Str
 /// Fond de l'accueil choisi dans la galerie en ligne (SteamGridDB, iiDB) : téléchargé une fois.
 #[tauri::command]
 pub async fn home_wallpaper_from_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    from_url(app, url, HOME).await
+}
+
+/// Télécharge une image de la galerie en ligne (SteamGridDB, iiDB seulement) sous `name`.
+async fn from_url(app: tauri::AppHandle, url: String, name: &'static str) -> Result<(), String> {
     let host_ok = reqwest::Url::parse(&url)
         .ok()
         .filter(|u| u.scheme() == "https")
@@ -134,7 +139,7 @@ pub async fn home_wallpaper_from_url(app: tauri::AppHandle, url: String) -> Resu
     tauri::async_runtime::spawn_blocking(move || {
         let u = crate::metadata::commands::check_image_link(&url).map_err(|e| e.to_string())?;
         let bytes = http.bytes(u.as_str(), crate::metadata::media::MAX_IMAGE_BYTES, "l'image").map_err(|e| e.to_string())?;
-        store(&d, HOME, &bytes)
+        store(&d, name, &bytes)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -149,6 +154,51 @@ pub fn home_wallpaper_read(app: tauri::AppHandle) -> Result<tauri::ipc::Response
 #[tauri::command]
 pub fn home_wallpaper_clear(app: tauri::AppHandle) -> Result<(), String> {
     match current_named(&dir(&app)?, HOME) {
+        Some(p) => fs::remove_file(p).map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// Fond de la case « Ma collection » de l'accueil (style Étagères) : même stockage que le fond de
+/// l'accueil, sous son propre nom.
+const COLLECTION: &str = "collection";
+
+/// Fichier de l'image de la case Ma collection du profil actif, s'il y en a un (partage de l'accueil).
+pub(crate) fn collection_file(app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
+    Ok(current_named(&dir(app)?, COLLECTION))
+}
+
+/// Pose des octets d'image comme image de la case Ma collection (partage de l'accueil).
+pub(crate) fn collection_store(app: &tauri::AppHandle, bytes: &[u8]) -> Result<(), String> {
+    store(&dir(app)?, COLLECTION, bytes)
+}
+
+/// Image de la case Ma collection choisie sur le PC (copie).
+#[tauri::command]
+pub fn collection_wallpaper_set(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let meta = fs::metadata(&path).map_err(|e| format!("Image illisible : {e}"))?;
+    if !meta.is_file() || meta.len() > MAX_BYTES {
+        return Err("Image illisible ou trop lourde (40 Mo au maximum).".into());
+    }
+    let bytes = fs::read(&path).map_err(|e| format!("Image illisible : {e}"))?;
+    store(&dir(&app)?, COLLECTION, &bytes)
+}
+
+/// Image de la case Ma collection choisie dans la galerie en ligne : téléchargée une fois.
+#[tauri::command]
+pub async fn collection_wallpaper_from_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    from_url(app, url, COLLECTION).await
+}
+
+#[tauri::command]
+pub fn collection_wallpaper_read(app: tauri::AppHandle) -> Result<tauri::ipc::Response, String> {
+    let p = current_named(&dir(&app)?, COLLECTION).ok_or("Aucune image pour Ma collection.")?;
+    fs::read(p).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn collection_wallpaper_clear(app: tauri::AppHandle) -> Result<(), String> {
+    match current_named(&dir(&app)?, COLLECTION) {
         Some(p) => fs::remove_file(p).map_err(|e| e.to_string()),
         None => Ok(()),
     }

@@ -122,7 +122,7 @@ export const GameCard = memo(function GameCard({
         onPointerEnter={() => focusAmbientGame(game)}
         onPointerMove={tilt}
         onPointerLeave={untilt}
-        className={`ibox-focusable ibox-lift group block w-full text-left shadow-md ${round} ${compact ? "[--ring-radius:0.9rem]" : "[--ring-radius:var(--radius-md)]"}`}
+        className={`ibox-focusable ibox-lift group @container block w-full text-left shadow-md ${round} ${compact ? "[--ring-radius:0.9rem]" : "[--ring-radius:var(--radius-md)]"}`}
       >
         <div className={`ibox-tilt ibox-shine ibox-bubble relative ${round}`}>
           <CoverImage game={game} thumb={thumb} rounded={round} className={faded} />
@@ -131,13 +131,15 @@ export const GameCard = memo(function GameCard({
         {favorite && (
           <span
             className={`absolute grid place-items-center rounded-full bg-white/90 text-[#E8A23A] shadow-sm ${
-              compact ? "top-1.5 right-1.5 h-6 w-6 text-[0.8rem]" : "top-2 right-2 h-8 w-8"
+              // petite jaquette (moins de 10rem) : l'étoile se pose sur le coin, hors de la bande de console
+              compact ? "-top-1.5 -right-1.5 z-[1] h-6 w-6 text-[0.75rem]" : "top-2 right-2 h-8 w-8 @max-[10rem]:-top-1.5 @max-[10rem]:-right-1.5 @max-[10rem]:z-[1] @max-[10rem]:h-6 @max-[10rem]:w-6 @max-[10rem]:text-[0.75rem]"
             }`}
           >
             <Icon name="star" filled size="1.05em" />
           </span>
         )}
-        <span className={`absolute flex flex-wrap gap-1 ${compact ? "bottom-1.5 left-1.5" : "bottom-2 left-2"}`}>
+        {/* petite jaquette : pastilles à cheval sur le bord du bas, plus petites, le titre peint reste lisible */}
+        <span className={`absolute flex flex-wrap gap-1 ${compact ? SMALL_BADGES : `bottom-2 left-2 ${SMALL_BADGES_UNDER}`}`}>
           {game.isDemo && <Badge>Démo</Badge>}
           {game.missing && <Badge tone="warn">Introuvable</Badge>}
           {game.needsReview && !game.missing && <Badge tone="accent">À vérifier</Badge>}
@@ -220,6 +222,11 @@ export const CoverTile = memo(function CoverTile({
     </button>
   );
 });
+
+/** Pastilles d'une petite jaquette : à cheval sur le bord du bas, plus petites (le titre peint reste lisible). */
+const SMALL_BADGES = "-bottom-2 left-1/2 z-[1] -translate-x-1/2 justify-center whitespace-nowrap [&>span]:px-1.5 [&>span]:text-[0.56rem]";
+const SMALL_BADGES_UNDER =
+  "@max-[10rem]:-bottom-2 @max-[10rem]:left-1/2 @max-[10rem]:z-[1] @max-[10rem]:-translate-x-1/2 @max-[10rem]:justify-center @max-[10rem]:whitespace-nowrap @max-[10rem]:[&>span]:px-1.5 @max-[10rem]:[&>span]:text-[0.56rem]";
 
 function Badge({ children, tone }: { children: string; tone?: "warn" | "accent" }) {
   const cls =

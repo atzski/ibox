@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./native";
-import { call, useInetbox } from "./inetbox";
+import { create } from "zustand";
+import { call, useInetbox, type InetUser } from "./inetbox";
+import { CARD_KEYS, cardOf, cardSettings, customized, gameKey, planCardSync, type RemoteCard } from "./profileSync";
 import { useSettings, type AvatarChoice } from "./settings";
 import { useLibrary } from "./library";
 import { getArtCanvas } from "@/art/covers";
@@ -11,11 +13,7 @@ import type { Game } from "@/domain/types";
  * l'utilisateur partage sa bibliothèque), notifications en bas à droite.
  */
 
-/** Clé d'un jeu, identique chez tous les amis : console + titre simplifié. */
-export function gameKey(platformId: string, title: string) {
-  const t = title.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
-  return `${platformId}|${t}`.slice(0, 220);
-}
+export { gameKey };
 
 /** Petite image JPEG carrée (photo de profil partagée). */
 function square(source: CanvasImageSource, w: number, h: number, size = 96) {
@@ -27,24 +25,82 @@ function square(source: CanvasImageSource, w: number, h: number, size = 96) {
 }
 
 /** Version partageable de la photo de profil (les images locales deviennent une miniature). */
-export async function shareableAvatar(choice: AvatarChoice | null): Promise<AvatarChoice | null> {
+export async function shareableAvatar(choice: AvatarChoice | null, size = 96): Promise<AvatarChoice | null> {
   if (!choice) return null;
   if (choice.type === "image") {
     const img = new Image();
     img.src = choice.dataUrl;
     await img.decode();
-    return { type: "image", dataUrl: square(img, img.naturalWidth, img.naturalHeight) };
+    return { type: "image", dataUrl: square(img, img.naturalWidth, img.naturalHeight, size) };
   }
   if (choice.type === "game") {
     const game = useLibrary.getState().realGames.find((g) => g.id === choice.gameId);
     if (!game) return null;
     const canvas = await getArtCanvas(game, "front");
-    return { type: "image", dataUrl: square(canvas, canvas.width, canvas.height) };
+    return { type: "image", dataUrl: square(canvas, canvas.width, canvas.height, size) };
   }
   return choice;
 }
 
+/**
+ * Carte de joueur suivie par le compte (`profileSync.ts`). À la première
+ * connexion d'un appareil qui a déjà sa propre carte, iBox demande laquelle garder.
+ */
+export const useCardQuestion = create<{ account: string | null }>(() => ({ account: null }));
+/** Compte dont la carte a été comparée à celle de l'appareil (l'envoi peut suivre). */
+let reconciled = "";
+/** Carte du compte en cours d'application : pas de nouvelle date. */
+let applying = false;
+let pulling = false;
+
+/** Reprend la carte du compte (photo en bonne qualité comprise). */
+async function pullCard(user: InetUser): Promise<boolean> {
+  if (pulling) return false;
+  // les favoris sont retrouvés dans la bibliothèque : attendre qu'elle soit lue
+  if (useLibrary.getState().status !== "ready") return false;
+  pulling = true;
+  try {
+    const remote = await call<RemoteCard>("profileCard");
+    if (useInetbox.getState().user?.id !== user.id) return false;
+    applying = true;
+    try { useSettings.setState({ ...cardSettings(remote, useLibrary.getState().realGames), profileCardAccount: user.id }); }
+    finally { applying = false; }
+    reconciled = user.id;
+    return true;
+  } catch { return false; }
+  finally { pulling = false; }
+}
+
+/** Compare la carte de l'appareil et celle du compte ; vrai quand l'envoi peut suivre. */
+async function reconcileCard(user: InetUser): Promise<boolean> {
+  if (user.profileUpdatedAt === undefined || reconciled === user.id) return true;
+  if (useCardQuestion.getState().account !== null) return false;
+  const s = useSettings.getState();
+  const plan = planCardSync({ remote: user.profileUpdatedAt, local: s.profileCardUpdatedAt, linked: s.profileCardAccount === user.id, customized: customized(s) });
+  if (plan === "ask") { useCardQuestion.setState({ account: user.displayName }); return false; }
+  if (plan === "pull") { await pullCard(user); return false; }
+  useSettings.setState({ profileCardAccount: user.id, profileCardUpdatedAt: s.profileCardUpdatedAt ?? Date.now() });
+  reconciled = user.id;
+  return true;
+}
+
+/** Réponse à la question de la première connexion. */
+export async function answerCardQuestion(useAccount: boolean) {
+  const user = useInetbox.getState().user;
+  useCardQuestion.setState({ account: null });
+  if (!user) return;
+  // reprendre celle du compte : la date locale la plus ancienne possible, la reprise suit
+  if (useAccount) { useSettings.setState({ profileCardAccount: user.id, profileCardUpdatedAt: 0 }); lastAvatar = ""; await syncAvatar(); return; }
+  // garder celle de l'appareil : elle devient la plus récente et remplace celle du compte
+  useSettings.setState({ profileCardAccount: user.id, profileCardUpdatedAt: Date.now() });
+  reconciled = user.id;
+  lastAvatar = "";
+  await syncAvatar();
+}
+
 let lastAvatar = "";
+/** Dernière photo en bonne qualité envoyée (compte → photo) : elle ne repart que si elle change. */
+let lastFull = "";
 let lastLibrary = "";
 let libraryTimer: number | undefined;
 let appearanceRevision = 0;
@@ -76,23 +132,45 @@ async function syncAvatar() {
   const featured = (settings.profileFeaturedGames ?? (settings.profileGame ? [settings.profileGame] : []))
     .flatMap((id) => games.find((game) => game.id === id) ?? []).slice(0, 3);
   if (!games.length && (settings.profileFeaturedGames?.length || settings.profileGame) && useLibrary.getState().status !== "ready") return;
-  const [shared, featuredGames] = await Promise.all([
+  // carte suivie par le compte : comparer d'abord, puis envoyer seulement si l'appareil est en avance
+  const tracked = user.profileUpdatedAt !== undefined;
+  if (tracked) {
+    if (!await reconcileCard(user)) return;
+    const remoteAt = useInetbox.getState().user?.profileUpdatedAt ?? -1;
+    const localAt = useSettings.getState().profileCardUpdatedAt ?? 0;
+    if (remoteAt > localAt) { await pullCard(user); return; }
+    if (localAt === remoteAt) return;
+  }
+  const [shared, full, featuredGames] = await Promise.all([
     shareableAvatar(settings.profileAvatar).catch(() => null),
-    Promise.all(featured.map(async (game) => ({ title: game.title.slice(0, 160), platformId: game.platformId, cover: await featuredCover(game) }))),
+    tracked ? shareableAvatar(settings.profileAvatar, 256).catch(() => null) : null,
+    Promise.all(featured.map(async (game) => ({ title: game.title.slice(0, 160), platformId: game.platformId, cover: settings.profileFavoriteCovers?.[game.id] ?? await featuredCover(game) }))),
   ]);
   if (revision !== appearanceRevision || useInetbox.getState().user?.id !== user.id) return;
   const appearance = user.privacy.publicProfile !== undefined
     ? { avatar: shared, bio: (settings.profileBio ?? "").trim().slice(0, 120), accent: settings.profileAccent ?? "#88CBF5" }
     : { avatar: shared };
-  const payload = user.featuredGames !== undefined
+  const base = user.featuredGames !== undefined
     ? { ...appearance, banner: settings.profileBannerImage ?? null, featuredGames }
     : appearance;
+  const latest = useSettings.getState();
+  const payload = tracked
+    ? { ...base, card: cardOf(latest), profileUpdatedAt: latest.profileCardUpdatedAt ?? Date.now() }
+    : base;
+  // photo en bonne qualité (~30 Ko) : seulement si elle a changé. Même miniature que celle du compte,
+  // ou même photo déjà envoyée : le compte l'a déjà, le serveur garde celle qu'il a.
+  const fullKey = `${user.id}|${JSON.stringify(full)}`;
+  const known = fullKey === lastFull || JSON.stringify(shared ?? null) === JSON.stringify(useInetbox.getState().user?.avatar ?? null);
+  const sent = tracked && !known ? { ...payload, avatarFull: full } : payload;
   const json = JSON.stringify(payload);
   if (json === lastAvatar) return;
   lastAvatar = json;
   try {
-    const next = await call<typeof user>("profile", payload);
-    useInetbox.setState((s) => s.user?.id === user.id ? { user: { ...s.user, avatar: next.avatar } } : s);
+    const next = await call<typeof user>("profile", sent);
+    if (tracked) lastFull = fullKey;
+    useInetbox.setState((s) => s.user?.id === user.id ? { user: { ...s.user, avatar: next.avatar, card: next.card, profileUpdatedAt: next.profileUpdatedAt } } : s);
+    // un autre appareil a modifié la carte entre-temps : la sienne est gardée, on la reprend
+    if (tracked && (next.profileUpdatedAt ?? 0) > (useSettings.getState().profileCardUpdatedAt ?? 0)) await pullCard(next);
   } catch { if (lastAvatar === json) lastAvatar = ""; }
 }
 
@@ -172,11 +250,19 @@ export function attachSocial() {
   if (!isTauri()) return () => undefined;
   syncToasts();
   const offSettings = useSettings.subscribe((s, p) => {
+    // carte modifiée sur cet appareil (pas un changement de joueur ni la reprise du compte) : nouvelle date
+    if (!applying && s.activeProfileId === p.activeProfileId && s.profileCardUpdatedAt === p.profileCardUpdatedAt && CARD_KEYS.some((k) => s[k] !== p[k])) {
+      useSettings.setState({ profileCardUpdatedAt: Date.now() });
+    }
+    if (s.activeProfileId !== p.activeProfileId) reconciled = "";
     if (s.notificationsEnabled !== p.notificationsEnabled || s.friendAlerts !== p.friendAlerts || s.doNotDisturb !== p.doNotDisturb) syncToasts();
-    if (s.profileAvatar !== p.profileAvatar || s.profileBio !== p.profileBio || s.profileAccent !== p.profileAccent || s.profileBannerImage !== p.profileBannerImage || s.profileFeaturedGames !== p.profileFeaturedGames || s.profileGame !== p.profileGame) void syncAvatar();
+    if (s.profileAvatar !== p.profileAvatar || s.profileBio !== p.profileBio || s.profileAccent !== p.profileAccent || s.profileBannerImage !== p.profileBannerImage || s.profileFeaturedGames !== p.profileFeaturedGames || s.profileFavoriteCovers !== p.profileFavoriteCovers || s.profileGame !== p.profileGame) void syncAvatar();
   });
   const offSocial = useInetbox.subscribe((s, p) => {
+    if (s.user?.id !== p.user?.id) { reconciled = ""; useCardQuestion.setState({ account: null }); }
     if (s.user?.id !== p.user?.id || s.socialSupported !== p.socialSupported || (s.user?.featuredGames === undefined) !== (p.user?.featuredGames === undefined)) { lastAvatar = ""; lastLibrary = ""; void syncAvatar(); }
+    // carte modifiée depuis un autre appareil (relue à chaque actualisation)
+    else if (s.user?.profileUpdatedAt !== p.user?.profileUpdatedAt) void syncAvatar();
     if (s.status === "online" && p.status !== "online") void syncAvatar();
     if (s.user?.privacy.shareLibrary !== p.user?.privacy.shareLibrary || s.socialSupported !== p.socialSupported) syncLibrary();
   });

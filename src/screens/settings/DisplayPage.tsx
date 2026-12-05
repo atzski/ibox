@@ -1,20 +1,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { reloadForLanguage } from "@/services/profiles";
-import { offeredLanguages } from "@/i18n/languages";
 import { usePlatform } from "@/services/platform";
 import { useAndroidDevice } from "@/services/androidDevice";
-import { retry3D, useThreeD, type ThreeDChoice } from "@/services/render3d";
+import { retry3D, useThreeD } from "@/services/render3d";
 import { deviceTierOf, presetOf, usePerfBudget, usePerfTier, type PerfPreset } from "@/services/budget";
 import { thermalSteps, type PerfTier } from "@/services/device";
-import { setTvMode } from "@/services/tvMode";
-import { useInteractionMode, type InteractionPreference } from "@/services/interactionMode";
-import { useSettings, type GridDensity, type MotionPreference, type ThemePreference } from "@/services/settings";
+import { useSettings, type MotionPreference, type ThemePreference } from "@/services/settings";
 import { Button, Segmented } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
 import { HomeBackgroundPicker } from "@/components/home/HomeBackgroundPicker";
 import { useLibrary } from "@/services/library";
-import { PLATFORMS } from "@/domain/platforms";
+import { PLATFORMS, sortPlatformsByBrand } from "@/domain/platforms";
 import type { Game, Platform } from "@/domain/types";
 import { usePlatformArt, usePlatformArtStore } from "@/services/platformArt";
 import { hasMedia, useMediaUrl } from "@/art/useMediaUrl";
@@ -30,63 +26,18 @@ import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { matchesQuery } from "@/domain/text";
 import { isLinux } from "@/services/platform";
 import { Group, Row, Toggle } from "./ui";
-import { platformOnDevice } from "@/services/capabilities";
+import { platformOnDevice, useCapabilities } from "@/services/capabilities";
+import { SecondScreenPage } from "./SecondScreenPage";
+import { humanError } from "@/services/humanError";
 
-// ——— Apparence ———
+// ——— Affichage › Thème et couleurs ———
 
-/** Bureau ou Console (services/interactionMode.ts) ; Automatique suit l'appareil et le mode TV. */
-function InteractionGroup() {
-  const pref = useSettings((s) => s.interactionMode ?? "auto");
-  const set = useSettings((s) => s.set);
-  const mode = useInteractionMode();
-  // Console : interface agrandie, pensée pour la manette (consoles portables, télévision)
-  const note = pref !== "auto" ? undefined : mode === "console" ? "Console sur cet appareil" : "Bureau sur cet appareil";
-  return (
-    <Group title="Interaction" icon="gamepad">
-      <Row label="Mode d'interaction" note={note}>
-        <Segmented<InteractionPreference>
-          label="Mode d'interaction"
-          value={pref}
-          onChange={(v) => set("interactionMode", v)}
-          options={[
-            { value: "auto", label: "Automatique" },
-            { value: "desktop", label: "Bureau" },
-            { value: "console", label: "Console" },
-          ]}
-        />
-      </Row>
-    </Group>
-  );
-}
-
-export function DisplayPage() {
+export function ThemePage() {
   const s = useSettings();
   const forcedLight = useForcedLight();
   const forcedDark = useForcedDark();
   return (
     <>
-      <Group title="Langue" icon="globe">
-        <Row label="Langue de l'interface">
-          {/* langues du registre `src/i18n/` ; leurs noms s'écrivent dans leur propre langue */}
-          <Segmented<string>
-            label="Langue"
-            value={s.language ?? "en"}
-            onChange={(v) => {
-              if (v === (s.language ?? "en")) return;
-              s.set("language", v);
-              // on repart toujours du texte d'origine : la fenêtre se recharge
-              reloadForLanguage();
-            }}
-            options={offeredLanguages(s.language).map((l) => ({ value: l.code, label: l.name }))}
-          />
-        </Row>
-      </Group>
-      <InteractionGroup />
-      <Group title="Mode TV" icon="gamepad">
-        <Row label="Mode TV / canapé" note="Interface agrandie, plein écran, curseur masqué : idéal à la manette sur une télévision">
-          <Toggle checked={!!s.tvMode} onChange={(v) => setTvMode(v)} label="Mode TV" />
-        </Row>
-      </Group>
       <Group title="Mode" icon="sparkle">
         {forcedDark && <p className="mb-2 text-[0.82rem] font-semibold text-ink-soft">Ce thème est toujours sombre. Votre choix ci-dessous revient avec un autre thème.</p>}
         {forcedLight && (
@@ -117,38 +68,74 @@ export function DisplayPage() {
       </Group>
       <ThemePacksGroup />
       <PalettesGroup />
+    </>
+  );
+}
+
+// ——— Affichage › Fonds d'écran ———
+
+export function BackgroundsPage() {
+  const s = useSettings();
+  return (
+    <>
       <WallpaperGroup />
-      <Group title="Tailles" icon="grid">
-        <Row label="Taille de l'interface" note="Plus grand pour une télévision">
+      <Group title="Effets" icon="motion">
+        <Row label="Fond animé" note="Formes flottantes, illustration qui dérive lentement">
+          <Toggle checked={s.animatedBackground !== false} onChange={(v) => s.set("animatedBackground", v)} label="Fond animé" />
+        </Row>
+        <Row label="Panneau transparent sur les fiches" note="Fiche d'un jeu : la zone des touches devient du verre clair, l'illustration passe au travers">
+          <Toggle checked={s.clearSheet === true} onChange={(v) => s.set("clearSheet", v)} label="Panneau transparent sur les fiches" />
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+// ——— Affichage › Jaquettes et icônes ———
+
+export function CoversPage() {
+  const s = useSettings();
+  return (
+    <>
+      <Group title="Jaquettes" icon="front">
+        <Row label="Cadres de console" note="Cadre de la console autour des jaquettes">
+          <Toggle checked={s.consoleFrames === true} onChange={(v) => s.set("consoleFrames", v)} label="Cadres de console" />
+        </Row>
+      </Group>
+      <ConsoleIconsGroup />
+    </>
+  );
+}
+
+// ——— Affichage › Écran et performances ———
+
+/** Tailles d'interface proposées ; « Télévision » (×1,3) a remplacé l'ancien mode TV. */
+const UI_SCALES = [
+  { value: "0.9", label: "90 %" },
+  { value: "1", label: "100 %" },
+  { value: "1.1", label: "110 %" },
+  { value: "1.25", label: "125 %" },
+  { value: "1.3", label: "Télévision" },
+];
+
+export function ScreenPage() {
+  const s = useSettings();
+  const caps = useCapabilities();
+  return (
+    <>
+      <Group title="Écran" icon="grid">
+        {caps.desktopWindow && (
+          <Row label="Plein écran" note="Au démarrage d'iBox · F11 pour basculer à tout moment">
+            <Toggle checked={s.fullscreen} onChange={(v) => s.set("fullscreen", v)} label="Plein écran" />
+          </Row>
+        )}
+        <Row label="Taille de l'interface" note="Télévision : tout en grand, pour jouer de loin">
           <Segmented<string>
             label="Taille de l'interface"
             value={String(s.uiScale ?? 1)}
             onChange={(v) => s.set("uiScale", Number(v))}
-            options={[
-              { value: "0.9", label: "90 %" },
-              { value: "1", label: "100 %" },
-              { value: "1.1", label: "110 %" },
-              { value: "1.25", label: "125 %" },
-            ]}
+            options={UI_SCALES}
           />
-        </Row>
-        <Row label="Taille des jaquettes" note="Grilles des bibliothèques">
-          <Segmented<GridDensity>
-            label="Taille des jaquettes"
-            value={s.gridDensity ?? "standard"}
-            onChange={(v) => s.set("gridDensity", v)}
-            options={[
-              { value: "compact", label: "Compacte" },
-              { value: "standard", label: "Standard" },
-              { value: "comfortable", label: "Confortable" },
-            ]}
-          />
-        </Row>
-        <Row label="Cadres de console" note="Cadre iiDB de la console autour des jaquettes">
-          <Toggle checked={s.consoleFrames === true} onChange={(v) => s.set("consoleFrames", v)} label="Cadres de console" />
-        </Row>
-        <Row label="Boîtiers 3D détaillés" note="Modèles physiques (Switch pour l'instant) ; désactivés, boîtiers simplifiés">
-          <Toggle checked={s.classicCases !== true} onChange={(v) => s.set("classicCases", !v)} label="Boîtiers 3D détaillés" />
         </Row>
       </Group>
       <Group title="Performances" icon="chip">
@@ -168,17 +155,16 @@ export function DisplayPage() {
             ]}
           />
         </Row>
-        <Row label="Fond animé" note="Formes flottantes, illustration qui dérive lentement">
-          <Toggle checked={s.animatedBackground !== false} onChange={(v) => s.set("animatedBackground", v)} label="Fond animé" />
-        </Row>
         <Row label="Animation de lancement" note="Le boîtier se referme et le disque s'avance avant le jeu">
           <Toggle checked={s.launchAnimation} onChange={(v) => s.set("launchAnimation", v)} label="Animation de lancement" />
         </Row>
       </Group>
-      <ConsoleIconsGroup />
+      {/* consoles Android à deux écrans (AYN Thor) */}
+      {caps.secondScreen && <SecondScreenPage />}
     </>
   );
 }
+
 
 function ChoiceCard({ active, onClick, label, note, preview, raw }: {
   active: boolean;
@@ -246,7 +232,7 @@ function PalettesGroup() {
   if (s.themePack) {
     return (
       <Group title="Palette de couleurs" icon="sparkle">
-        <Row label="Couleurs du pack" note="Le pack choisit ses couleurs. Choisissez « Default » dans Thème pour retrouver les palettes d'iBox.">
+        <Row label="Couleurs du pack" note="Le pack choisit ses couleurs. Choisissez « Par défaut » dans Thème pour retrouver les palettes d'iBox.">
           <span />
         </Row>
       </Group>
@@ -294,7 +280,7 @@ function ThemePacksGroup() {
       const done = await fn();
       if (done !== null) sound.play(cue);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
       sound.play("error");
     } finally {
       setBusy(false);
@@ -310,9 +296,8 @@ function ThemePacksGroup() {
         <ChoiceCard
           active={!s.themePack}
           onClick={() => void run(() => switchPack(null))}
-          label="Default"
+          label="Par défaut"
           preview={<ThemeMiniature colors={palette.colors} />}
-          raw
         />
         {packs.map((p) => (
           <div key={p.id} className="relative h-full">
@@ -355,7 +340,7 @@ function ThemePacksGroup() {
           </div>
         </Modal>
       )}
-      {(error ?? packError) && <p role="alert" data-no-i18n className="mt-2 text-[0.85rem] font-bold text-peach-deep">{error ?? packError}</p>}
+      {(error ?? packError) && <p role="alert" className="mt-2 text-[0.85rem] font-bold text-peach-deep">{error ?? packError}</p>}
       {removing && (
         <Modal title={`Désinstaller « ${removing.manifest.name} » ?`} onClose={() => setRemoving(null)} width="30rem">
           <p className="text-[0.95rem] font-semibold text-ink-soft">
@@ -397,7 +382,7 @@ function WallpaperGroup() {
     [games],
   );
   const shownHeroes = heroGames.filter((g) => matchesQuery(g.title, query));
-  const heroPlatforms = PLATFORMS.filter((p) => platformOnDevice(p.id) && rows.some((r) => r.platformId === p.id && r.slot === "platform_hero"));
+  const heroPlatforms = sortPlatformsByBrand(PLATFORMS).filter((p) => platformOnDevice(p.id) && rows.some((r) => r.platformId === p.id && r.slot === "platform_hero"));
   const homeOnly = false;
   const [homePicker, setHomePicker] = useState(false);
   const bg = s.customBackground;
@@ -413,7 +398,7 @@ function WallpaperGroup() {
         sound.play("select");
       }
     } catch (e) {
-      setWallError(e instanceof Error ? e.message : String(e));
+      setWallError(humanError(e));
     }
   };
   const clearFile = async () => {
@@ -439,9 +424,6 @@ function WallpaperGroup() {
             { value: String(BACKDROP_STEPS[3]), label: "En grand" },
           ]}
         />
-      </Row>
-      <Row label="Panneau transparent sur les fiches" note="Fiche d'un jeu : la zone des touches devient du verre clair, l'illustration passe au travers">
-        <Toggle checked={s.clearSheet === true} onChange={(v) => s.set("clearSheet", v)} label="Panneau transparent sur les fiches" />
       </Row>
       {!homeOnly && <div data-nav-group="settings-bg-style" className="grid grid-cols-3 gap-3 border-none py-1">
         {(
@@ -533,9 +515,9 @@ function ConsoleIconsGroup() {
   const android = usePlatform((p) => !!p.android);
   const [iconFor, setIconFor] = useState<Platform | null>(null);
   return (
-    <Group title="Icônes des consoles" icon="gamepad" note={android ? "Galerie iiDB ou image de votre appareil. Votre choix reste prioritaire sur les mises à jour." : "Galerie iiDB ou image de votre PC. Votre choix reste prioritaire sur les mises à jour."}>
+    <Group title="Icônes des consoles" icon="gamepad" note={android ? "Galerie en ligne ou image de votre appareil. Votre choix reste prioritaire sur les mises à jour." : "Galerie en ligne ou image de votre PC. Votre choix reste prioritaire sur les mises à jour."}>
       <div data-nav-group="themes-icons" className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-3 border-none py-1">
-        {PLATFORMS.filter((p) => platformOnDevice(p.id)).map((p) => (
+        {sortPlatformsByBrand(PLATFORMS.filter((p) => platformOnDevice(p.id))).map((p) => (
           <button
             key={p.id}
             data-focusable
@@ -682,14 +664,24 @@ function DeviceTierRow() {
   );
 }
 
+/** Boîtiers 3D : ce que montre l'étagère, du plus riche au plus léger. */
+type CasesChoice = "auto" | "on" | "simple" | "off";
+
 /**
- * Étagère 3D ou vue en jaquettes (`services/render3d.ts`) : sur un appareil sans WebGL, trop
- * modeste, ou dont la 3D s'est arrêtée, iBox montre la même bibliothèque en jaquettes.
+ * Boîtiers 3D (`services/render3d.ts` et `classicCases`) : un seul choix réunit l'ancienne
+ * « Étagère 3D » et les « Boîtiers 3D détaillés ». Sur un appareil sans WebGL, trop modeste, ou
+ * dont la 3D s'est arrêtée, iBox montre la même bibliothèque en jaquettes.
  */
 function ThreeDRow() {
-  const choice = useSettings((s) => s.threeD ?? "auto");
+  const threeD = useSettings((s) => s.threeD ?? "auto");
+  const classic = useSettings((s) => s.classicCases === true);
   const set = useSettings((s) => s.set);
   const state = useThreeD(usePerfTier());
+  const choice: CasesChoice = threeD === "off" ? "off" : classic ? "simple" : threeD;
+  const choose = (v: CasesChoice) => {
+    set("classicCases", v === "simple");
+    set("threeD", v === "simple" ? (threeD === "off" ? "auto" : threeD) : v);
+  };
   // phrases entières (traduites telles quelles)
   const note =
     state.reason === "missing"
@@ -698,27 +690,30 @@ function ThreeDRow() {
         ? "La 3D s'est arrêtée deux fois (contexte graphique perdu) : vue en jaquettes jusqu'au prochain démarrage."
         : choice === "off"
           ? "Vue en jaquettes partout : étagère, collections et fiches sans 3D. Le plus léger pour les petites machines."
-          : choice === "on"
-            ? "Étagère et boîtiers en 3D, même sur un appareil modeste."
-            : state.reason === "tier"
-              ? "Automatique : vue en jaquettes, cet appareil est trop modeste pour l'étagère 3D."
-              : state.reason === "software"
-                ? "Automatique : vue en jaquettes, la carte graphique n'est pas accélérée (rendu logiciel)."
-                : "Automatique : 3D active. Elle laisse sa place à la vue en jaquettes si WebGL manque, si la 3D s'arrête ou sur les appareils les plus modestes.";
+          : choice === "simple"
+            ? "Boîtiers 3D simplifiés, plus légers que les modèles détaillés."
+            : choice === "on"
+              ? "Étagère et boîtiers en 3D, même sur un appareil modeste."
+              : state.reason === "tier"
+                ? "Automatique : vue en jaquettes, cet appareil est trop modeste pour l'étagère 3D."
+                : state.reason === "software"
+                  ? "Automatique : vue en jaquettes, la carte graphique n'est pas accélérée (rendu logiciel)."
+                  : "Automatique : 3D active. Elle laisse sa place à la vue en jaquettes si WebGL manque, si la 3D s'arrête ou sur les appareils les plus modestes.";
   return (
-    <Row label="Étagère 3D" note={note}>
+    <Row label="Boîtiers 3D" note={note}>
       {state.reason === "lost" ? (
         <Button icon="reset" onClick={retry3D}>
           Réessayer la 3D
         </Button>
       ) : (
-        <Segmented<ThreeDChoice>
-          label="Étagère 3D"
+        <Segmented<CasesChoice>
+          label="Boîtiers 3D"
           value={choice}
-          onChange={(v) => set("threeD", v)}
+          onChange={choose}
           options={[
             { value: "auto", label: "Automatique" },
-            { value: "on", label: "Activée" },
+            { value: "on", label: "Détaillés" },
+            { value: "simple", label: "Simplifiés" },
             { value: "off", label: "Jaquettes" },
           ]}
         />
@@ -726,4 +721,3 @@ function ThreeDRow() {
     </Row>
   );
 }
-

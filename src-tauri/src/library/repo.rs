@@ -244,6 +244,8 @@ pub struct GameRow {
     pub pc_installs: serde_json::Value,
     /// Version regroupée sous une autre fiche (régions, révisions, doublons).
     pub variant_of: Option<i64>,
+    /// Masqué par l'utilisateur (« Masquer » de la fiche) : hors de la bibliothèque.
+    pub hidden: bool,
 }
 
 pub fn list_games(conn: &Connection) -> Result<Vec<GameRow>> {
@@ -260,7 +262,7 @@ pub fn list_games(conn: &Connection) -> Result<Vec<GameRow>> {
                                                      'width', width, 'height', height, 'addedAt', added_at))
                    FROM media WHERE game_id = g.id),
                 g.media_status, g.meta_source, g.emulator_id, g.play_count, g.play_seconds,
-                {pc}, g.variant_of
+                {pc}, g.variant_of, g.hidden
          FROM games g
          JOIN game_files m ON m.game_id = g.id AND m.role = 'main'
          ORDER BY g.sort_title",
@@ -302,6 +304,7 @@ pub fn list_games(conn: &Connection) -> Result<Vec<GameRow>> {
             play_seconds: r.get(29)?,
             pc_installs: serde_json::from_str(&r.get::<_, String>(30)?).unwrap_or(serde_json::Value::Array(vec![])),
             variant_of: r.get(31)?,
+            hidden: r.get(32)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -362,6 +365,19 @@ pub fn promote_variant(conn: &mut Connection, id: i64) -> Result<()> {
         params![id, root],
     )?;
     tx.commit()?;
+    Ok(())
+}
+
+/// Masque un jeu (ou le réaffiche) avec toutes ses versions regroupées : il quitte la
+/// bibliothèque sans que rien ne soit supprimé, et une actualisation ne le fait pas revenir.
+pub fn set_hidden(conn: &Connection, id: i64, hidden: bool) -> Result<()> {
+    let n = conn.execute(
+        "UPDATE games SET hidden = ?2 WHERE id = ?1 OR variant_of = ?1",
+        params![id, hidden],
+    )?;
+    if n == 0 {
+        return Err(LibraryError::NotFound);
+    }
     Ok(())
 }
 
@@ -493,6 +509,24 @@ mod tests {
 #[cfg(test)]
 mod retrait_tests {
     use super::*;
+
+    #[test]
+    fn masquer_un_jeu_et_ses_versions() {
+        let conn = crate::db::open_in_memory().unwrap();
+        conn.execute_batch(
+            "INSERT INTO games (id, platform_id, title, sort_title, added_at, id_method, id_confidence, variant_of) VALUES
+               (1, 'wii', 'Mario (Europe)', 'mario', '2026-01-01', 'filename', 1, NULL),
+               (2, 'wii', 'Mario (USA)', 'mario', '2026-01-01', 'filename', 1, 1),
+               (3, 'wii', 'Autre', 'autre', '2026-01-01', 'filename', 1, NULL);",
+        )
+        .unwrap();
+        let hidden = |id: i64| -> bool { conn.query_row("SELECT hidden FROM games WHERE id = ?1", [id], |r| r.get(0)).unwrap() };
+        set_hidden(&conn, 1, true).unwrap();
+        assert!(hidden(1) && hidden(2) && !hidden(3));
+        set_hidden(&conn, 1, false).unwrap();
+        assert!(!hidden(1) && !hidden(2));
+        assert!(matches!(set_hidden(&conn, 99, true), Err(LibraryError::NotFound)));
+    }
 
     #[test]
     fn versions_regroupees_puis_separees() {

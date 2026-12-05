@@ -6,6 +6,7 @@ import { formatBytes } from "@/services/metadata";
 import { isTauri } from "@/services/native";
 import { useCapability } from "@/services/capabilities";
 import { manualsApi, watchManuals, useManuals, useManualJob, type ManualSource, type ManualStatus, type ScreenScraperUser } from "@/services/manuals";
+import { humanError } from "@/services/humanError";
 
 /** Sources des manuels : le seul endroit de l'interface où elles sont nommées. */
 const SOURCES: { id: ManualSource; label: string; note: string }[] = [
@@ -98,15 +99,26 @@ export function ManualSettings({ ui: { Group, Row, Toggle } }: { ui: SettingsUi 
         })}
       </Group>
 
-      <Group
-        title="Compte ScreenScraper"
-        icon="user"
-        note="Facultatif. Un compte gratuit sur screenscraper.fr vous donne votre propre quota : les manuels arrivent plus vite et plus sûrement quand le service est chargé."
-      >
-        <ScreenScraperAccount status={status} onChange={refresh} Row={Row} />
-      </Group>
     </>
   );
+}
+
+/** Vous › Services connectés : compte ScreenScraper (facultatif, quota personnel pour les manuels). */
+export function ScreenScraperService({ Row }: { Row: SettingsUi["Row"] }) {
+  const [status, setStatus] = useState<ManualStatus | null>(null);
+  const refresh = useCallback(() => {
+    if (!isTauri()) return;
+    void manualsApi.status().then(setStatus).catch(() => undefined);
+  }, []);
+  useEffect(refresh, [refresh]);
+  if (!isTauri()) {
+    return (
+      <Row label="ScreenScraper" note="Disponible dans l'application Windows.">
+        <span />
+      </Row>
+    );
+  }
+  return <ScreenScraperAccount status={status} onChange={refresh} Row={Row} />;
 }
 
 function ScreenScraperAccount({ status, onChange, Row }: { status: ManualStatus | null; onChange: () => void; Row: SettingsUi["Row"] }) {
@@ -160,7 +172,7 @@ function ScreenScraperAccount({ status, onChange, Row }: { status: ManualStatus 
       setPassword("");
       onChange();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     } finally {
       setBusy(false);
     }

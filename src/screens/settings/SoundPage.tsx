@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Group, Row, Toggle, VolumeControl } from "./ui";
 import { clearMenuMusic, pickMenuMusic, useBusy, useMenuMusicError } from "@/services/menuMusic";
 import { isTauri } from "@/services/native";
+import { humanError } from "@/services/humanError";
 
 // ——— Son ———
 
@@ -41,7 +42,7 @@ function MenuMusic() {
   if (!isTauri()) return null;
   const choose = () => {
     setMsg(null);
-    void run(pickMenuMusic()).catch((e) => setMsg(e instanceof Error ? e.message : String(e)));
+    void run(pickMenuMusic()).catch((e) => setMsg(humanError(e)));
   };
   return (
     <Row
@@ -70,7 +71,7 @@ function GameJingles() {
   const refresh = () => void jinglesApi.status().then(setStatus, () => setStatus(null));
   useEffect(refresh, [sync.running]);
   const remove = async () => {
-    try { await jinglesApi.clear(); set("gameSounds", false); setMsg("Jingles retirés."); } catch (e) { setMsg(String(e)); }
+    try { await jinglesApi.clear(); set("gameSounds", false); setMsg("Jingles retirés."); } catch (e) { setMsg(humanError(e)); }
     finally { refresh(); }
   };
   const count = status?.[0] ?? 0;
@@ -78,10 +79,10 @@ function GameJingles() {
   const pct = sync.total ? Math.round((sync.done / sync.total) * 100) : 0;
   const note = sync.running
     ? `${searching ? "Recherche des jingles" : "Téléchargement des jingles"}${sync.total ? ` · ${sync.done} / ${sync.total}` : "…"}`
-    : (sync.error ?? msg ?? (sync.last ? `${sync.last.downloaded} jingle${sync.last.downloaded > 1 ? "s" : ""} ajouté${sync.last.downloaded > 1 ? "s" : ""}${sync.last.missing ? `, ${sync.last.missing} jeu${sync.last.missing > 1 ? "x" : ""} sans son dans iiDB` : ""}.` : undefined));
+    : (sync.error ?? msg ?? (sync.last ? `${sync.last.downloaded} jingle${sync.last.downloaded > 1 ? "s" : ""} ajouté${sync.last.downloaded > 1 ? "s" : ""}${sync.last.missing ? `, ${sync.last.missing} jeu${sync.last.missing > 1 ? "x" : ""} sans son disponible` : ""}.` : undefined));
   return (
     <>
-      <Row label="Jingles des jeux" note={android ? "Une petite musique quand vous ouvrez la fiche d'un jeu (sons iiDB, téléchargés sur cet appareil)" : "Une petite musique quand vous ouvrez la fiche d'un jeu (sons iiDB, téléchargés sur ce PC)"}>
+      <Row label="Jingles des jeux" note={android ? "Une petite musique quand vous ouvrez la fiche d'un jeu (sons téléchargés sur cet appareil)" : "Une petite musique quand vous ouvrez la fiche d'un jeu (sons téléchargés sur ce PC)"}>
         <Toggle checked={on} onChange={(v) => (v && count === 0 ? void sync.start() : set("gameSounds", v))} label="Jingles des jeux" />
       </Row>
       <Row label="Volume des jingles">

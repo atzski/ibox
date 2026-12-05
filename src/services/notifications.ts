@@ -105,10 +105,13 @@ export const forgetPcStoreNotices = () =>
 
 export const notify = (n: Omit<Notice, "id" | "at" | "read">) => {
   // réglage lu sans dépendance circulaire (Paramètres › Notifications)
+  let quiet = false;
   try {
     const raw = localStorage.getItem("ibox.settings");
     const st = raw ? JSON.parse(raw)?.state : null;
     if (st?.notificationsEnabled === false) return;
+    // Ne pas déranger : gardée dans le centre de notifications, sans son ni carte à l'écran
+    quiet = !!st?.doNotDisturb;
     // fenêtres de téléchargement masquées (jaquettes, illustrations, jingles…)
     if (st?.downloadPopups === false && /télécharg|récupér|jingle|illustration|jaquette|image/i.test(`${n.title} ${n.body ?? ""}`)) return;
   } catch {
@@ -117,6 +120,7 @@ export const notify = (n: Omit<Notice, "id" | "at" | "read">) => {
   useNotifications.getState().push(n);
   // un signal discret dans iBox (fenêtre cachée : la carte en bas à droite joue le sien). Android,
   // iBox derrière un émulateur : rien par-dessus le jeu, la notification d'Android a son propre son
+  if (quiet) return;
   if (!hiddenOnAndroid()) void import("./sound").then(({ sound }) => sound.play(linkOf(n)?.kind === "achievements" ? "success" : "notify")).catch(() => undefined);
   forwardToScreen(n);
 };

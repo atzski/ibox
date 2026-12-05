@@ -133,6 +133,11 @@ pub fn game_set_favorite(state: State<LibraryState>, id: i64, favorite: bool) ->
 }
 
 #[tauri::command]
+pub fn game_set_hidden(state: State<LibraryState>, id: i64, hidden: bool) -> Res<()> {
+    state.with(|c| repo::set_hidden(c, id, hidden))
+}
+
+#[tauri::command]
 pub fn game_link_variant(state: State<LibraryState>, keep: i64, other: i64) -> Res<i64> {
     state.with(|c| repo::link_variant(c, keep, other))
 }

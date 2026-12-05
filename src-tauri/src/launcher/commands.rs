@@ -61,8 +61,21 @@ struct StoreGame {
     follow: u64,
 }
 
-/// Suit un jeu qu'une boutique a lancé pour iBox (à appeler dans un fil dédié). Renvoie `None` si
-/// un autre lancement a pris la main entre-temps, sinon si le jeu a été vu puis fermé.
+/// Issue du suivi d'un jeu de boutique.
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StoreEnd {
+    /// Un autre lancement a pris la main avant que le jeu apparaisse.
+    Superseded,
+    /// Le jeu n'est jamais apparu : iBox revient.
+    Missing,
+    /// Le jeu a été fermé ; `foreground` : il avait encore le premier plan (sinon un autre jeu
+    /// l'a pris pendant la partie, et iBox ne revient pas pour autant).
+    Ended { foreground: bool },
+}
+
+/// Suit un jeu qu'une boutique a lancé pour iBox (à appeler dans un fil dédié), jusqu'à la vraie
+/// fin de son processus, même si un autre jeu prend le premier plan pendant la partie.
 ///
 /// La commande de la boutique (`steam -applaunch`, lien `steam://` transmis par l'Explorateur…)
 /// rend la main en quelques secondes : sans ce suivi, iBox se croit seul à l'écran pendant toute
@@ -72,7 +85,7 @@ struct StoreGame {
 /// `launch://store-game` l'annonce quand il apparaît, puis quand il disparaît. Le suivi ne bloque
 /// aucun lancement (c'est la boutique qui arbitre) et s'arrête de lui-même si le jeu ne démarre pas.
 #[cfg(not(target_os = "android"))]
-fn follow_store_game(app: &AppHandle, follow: u64, plan: &LaunchPlan) -> Option<bool> {
+fn follow_store_game(app: &AppHandle, follow: u64, plan: &LaunchPlan) -> StoreEnd {
     use crate::pc::running;
     use std::time::Duration;
     let state = app.state::<LauncherState>();
@@ -88,7 +101,7 @@ fn follow_store_game(app: &AppHandle, follow: u64, plan: &LaunchPlan) -> Option<
     let mut pid = None;
     for attempt in 0..50 {
         if !current() {
-            return None;
+            return StoreEnd::Superseded;
         }
         pid = find();
         if pid.is_some() {
@@ -96,12 +109,74 @@ fn follow_store_game(app: &AppHandle, follow: u64, plan: &LaunchPlan) -> Option<
         }
         std::thread::sleep(Duration::from_secs(if attempt < 15 { 1 } else { 3 }));
     }
-    let Some(pid) = pid else { return current().then_some(false) };
-    watch_pid(app, follow, plan.game_id, &plan.title, pid, &mut || ()).then_some(true)
+    let Some(pid) = pid else { return if current() { StoreEnd::Missing } else { StoreEnd::Superseded } };
+    let foreground = watch_pid(app, follow, plan.game_id, &plan.title, pid, &mut || ());
+    if !foreground {
+        // un autre jeu a le premier plan : celui-ci compte jusqu'à sa vraie fin
+        wait_end(Background::new(pid));
+    }
+    StoreEnd::Ended { foreground }
+}
+
+/// Processus de jeux qui ont perdu le premier plan (un autre jeu suivi l'a pris) et dont la
+/// session reste ouverte jusqu'à leur vraie fin. La veille native peut retrouver un de ces
+/// jeux quand l'autre se ferme : elle le suit alors au premier plan sans rouvrir de session.
+#[cfg(not(target_os = "android"))]
+static BACKGROUND: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// Inscrit un processus dans `BACKGROUND` le temps de son suivi.
+#[cfg(not(target_os = "android"))]
+struct Background(u32);
+#[cfg(not(target_os = "android"))]
+impl Background {
+    fn new(pid: u32) -> Self {
+        if let Ok(mut b) = BACKGROUND.lock() {
+            b.push(pid);
+        }
+        Self(pid)
+    }
+}
+#[cfg(not(target_os = "android"))]
+impl Drop for Background {
+    fn drop(&mut self) {
+        if let Ok(mut b) = BACKGROUND.lock() {
+            if let Some(i) = b.iter().position(|p| *p == self.0) {
+                b.remove(i);
+            }
+        }
+    }
+}
+
+/// Ce processus a déjà une session ouverte, tenue par un suivi d'arrière-plan.
+#[cfg(not(target_os = "android"))]
+fn counted_in_background(pid: u32) -> bool {
+    BACKGROUND.lock().map(|b| b.contains(&pid)).unwrap_or(false)
+}
+
+/// Attend la vraie fin d'un processus qui a perdu le premier plan (temps de jeu seulement),
+/// inscrit dans `BACKGROUND` par l'appelant avant de rendre la main à la veille. Bloquant :
+/// dans un fil dédié.
+#[cfg(not(target_os = "android"))]
+fn wait_end(background: Background) {
+    while crate::pc::running::alive(background.0) {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+}
+
+/// Attend la fin d'un processus tant qu'il garde le premier plan. Vrai : le processus s'est
+/// fermé ; faux : un autre suivi a pris la main (le processus continue peut-être).
+#[cfg(not(target_os = "android"))]
+fn wait_foreground(current: &dyn Fn() -> bool, alive: &mut dyn FnMut() -> bool, tick: &mut dyn FnMut(), pause: &mut dyn FnMut()) -> bool {
+    while current() && alive() {
+        tick();
+        pause();
+    }
+    current()
 }
 
 /// Annonce un jeu suivi, attend la fin de son processus, puis annonce sa fin. Faux si un autre
-/// lancement a pris la main entre-temps.
+/// lancement a pris la main entre-temps : le jeu tourne peut-être encore, l'appelant suit alors
+/// la fin de son processus pour le temps de jeu (`wait_end`).
 #[cfg(not(target_os = "android"))]
 fn watch_pid(app: &AppHandle, follow: u64, game_id: i64, title: &str, pid: u32, tick: &mut dyn FnMut()) -> bool {
     use crate::pc::running;
@@ -110,11 +185,8 @@ fn watch_pid(app: &AppHandle, follow: u64, game_id: i64, title: &str, pid: u32, 
     let event = |running: bool| StoreGame { game_id, title: title.to_string(), running, follow };
     let _ = app.emit("launch://store-game", event(true));
     // un seul processus relu toutes les deux secondes : rien de coûteux pendant la partie
-    while current() && running::alive(pid) {
-        tick();
-        std::thread::sleep(std::time::Duration::from_secs(2));
-    }
-    if !current() {
+    let foreground = wait_foreground(&current, &mut || running::alive(pid), tick, &mut || std::thread::sleep(std::time::Duration::from_secs(2)));
+    if !foreground {
         return false;
     }
     running::forget();
@@ -135,7 +207,9 @@ fn open_session(db_path: &std::path::Path, game_id: i64, started_at: &str) -> Op
 /// coupée), session et temps de jeu enregistrés. `hide` : iBox s'efface s'il le doit (pas pour
 /// un jeu déjà ouvert au démarrage d'iBox), et seulement quand une application passe en plein
 /// écran dans la première minute : un logiciel de la bibliothèque ouvert en fenêtre (outil,
-/// lanceur) ne fait pas disparaître iBox. À appeler dans un fil dédié : rend la main à la fin.
+/// lanceur) ne fait pas disparaître iBox. À appeler dans un fil dédié : rend la main à la fin,
+/// ou dès qu'un autre jeu prend le premier plan ; la session continue alors dans un fil à part
+/// jusqu'à la vraie fin du processus.
 #[cfg(not(target_os = "android"))]
 pub(crate) fn follow_external(app: &AppHandle, game_id: i64, title: &str, pid: u32, hide: bool) {
     let state = app.state::<LauncherState>();
@@ -143,7 +217,10 @@ pub(crate) fn follow_external(app: &AppHandle, game_id: i64, title: &str, pid: u
     let follow = state.follow.fetch_add(1, Ordering::SeqCst) + 1;
     let db_path = app.state::<LibraryState>().db_path().to_path_buf();
     let started = std::time::Instant::now();
-    let session = open_session(&db_path, game_id, &now_iso());
+    let started_at = std::time::SystemTime::now();
+    // jeu retrouvé après avoir perdu le premier plan : sa session court déjà, tenue par `wait_end`
+    let counted = counted_in_background(pid);
+    let session = if counted { None } else { open_session(&db_path, game_id, &now_iso()) };
     let mut hide = hide;
     let mut hide_check = || {
         if !hide {
@@ -157,12 +234,31 @@ pub(crate) fn follow_external(app: &AppHandle, game_id: i64, title: &str, pid: u
         }
     };
     let ended = watch_pid(app, follow, game_id, title, pid, &mut hide_check);
-    if let (Some(id), Ok(conn)) = (session, crate::db::open(&db_path)) {
-        let _ = launch::finish_session(&conn, game_id, id, started.elapsed().as_secs(), Some(0), None);
+    if counted {
+        // le suivi d'arrière-plan clôt la session et lance les sauvegardes
+        if ended {
+            crate::shell::game_ended(app);
+        }
+        return;
     }
+    let finish = move |app: &AppHandle| {
+        if let (Some(id), Ok(conn)) = (session, crate::db::open(&db_path)) {
+            let _ = launch::finish_session(&conn, game_id, id, started.elapsed().as_secs(), Some(0), None);
+        }
+        crate::saves::commands::after_game(app, game_id, started_at);
+    };
     if ended {
+        finish(app);
         crate::shell::game_ended(app);
+        return;
     }
+    // un autre jeu a pris le premier plan : la veille reprend, ce jeu compte jusqu'à sa vraie fin
+    let app = app.clone();
+    let background = Background::new(pid);
+    std::thread::spawn(move || {
+        wait_end(background);
+        finish(&app);
+    });
 }
 
 type Res<T> = Result<T, String>;
@@ -325,6 +421,7 @@ pub fn game_launch(app: AppHandle, game_id: i64) -> Res<Running> {
 
     let app2 = app.clone();
     let started = std::time::Instant::now();
+    let started_at = std::time::SystemTime::now();
     std::thread::spawn(move || {
         let ended: Ended = launch::watch(&db_path, &plan, child, session_id);
         if let Ok(mut r) = app2.state::<LauncherState>().running.lock() {
@@ -333,16 +430,18 @@ pub fn game_launch(app: AppHandle, game_id: i64) -> Res<Running> {
         let _ = app2.emit("launch://ended", &ended);
         // lancé par une boutique : la partie continue après sa commande, iBox la suit et ne
         // revient qu'à la fin du jeu (sauf si un autre lancement a pris la main entre-temps)
-        let done = if plan.detached { follow_store_game(&app2, follow, &plan) } else { Some(false) };
-        if done == Some(true) {
-            // la session prend la vraie durée de la partie (du clic sur Jouer à la fin du jeu)
+        let done = if plan.detached { follow_store_game(&app2, follow, &plan) } else { StoreEnd::Missing };
+        if let StoreEnd::Ended { .. } = done {
+            // la session prend la vraie durée de la partie (du clic sur Jouer à la fin du jeu),
+            // même si un autre jeu a pris le premier plan entre-temps
             if let Ok(conn) = crate::db::open(&db_path) {
                 let _ = launch::extend_session(&conn, plan.game_id, session_id, started.elapsed().as_secs());
             }
         }
-        if done.is_some() {
+        if matches!(done, StoreEnd::Missing | StoreEnd::Ended { foreground: true }) {
             crate::shell::game_ended(&app2);
         }
+        crate::saves::commands::after_game(&app2, plan.game_id, started_at);
     });
     Ok(info)
 }
@@ -371,6 +470,7 @@ pub fn game_adopt_running(app: AppHandle) -> Option<Running> {
     let app2 = app.clone();
     std::thread::spawn(move || {
         let started = std::time::Instant::now();
+        let started_at = std::time::SystemTime::now();
         while crate::pc::running::alive(pid) {
             std::thread::sleep(std::time::Duration::from_secs(3));
         }
@@ -384,6 +484,46 @@ pub fn game_adopt_running(app: AppHandle) -> Option<Running> {
         let ended = Ended { game_id, title, seconds, exit_code: Some(0), error: None, detached: false };
         let _ = app2.emit("launch://ended", &ended);
         crate::shell::game_ended(&app2);
+        crate::saves::commands::after_game(&app2, game_id, started_at);
     });
     Some(info)
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod follow_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn un_jeu_ferme_au_premier_plan_finit_son_suivi() {
+        let left = Cell::new(3);
+        let ticks = Cell::new(0);
+        let fg = wait_foreground(&|| true, &mut || { left.set(left.get() - 1); left.get() > 0 }, &mut || ticks.set(ticks.get() + 1), &mut || ());
+        assert!(fg);
+        assert_eq!(ticks.get(), 2);
+    }
+
+    #[test]
+    fn un_second_jeu_rend_la_main_sans_clore_le_premier() {
+        // le second suivi commence après deux relectures : le premier jeu tourne toujours
+        let reads = Cell::new(0);
+        let alive_calls = Cell::new(0);
+        let current = || { reads.set(reads.get() + 1); reads.get() <= 2 };
+        let fg = wait_foreground(&current, &mut || { alive_calls.set(alive_calls.get() + 1); true }, &mut || (), &mut || ());
+        assert!(!fg);
+        assert_eq!(alive_calls.get(), 2);
+    }
+
+    #[test]
+    fn un_jeu_suivi_en_arriere_plan_garde_sa_session() {
+        // processus fictif, hors des numéros réels
+        let pid = u32::MAX - 7;
+        assert!(!counted_in_background(pid));
+        {
+            let _a = Background::new(pid);
+            let _b = Background::new(pid - 1);
+            assert!(counted_in_background(pid) && counted_in_background(pid - 1));
+        }
+        assert!(!counted_in_background(pid) && !counted_in_background(pid - 1));
+    }
 }

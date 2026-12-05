@@ -9,14 +9,17 @@ import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotion } from "@/app/shellState";
 import { SPRING, TWEEN } from "@/motion/tokens";
 import { PadGlyph } from "./PadGlyph";
+import { useAppTheme } from "@/theme/useAppTheme";
 
-const TABS: { id: HomeTab; icon: IconName; label: string }[] = [
-  { id: "home", icon: "home", label: "Accueil" },
-  { id: "consoles", icon: "gamepad", label: "Consoles" },
+// chaque onglet a sa couleur de facette, comme des pastilles de jouet (sur l'onglet actif, corail, elle passe au blanc)
+const TABS: { id: HomeTab; icon: IconName; label: string; facet: string }[] = [
+  { id: "home", icon: "homeTab", label: "Accueil", facet: "[--icon-facet:#FFC94D]" },
+  { id: "consoles", icon: "consoles", label: "Consoles", facet: "[--icon-facet:#6FD6B0]" },
+  { id: "community", icon: "community", label: "Communauté", facet: "[--icon-facet:#7CC4F2]" },
 ];
 
 /**
- * Onglets de l'accueil en icônes (Accueil, Consoles), encadrés des boutons qui les changent :
+ * Onglets de l'accueil en icônes (Accueil, Consoles, Communauté), encadrés des boutons qui les changent :
  * LB / RB à la manette (dessinés selon la manette branchée), Q / E au clavier.
  */
 export function HomeTabs() {
@@ -54,7 +57,7 @@ export function HomeTabs() {
               title={t.label}
               data-focusable
               onClick={() => { if (!on) { playHomeTabSound(t.id); set(t.id); } }}
-              className={`ibox-focusable relative grid h-10 w-12 place-items-center rounded-full transition-colors duration-200 [--ring-radius:999px] ${on ? "text-[var(--brand-on)] [--icon-facet:#ffffffa0]" : "text-ink-soft hover:bg-cream-deep"}`}
+              className={`ibox-focusable relative grid h-10 w-12 place-items-center rounded-full transition-colors duration-200 [--ring-radius:999px] ${on ? "text-[var(--brand-on)] [--icon-facet:#ffffffa0]" : `text-ink-soft hover:bg-cream-deep ${t.facet}`}`}
             >
               {/* l'icône choisie fait un petit saut en recevant la pastille */}
               <motion.span
@@ -76,7 +79,10 @@ export function HomeTabs() {
 
 /** Crayon « Personnaliser l'accueil », à côté des onglets ; s'efface pendant la personnalisation. */
 export function CustomizeHomeButton() {
-  const show = useHomeTab((s) => s.canCustomize && !s.customizing);
+  // thèmes Wii et Wii U : le socle a déjà son crayon (un seul par écran)
+  const home = useAppTheme().home ?? "tiles";
+  const dockHome = home === "channels" || home === "pad";
+  const show = useHomeTab((s) => s.canCustomize && !s.customizing) && !dockHome;
   const reduced = useReducedMotion();
   return (
     <AnimatePresence initial={false}>

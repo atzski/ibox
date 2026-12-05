@@ -122,7 +122,7 @@ export const useJingleSync = create<JingleSync>((set, get) => ({
       const r = await jinglesApi.sync();
       useSettings.getState().set("gameSounds", true);
       set({ last: r });
-      if (!quiet || r.downloaded) notify({ icon: "sound", tone: "ok", title: r.downloaded ? `${r.downloaded} jingle${r.downloaded > 1 ? "s" : ""} téléchargé${r.downloaded > 1 ? "s" : ""}` : "Aucun nouveau jingle", body: r.missing ? `${r.missing} jeu${r.missing > 1 ? "x" : ""} sans son dans iiDB.` : undefined, link: { kind: "settings", category: "sound" } });
+      if (!quiet || r.downloaded) notify({ icon: "sound", tone: "ok", title: r.downloaded ? `${r.downloaded} jingle${r.downloaded > 1 ? "s" : ""} téléchargé${r.downloaded > 1 ? "s" : ""}` : "Aucun nouveau jingle", body: r.missing ? `${r.missing} jeu${r.missing > 1 ? "x" : ""} sans son disponible.` : undefined, link: { kind: "settings", category: "sound" } });
     } catch (e) {
       set({ error: String(e) });
       if (!quiet) notify({ icon: "sound", tone: "warn", title: "Jingles des jeux", body: String(e), link: { kind: "settings", category: "sound" } });

@@ -1,8 +1,9 @@
 /**
  * Mode d'interaction : Bureau (souris, fenêtre) ou Console (manette, écran de console portable
- * ou télévision). Réglage dans Paramètres › Apparence ; Automatique choisit Console quand le cœur
- * natif reconnaît une console portable (`platform.rs` : Steam Deck, Ally, Legion Go, Claw) ou en
- * mode TV, sinon Bureau. Jamais déduit du seul système : un Linux de bureau reste Bureau.
+ * ou télévision). Réglage dans Paramètres › Système › Manette ; Automatique choisit Console quand
+ * le cœur natif reconnaît une console portable (`platform.rs` : Steam Deck, Ally, Legion Go, Claw),
+ * sinon Bureau. Jamais déduit du seul système : un Linux de bureau reste Bureau. En Console, le
+ * curseur de la souris se masque quand il ne bouge plus (il a remplacé l'ancien mode TV).
  *
  * Posé sur `<html data-mode="console">` : texte et zones d'appui agrandis (`--mode-scale` dans
  * `styles/tokens.css`), barre du haut sans Réduire ni Éteindre, accueil à deux cases par rangée,
@@ -18,16 +19,15 @@ export type InteractionMode = "desktop" | "console";
 export const isHandheld = (p: Pick<PlatformInfo, "steamDeck" | "handheld" | "device" | "android">): boolean =>
   !p.android && (p.steamDeck != null || p.handheld === true || !!p.device);
 
-export function resolveInteractionMode(pref: InteractionPreference | undefined, signals: { handheld: boolean; tvMode: boolean }): InteractionMode {
+export function resolveInteractionMode(pref: InteractionPreference | undefined, signals: { handheld: boolean }): InteractionMode {
   if (pref === "desktop" || pref === "console") return pref;
-  return signals.handheld || signals.tvMode ? "console" : "desktop";
+  return signals.handheld ? "console" : "desktop";
 }
 
 export function useInteractionMode(): InteractionMode {
   const pref = useSettings((s) => s.interactionMode);
-  const tvMode = useSettings((s) => !!s.tvMode);
   const handheld = usePlatform(isHandheld);
-  return resolveInteractionMode(pref, { handheld, tvMode });
+  return resolveInteractionMode(pref, { handheld });
 }
 
 export const useConsoleMode = (): boolean => useInteractionMode() === "console";
@@ -35,7 +35,22 @@ export const useConsoleMode = (): boolean => useInteractionMode() === "console";
 /** Mode courant hors React (InputController). */
 export const isConsoleMode = (): boolean => document.documentElement.dataset.mode === "console";
 
-/** Pose `data-mode` sur `<html>` (App). */
+let hideTimer: number | undefined;
+/** Curseur visible tant qu'il bouge, masqué après 2,5 s d'immobilité (mode Console). */
+function onMouse() {
+  document.documentElement.classList.remove("ibox-cursor-hidden");
+  window.clearTimeout(hideTimer);
+  hideTimer = window.setTimeout(() => document.documentElement.classList.add("ibox-cursor-hidden"), 2500);
+}
+
+/** Pose `data-mode` sur `<html>` (App) ; en Console, le curseur immobile se masque. */
 export function applyInteractionMode(mode: InteractionMode): void {
   document.documentElement.dataset.mode = mode;
+  window.removeEventListener("mousemove", onMouse);
+  window.clearTimeout(hideTimer);
+  document.documentElement.classList.remove("ibox-cursor-hidden");
+  if (mode === "console") {
+    window.addEventListener("mousemove", onMouse);
+    onMouse();
+  }
 }

@@ -163,7 +163,7 @@ function FriendsDrawer({ onClose, onAccount, target }: { onClose: () => void; on
 
   // Le focus entre dans le panneau à chaque changement de vue
   useEffect(() => {
-    // le contenu d'abord (un ami, un champ, « Rejoindre iNetbox »), pas le bouton Fermer de l'en-tête
+    // le contenu d'abord (un ami, un champ, « Se connecter »), pas le bouton Fermer de l'en-tête
     const id = requestAnimationFrame(() => input.focusInitial());
     return () => cancelAnimationFrame(id);
   }, [view, friendId, social.user?.id]);
@@ -301,13 +301,13 @@ function ListView({ connected, incoming, onAdd, onRequests, onActivity, onProfil
         <div className="flex items-center gap-3.5">
           <span className="relative shrink-0 rounded-full bg-white p-[3px]">
             <Avatar size={58} name={me.displayName} choice={avatar} />
-            <StatusDot size={16} color={!visible ? STATUS_COLOR.offline : dnd ? STATUS_COLOR.away : STATUS_COLOR.online} />
+            <StatusDot size={16} color={!visible ? STATUS_COLOR.offline : dnd ? STATUS_COLOR.dnd : STATUS_COLOR.online} />
           </span>
           <div className="min-w-0 flex-1">
             <div data-no-i18n className="truncate font-display text-[1.3rem] leading-tight text-ink">{me.displayName}</div>
             <div data-no-i18n className="truncate text-[0.74rem] font-bold text-ink-faint">@{me.username}</div>
             <div className="mt-0.5 inline-flex items-center gap-1.5 rounded-full bg-white px-2 py-0.5 text-[0.72rem] font-extrabold text-ink-soft">
-              <span className="size-2 rounded-full" style={{ background: !visible ? STATUS_COLOR.offline : dnd ? STATUS_COLOR.away : STATUS_COLOR.online }} />
+              <span className="size-2 rounded-full" style={{ background: !visible ? STATUS_COLOR.offline : dnd ? STATUS_COLOR.dnd : STATUS_COLOR.online }} />
               {!visible ? "Invisible pour vos amis" : dnd ? "En ligne · ne pas déranger" : "En ligne · visible par vos amis"}
             </div>
           </div>
@@ -698,7 +698,7 @@ function SignedOut({ onJoin }: { onJoin: () => void }) {
       </div>
       <p className="mt-4 text-[1.05rem] font-bold text-ink">Retrouvez vos amis</p>
       <Button variant="primary" icon="user" onClick={onJoin} className="mt-4" autoFocusScreen>
-        Rejoindre iNetbox
+        Se connecter
       </Button>
     </div>
   );

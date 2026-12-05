@@ -1,7 +1,7 @@
 //! Partage de l'accueil (docs/HOME-SHARE.md) : un fichier `.ibxhome` est une archive zip avec
 //! `home.json` (la description de l'accueil, écrite et relue par `src/services/homeShare.ts`), les
 //! images des collections et des médias (`art/<numéro>-<logo|hero|icon>`) et l'image de fond
-//! (`wallpaper`). Tout se passe entre un fichier du PC et le dossier de données d'iBox : rien
+//! (`wallpaper`), celle des étagères de Ma collection (`shelf`), et la musique des menus (`music.<ext>`). Tout se passe entre un fichier du PC et le dossier de données d'iBox : rien
 //! n'est envoyé nulle part.
 //!
 //! Un fichier reçu n'est jamais cru sur parole : seuls les noms d'entrées attendus sont lus, chaque
@@ -17,14 +17,20 @@ use tauri::Manager;
 const EXT: &str = "ibxhome";
 const MANIFEST: &str = "home.json";
 const WALLPAPER: &str = "wallpaper";
+/// Image derrière les étagères de la case Ma collection.
+const SHELF: &str = "shelf";
 const KINDS: [&str; 3] = ["logo", "hero", "icon"];
 /// `home.json` peut contenir les images choisies pour des cases Jeu (1,5 Mo chacune au plus).
 const MANIFEST_MAX: u64 = 48 * 1024 * 1024;
 const ART_MAX: u64 = crate::metadata::media::MAX_IMAGE_BYTES as u64;
 const WALLPAPER_MAX: u64 = crate::wallpaper::MAX_BYTES;
+/// Musique des menus : `music.<extension audio>`.
+const MUSIC: &str = "music.";
+const MUSIC_MAX: u64 = crate::menu_music::MAX_BYTES;
 /// Accueil d'avant un import (`before.json`) : une disposition et ses images de cases.
 const BEFORE: &str = "before.json";
 const BEFORE_WALLPAPER: &str = "before-wallpaper";
+const BEFORE_SHELF: &str = "before-shelf";
 
 /// Images d'une collection à mettre dans le fichier.
 #[derive(Deserialize)]
@@ -45,6 +51,8 @@ pub struct ShareFile {
     /// `home.json` tel quel : c'est l'interface qui le valide
     manifest: String,
     wallpaper: bool,
+    shelf: bool,
+    music: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -52,6 +60,9 @@ pub struct Applied {
     /// images réellement copiées, `<numéro d'ici>-<type>`
     art: Vec<String>,
     wallpaper: bool,
+    shelf: bool,
+    /// musique des menus recopiée (son nom dans `menu-music/`)
+    music: Option<String>,
     /// sauvegarde de l'accueil d'avant, écrite avant tout changement
     backup: String,
 }
@@ -63,6 +74,11 @@ pub struct Backup {
     manifest: String,
     art: Vec<ArtSource>,
     wallpaper: bool,
+    #[serde(default)]
+    shelf: bool,
+    /// musique des menus actuelle (nom dans `menu-music/`), jointe à la sauvegarde
+    #[serde(default)]
+    music: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -72,7 +88,7 @@ pub struct Backups {
 }
 
 /// Sauvegardes automatiques gardées par profil (les plus anciennes sont retirées).
-const KEPT_BACKUPS: usize = 5;
+const KEPT_BACKUPS: usize = 3;
 
 fn art_dir(app: &tauri::AppHandle) -> PathBuf {
     app.state::<crate::metadata::commands::MetadataState>().media.root().join("collections")
@@ -136,7 +152,29 @@ fn free_path(folder: &Path, stem: &str) -> PathBuf {
     (2..).map(|n| folder.join(format!("{stem} ({n}).{EXT}"))).find(|p| !p.exists()).unwrap_or(first)
 }
 
-fn write_archive(folder: &Path, name: &str, manifest: &str, art_dir: &Path, art: &[ArtSource], wallpaper: Option<&Path>) -> Result<PathBuf, String> {
+/// Fichier de la musique des menus `name` (gardée par `menu_music.rs`), s'il existe.
+fn music_file(app: &tauri::AppHandle, name: Option<&str>) -> Option<PathBuf> {
+    let name = name.filter(|n| crate::menu_music::valid(n))?;
+    let path = crate::menu_music::root(app).ok()?.join(name);
+    path.is_file().then_some(path)
+}
+
+/// Nom de l'entrée musique d'une archive, s'il y en a une (extension audio connue).
+fn music_entry(zip: &zip::ZipArchive<fs::File>) -> Option<String> {
+    zip.file_names()
+        .filter_map(|n| n.ok().map(|n| n.to_string()))
+        .find(|n| n.strip_prefix(MUSIC).is_some_and(|ext| crate::menu_music::extension(Path::new(&format!("x.{ext}"))).is_some()))
+}
+
+/// Fichiers joints à une archive en plus des images des collections.
+#[derive(Default, Clone, Copy)]
+struct Attached<'a> {
+    wallpaper: Option<&'a Path>,
+    shelf: Option<&'a Path>,
+    music: Option<&'a Path>,
+}
+
+fn write_archive(folder: &Path, name: &str, manifest: &str, art_dir: &Path, art: &[ArtSource], files: Attached) -> Result<PathBuf, String> {
     if manifest.len() as u64 > MANIFEST_MAX {
         return Err("Accueil trop lourd pour être exporté : allégez les images des cases Jeu.".into());
     }
@@ -163,8 +201,21 @@ fn write_archive(folder: &Path, name: &str, manifest: &str, art_dir: &Path, art:
                 zip.write_all(&bytes).map_err(|e| e.to_string())?;
             }
         }
-        if let Some(bytes) = wallpaper.and_then(|p| fs::read(p).ok()).filter(|b| b.len() as u64 <= WALLPAPER_MAX && crate::wallpaper::sniff(b).is_some()) {
-            zip.start_file(WALLPAPER, stored).map_err(|e| e.to_string())?;
+        for (entry, image) in [(WALLPAPER, files.wallpaper), (SHELF, files.shelf)] {
+            if let Some(bytes) = image.and_then(|p| fs::read(p).ok()).filter(|b| b.len() as u64 <= WALLPAPER_MAX && crate::wallpaper::sniff(b).is_some()) {
+                zip.start_file(entry, stored).map_err(|e| e.to_string())?;
+                zip.write_all(&bytes).map_err(|e| e.to_string())?;
+            }
+        }
+        // musique trop lourde ou illisible : l'accueil part sans elle
+        if let Some((ext, bytes)) = files
+            .music
+            .and_then(|p| Some((crate::menu_music::extension(p)?, p)))
+            .filter(|(_, p)| fs::metadata(p).map(|m| m.len() <= MUSIC_MAX).unwrap_or(false))
+            .and_then(|(ext, p)| Some((ext, fs::read(p).ok()?)))
+            .filter(|(_, b)| crate::menu_music::sniff(b))
+        {
+            zip.start_file(format!("{MUSIC}{ext}"), stored).map_err(|e| e.to_string())?;
             zip.write_all(&bytes).map_err(|e| e.to_string())?;
         }
         zip.finish().map_err(|e| e.to_string())?;
@@ -204,12 +255,23 @@ fn read_archive(path: &Path) -> Result<ShareFile, String> {
     let bytes = read_entry(&mut zip, MANIFEST, MANIFEST_MAX)?.ok_or("Ce fichier n'est pas un accueil iBox.")?;
     let manifest = String::from_utf8(bytes).map_err(|_| "Ce fichier n'est pas un accueil iBox.".to_string())?;
     let wallpaper = zip.by_name(WALLPAPER).is_ok();
-    Ok(ShareFile { manifest, wallpaper })
+    let shelf = zip.by_name(SHELF).is_ok();
+    let music = music_entry(&zip).is_some();
+    Ok(ShareFile { manifest, wallpaper, shelf, music })
 }
 
-/// Copie les images des collections créées (`art`) dans `art_dir`, et renvoie l'image de fond si
-/// elle est demandée et présente. Une image qui n'en est pas une est laissée de côté.
-fn extract(path: &Path, art_dir: &Path, art: &[ArtTarget], wallpaper: bool) -> Result<(Vec<String>, Option<Vec<u8>>), String> {
+/// Ce qu'un import tire de l'archive en plus des images des collections.
+struct Extracted {
+    art: Vec<String>,
+    wallpaper: Option<Vec<u8>>,
+    shelf: Option<Vec<u8>>,
+    /// extension et contenu de la musique des menus
+    music: Option<(String, Vec<u8>)>,
+}
+
+/// Copie les images des collections créées (`art`) dans `art_dir`, et renvoie l'image de fond et la
+/// musique si elles sont demandées et présentes. Ce qui n'est pas ce qu'il prétend être est laissé de côté.
+fn extract(path: &Path, art_dir: &Path, art: &[ArtTarget], wallpaper: bool, shelf: bool, music: bool) -> Result<Extracted, String> {
     let mut zip = open_archive(path)?;
     let mut copied = Vec::new();
     for target in art {
@@ -225,21 +287,35 @@ fn extract(path: &Path, art_dir: &Path, art: &[ArtTarget], wallpaper: bool) -> R
         }
     }
     let image = if wallpaper { read_entry(&mut zip, WALLPAPER, WALLPAPER_MAX)?.filter(|b| crate::wallpaper::sniff(b).is_some()) } else { None };
-    Ok((copied, image))
+    let shelf = if shelf { read_entry(&mut zip, SHELF, WALLPAPER_MAX)?.filter(|b| crate::wallpaper::sniff(b).is_some()) } else { None };
+    let sound = match music.then(|| music_entry(&zip)).flatten() {
+        Some(entry) => read_entry(&mut zip, &entry, MUSIC_MAX)?
+            .filter(|b| crate::menu_music::sniff(b))
+            .map(|b| (entry[MUSIC.len()..].to_ascii_lowercase(), b)),
+        None => None,
+    };
+    Ok(Extracted { art: copied, wallpaper: image, shelf, music: sound })
+}
+
+fn kept(dir: &Path, name: &str) -> Option<PathBuf> {
+    ["png", "jpg", "webp", "gif"].iter().map(|e| dir.join(format!("{name}.{e}"))).find(|p| p.is_file())
 }
 
 fn kept_wallpaper(dir: &Path) -> Option<PathBuf> {
-    ["png", "jpg", "webp", "gif"].iter().map(|e| dir.join(format!("{BEFORE_WALLPAPER}.{e}"))).find(|p| p.is_file())
+    kept(dir, BEFORE_WALLPAPER)
 }
 
-/// Garde l'accueil d'avant (`before`, écrit par l'interface) et, si le fond va être remplacé, son image.
-fn save_before(dir: &Path, before: &str, wallpaper: Option<&Path>) -> Result<(), String> {
-    while let Some(old) = kept_wallpaper(dir) {
-        fs::remove_file(old).map_err(|e| e.to_string())?;
-    }
-    if let Some(current) = wallpaper {
-        let ext = current.extension().and_then(|e| e.to_str()).unwrap_or("png");
-        fs::copy(current, dir.join(format!("{BEFORE_WALLPAPER}.{ext}"))).map_err(|e| e.to_string())?;
+/// Garde l'accueil d'avant (`before`, écrit par l'interface) et, pour chaque image qui va être
+/// remplacée (fond, étagères), l'image actuelle.
+fn save_before(dir: &Path, before: &str, wallpaper: Option<&Path>, shelf: Option<&Path>) -> Result<(), String> {
+    for (name, current) in [(BEFORE_WALLPAPER, wallpaper), (BEFORE_SHELF, shelf)] {
+        while let Some(old) = kept(dir, name) {
+            fs::remove_file(old).map_err(|e| e.to_string())?;
+        }
+        if let Some(current) = current {
+            let ext = current.extension().and_then(|e| e.to_str()).unwrap_or("png");
+            fs::copy(current, dir.join(format!("{name}.{ext}"))).map_err(|e| e.to_string())?;
+        }
     }
     fs::write(dir.join(BEFORE), before).map_err(|e| e.to_string())
 }
@@ -257,10 +333,16 @@ pub fn home_share_folder(app: tauri::AppHandle) -> Result<String, String> {
 
 /// Écrit l'accueil dans `folder` ; renvoie le chemin du fichier créé.
 #[tauri::command]
-pub async fn home_share_export(app: tauri::AppHandle, folder: String, name: String, manifest: String, art: Vec<ArtSource>, wallpaper: bool) -> Result<String, String> {
+pub async fn home_share_export(app: tauri::AppHandle, folder: String, name: String, manifest: String, art: Vec<ArtSource>, wallpaper: bool, shelf: Option<bool>, music: Option<String>) -> Result<String, String> {
     let art_dir = art_dir(&app);
     let image = if wallpaper { crate::wallpaper::home_file(&app)? } else { None };
-    blocking(move || write_archive(Path::new(&folder), &name, &manifest, &art_dir, &art, image.as_deref()).map(|p| p.to_string_lossy().into_owned())).await
+    let shelf = if shelf.unwrap_or(false) { crate::wallpaper::collection_file(&app)? } else { None };
+    let sound = music_file(&app, music.as_deref());
+    blocking(move || {
+        let files = Attached { wallpaper: image.as_deref(), shelf: shelf.as_deref(), music: sound.as_deref() };
+        write_archive(Path::new(&folder), &name, &manifest, &art_dir, &art, files).map(|p| p.to_string_lossy().into_owned())
+    })
+    .await
 }
 
 /// Lit la description d'un fichier `.ibxhome`, sans rien changer.
@@ -273,23 +355,53 @@ pub async fn home_share_read(path: String) -> Result<ShareFile, String> {
 /// changement, l'accueil actuel est sauvegardé dans un fichier `.ibxhome` (`backup`) : si cette
 /// sauvegarde échoue, rien n'est importé. Garde aussi de quoi revenir d'un geste à l'accueil d'avant.
 #[tauri::command]
-pub async fn home_share_apply(app: tauri::AppHandle, path: String, art: Vec<ArtTarget>, wallpaper: bool, before: String, backup: Backup) -> Result<Applied, String> {
+pub async fn home_share_apply(app: tauri::AppHandle, path: String, art: Vec<ArtTarget>, wallpaper: bool, shelf: Option<bool>, music: Option<bool>, before: String, backup: Backup) -> Result<Applied, String> {
     let art_dir = art_dir(&app);
     let keep = before_dir(&app)?;
     let backups = backups_dir(&app)?;
     let current = crate::wallpaper::home_file(&app)?;
+    let current_shelf = crate::wallpaper::collection_file(&app)?;
+    let current_music = music_file(&app, backup.music.as_deref());
+    let music_dir = crate::menu_music::root(&app)?;
     blocking(move || {
-        let saved = write_archive(&backups, &backup.name, &backup.manifest, &art_dir, &backup.art, if backup.wallpaper { current.as_deref() } else { None })
+        let mine = Attached {
+            wallpaper: if backup.wallpaper { current.as_deref() } else { None },
+            shelf: if backup.shelf { current_shelf.as_deref() } else { None },
+            music: current_music.as_deref(),
+        };
+        let saved = write_archive(&backups, &backup.name, &backup.manifest, &art_dir, &backup.art, mine)
             .map_err(|e| format!("Sauvegarde de votre accueil impossible, rien n'a été importé : {e}"))?;
         prune(&backups, KEPT_BACKUPS);
-        let (art, image) = extract(Path::new(&path), &art_dir, &art, wallpaper)?;
-        save_before(&keep, &before, if image.is_some() { current.as_deref() } else { None })?;
-        if let Some(bytes) = &image {
+        let got = extract(Path::new(&path), &art_dir, &art, wallpaper, shelf.unwrap_or(false), music.unwrap_or(false))?;
+        save_before(
+            &keep,
+            &before,
+            if got.wallpaper.is_some() { current.as_deref() } else { None },
+            if got.shelf.is_some() { current_shelf.as_deref() } else { None },
+        )?;
+        if let Some(bytes) = &got.wallpaper {
             crate::wallpaper::home_store(&app, bytes)?;
         }
-        Ok(Applied { art, wallpaper: image.is_some(), backup: saved.to_string_lossy().into_owned() })
+        if let Some(bytes) = &got.shelf {
+            crate::wallpaper::collection_store(&app, bytes)?;
+        }
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        // musique illisible : l'accueil est importé sans elle
+        let sound = got.music.and_then(|(ext, bytes)| crate::menu_music::store_bytes(&music_dir, &ext, &bytes, stamp).ok());
+        Ok(Applied { art: got.art, wallpaper: got.wallpaper.is_some(), shelf: got.shelf.is_some(), music: sound, backup: saved.to_string_lossy().into_owned() })
     })
     .await
+}
+
+/// Réécrit l'accueil d'avant le dernier import (l'interface y ajoute ce qu'elle n'apprend qu'après, comme
+/// le nom de la musique copiée). Sans import gardé, rien n'est écrit.
+#[tauri::command]
+pub fn home_share_note_before(app: tauri::AppHandle, before: String) -> Result<(), String> {
+    let path = before_dir(&app)?.join(BEFORE);
+    if !path.is_file() || before.len() as u64 > MANIFEST_MAX {
+        return Ok(());
+    }
+    fs::write(path, before).map_err(|e| e.to_string())
 }
 
 /// Dossier des sauvegardes automatiques du profil et nombre de fichiers qu'il contient.
@@ -314,13 +426,24 @@ pub fn home_share_restore(app: tauri::AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Remet l'image des étagères de Ma collection d'avant l'import, si elle avait été remplacée. Vrai si c'est le cas.
+#[tauri::command]
+pub fn home_share_restore_shelf(app: tauri::AppHandle) -> Result<bool, String> {
+    let Some(old) = kept(&before_dir(&app)?, BEFORE_SHELF) else { return Ok(false) };
+    let bytes = fs::read(old).map_err(|e| e.to_string())?;
+    crate::wallpaper::collection_store(&app, &bytes)?;
+    Ok(true)
+}
+
 /// Oublie l'accueil d'avant (après un retour réussi).
 #[tauri::command]
 pub fn home_share_forget(app: tauri::AppHandle) -> Result<(), String> {
     let dir = before_dir(&app)?;
     let _ = fs::remove_file(dir.join(BEFORE));
-    while let Some(old) = kept_wallpaper(&dir) {
-        fs::remove_file(old).map_err(|e| e.to_string())?;
+    for name in [BEFORE_WALLPAPER, BEFORE_SHELF] {
+        while let Some(old) = kept(&dir, name) {
+            fs::remove_file(old).map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
 }
@@ -366,29 +489,39 @@ mod tests {
         fs::write(art.join("7-hero"), b"pas une image").unwrap();
         let wall = tmp.path().join("home.png");
         fs::write(&wall, PNG).unwrap();
+        let shelf = tmp.path().join("shelf.gif");
+        fs::write(&shelf, GIF).unwrap();
+        let song = tmp.path().join("1-air.ogg");
+        fs::write(&song, b"OggS\x00son").unwrap();
         let out = tmp.path().join("exports");
 
-        let file = write_archive(&out, "Mon accueil", "{\"format\":1}", &art, &[source(4, &["logo", "hero"]), source(7, &["icon", "hero"]), source(9, &["logo"])], Some(&wall)).unwrap();
+        let file = write_archive(&out, "Mon accueil", "{\"format\":1}", &art, &[source(4, &["logo", "hero"]), source(7, &["icon", "hero"]), source(9, &["logo"])], Attached { wallpaper: Some(&wall), shelf: Some(&shelf), music: Some(&song) }).unwrap();
         assert_eq!(file.file_name().unwrap(), "Mon accueil.ibxhome");
         // un second export du même nom n'écrase pas le premier
-        let again = write_archive(&out, "Mon accueil", "{}", &art, &[], None).unwrap();
+        let again = write_archive(&out, "Mon accueil", "{}", &art, &[], Attached::default()).unwrap();
         assert_eq!(again.file_name().unwrap(), "Mon accueil (2).ibxhome");
         assert!(!out.join("Mon accueil.ibxhome.part").exists());
 
         let read = read_archive(&file).unwrap();
         assert_eq!(read.manifest, "{\"format\":1}");
         assert!(read.wallpaper);
+        assert!(read.music);
+        assert!(read.shelf);
         assert!(!read_archive(&again).unwrap().wallpaper);
+        assert!(!read_archive(&again).unwrap().music);
 
         let here = tmp.path().join("ici");
-        let (copied, image) = extract(&file, &here, &[ArtTarget { key: 4, id: 20 }, ArtTarget { key: 7, id: 21 }, ArtTarget { key: 9, id: 22 }], true).unwrap();
+        let got = extract(&file, &here, &[ArtTarget { key: 4, id: 20 }, ArtTarget { key: 7, id: 21 }, ArtTarget { key: 9, id: 22 }], true, true, true).unwrap();
+        let (copied, image) = (got.art, got.wallpaper);
+        assert_eq!(got.music, Some(("ogg".to_string(), b"OggS\x00son".to_vec())));
         assert_eq!(copied, vec!["20-logo".to_string(), "21-icon".to_string()]);
         assert_eq!(fs::read(here.join("20-logo")).unwrap(), PNG);
         assert_eq!(fs::read(here.join("21-icon")).unwrap(), GIF);
         assert!(!here.join("21-hero").exists());
         assert_eq!(image.as_deref(), Some(PNG));
-        // fond non demandé : il n'est pas lu
-        assert!(extract(&file, &here, &[], false).unwrap().1.is_none());
+        // fond et musique non demandés : ils ne sont pas lus
+        let skipped = extract(&file, &here, &[], false, false, false).unwrap();
+        assert!(skipped.wallpaper.is_none() && skipped.shelf.is_none() && skipped.music.is_none());
     }
 
     #[test]
@@ -419,11 +552,14 @@ mod tests {
         zip.write_all(b"MZ programme").unwrap();
         zip.start_file(WALLPAPER, opt).unwrap();
         zip.write_all(b"<svg onload=alert(1)>").unwrap();
+        zip.start_file("music.mp3", opt).unwrap();
+        zip.write_all(b"MZ programme").unwrap();
         zip.finish().unwrap();
         let here = tmp.path().join("ici");
-        let (copied, image) = extract(&file, &here, &[ArtTarget { key: 1, id: 5 }], true).unwrap();
-        assert!(copied.is_empty());
-        assert!(image.is_none());
+        let got = extract(&file, &here, &[ArtTarget { key: 1, id: 5 }], true, true, true).unwrap();
+        assert!(got.art.is_empty());
+        assert!(got.wallpaper.is_none());
+        assert!(got.music.is_none());
         assert!(!here.join("5-icon").exists());
     }
 
@@ -433,7 +569,7 @@ mod tests {
         let dir = tmp.path().join("backups");
         let art = tmp.path().join("art");
         for n in 1..=7 {
-            let file = write_archive(&dir, &format!("Sauvegarde {n}"), "{}", &art, &[], None).unwrap();
+            let file = write_archive(&dir, &format!("Sauvegarde {n}"), "{}", &art, &[], Attached::default()).unwrap();
             // dates de modification distinctes, de la plus ancienne (1) à la plus récente (7)
             let when = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + n * 60);
             fs::File::options().write(true).open(&file).unwrap().set_modified(when).unwrap();
@@ -454,11 +590,11 @@ mod tests {
         fs::write(&wall, GIF).unwrap();
         let dir = tmp.path().join("avant");
         fs::create_dir_all(&dir).unwrap();
-        save_before(&dir, "{\"at\":1}", Some(&wall)).unwrap();
+        save_before(&dir, "{\"at\":1}", Some(&wall), None).unwrap();
         assert_eq!(fs::read(kept_wallpaper(&dir).unwrap()).unwrap(), GIF);
         assert_eq!(fs::read_to_string(dir.join(BEFORE)).unwrap(), "{\"at\":1}");
         // import suivant sans remplacement du fond : l'ancienne image gardée n'a plus lieu d'être
-        save_before(&dir, "{\"at\":2}", None).unwrap();
+        save_before(&dir, "{\"at\":2}", None, None).unwrap();
         assert!(kept_wallpaper(&dir).is_none());
         assert_eq!(fs::read_to_string(dir.join(BEFORE)).unwrap(), "{\"at\":2}");
     }

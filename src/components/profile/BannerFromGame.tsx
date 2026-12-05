@@ -6,6 +6,7 @@ import { useMediaUrl } from "@/art/useMediaUrl";
 import { Modal } from "@/components/ui/Modal";
 import { CoverImage } from "@/components/game/CoverImage";
 import { useGameSearch, type CatalogHit } from "./useGameSearch";
+import { humanError } from "@/services/humanError";
 
 /** Image → bannière de profil (JPEG 640×224, ≤ 96 Ko, comme l'import d'un fichier). */
 export async function toBanner(src: string): Promise<string> {
@@ -94,13 +95,13 @@ function GameBackgrounds({ title, game, sgdbId, onBack, onPick }: { title: strin
       const id = sgdbId ?? (await invoke<{ id: number }[]>("avatar_steam_search", { query: title }))[0]?.id;
       const r = id !== undefined ? await invoke<Pic[]>("collection_sgdb_images", { id, kind: "hero" }) : [];
       if (live) setPics(r);
-    })().catch((e) => { if (live) { setPics([]); setError(String(e)); } });
+    })().catch((e) => { if (live) { setPics([]); setError(humanError(e)); } });
     return () => { live = false; };
   }, [title, sgdbId]);
   const pick = async (load: () => Promise<string>) => {
     setBusy(true);
     setError(null);
-    try { onPick(await toBanner(await load())); } catch (e) { setError(`Impossible d'utiliser ce fond (${e instanceof Error ? e.message : String(e)}).`); } finally { setBusy(false); }
+    try { onPick(await toBanner(await load())); } catch (e) { setError(`Impossible d'utiliser ce fond (${humanError(e)}).`); } finally { setBusy(false); }
   };
   // version allégée d'abord (rapide, toujours sous la limite), sinon l'original
   const fetchPic = async (p: Pic) => {

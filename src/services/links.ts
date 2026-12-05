@@ -1,5 +1,5 @@
 import { useNav } from "@/app/navigation";
-import { isSettingsCategory } from "@/screens/settings/categories";
+import { resolveSettingsCategory } from "@/screens/settings/categories";
 
 /**
  * Destinations d'iBox : ce vers quoi mène une notification (dans iBox ou dans la fenêtre
@@ -36,13 +36,13 @@ export function openLink(link: AppLink) {
       return;
     case "settings":
       window.dispatchEvent(new CustomEvent("ibox:settings-category", { detail: link.category }));
-      if (current.name !== "settings") nav.go({ name: "settings", category: isSettingsCategory(link.category) ? link.category : undefined });
+      if (current.name !== "settings") nav.go({ name: "settings", category: resolveSettingsCategory(link.category) });
       return;
     case "duplicates":
       window.dispatchEvent(new Event("ibox:open-duplicates"));
       return;
     case "update":
-      openLink({ kind: "settings", category: "system" });
+      openLink({ kind: "settings", category: "startup" });
       void import("./updater").then(({ useUpdater }) => useUpdater.getState().install());
       return;
     case "achievements":

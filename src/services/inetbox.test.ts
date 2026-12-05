@@ -11,6 +11,29 @@ beforeEach(() => {
   invoke.mockReset();
   useInetbox.setState({ user: null, friends: [], invitations: [], blocks: [], status: "signedOut", busy: false, error: null, message: null });
 });
+describe("iNetbox account security", () => {
+  it("shows new recovery codes once without keeping them on the account", async () => {
+    const codes = ["ABCD-EFGH-JKMN-PQRS"];
+    invoke.mockResolvedValue({ ...user, recoveryCodes: codes });
+    expect(await useInetbox.getState().act("register", { username: "alice", password: "x".repeat(12), displayName: "Alice" })).toBe(true);
+    expect(useInetbox.getState().user).toEqual(user);
+    expect(useInetbox.getState().recoveryCodes).toEqual(codes);
+    useInetbox.getState().showRecoveryCodes(null);
+    expect(useInetbox.getState().recoveryCodes).toBeNull();
+  });
+  it("reports failed sign-in attempts since the last visit", async () => {
+    invoke.mockResolvedValue({ ...user, failedAttempts: 3 });
+    expect(await useInetbox.getState().act("login", { username: "alice", password: "secret" })).toBe(true);
+    expect(useInetbox.getState().user).toEqual(user);
+    expect(useInetbox.getState().message).toBe("3 tentatives de connexion échouées depuis votre dernière visite.");
+  });
+  it("a delayed username shows the wait without taking iNetbox offline", async () => {
+    invoke.mockRejectedValue({ code: "LOGIN_DELAYED", message: "x", retryAfterSeconds: 300 });
+    expect(await useInetbox.getState().act("recover", { username: "alice", code: "x", password: "y" })).toBe(false);
+    expect(useInetbox.getState().error).toBe("Plusieurs tentatives ont échoué sur ce compte. Réessayez dans 5 min.");
+    expect(useInetbox.getState().status).toBe("signedOut");
+  });
+});
 describe("iNetbox desktop state", () => {
   it("restores only public account data through native commands", async () => {
     invoke.mockImplementation(async (_cmd, { action }) => action === "info" ? { url: "http://127.0.0.1:4318", local: true } : action === "restore" ? user : snapshot);

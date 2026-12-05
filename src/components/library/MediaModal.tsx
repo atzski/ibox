@@ -11,6 +11,7 @@ import { sound } from "@/services/sound";
 import { useSettings } from "@/services/settings";
 import { CoverImage } from "@/components/game/CoverImage";
 import { isDefaultBand, pcStores, PC_BAND_STORES, PC_STORE_NAMES, type PcBand, type PcBandMedia } from "@/domain/pcBand";
+import { humanError } from "@/services/humanError";
 
 const KINDS: { value: MediaKind; label: string }[] = [
   { value: "front", label: "Jaquette" },
@@ -86,9 +87,9 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
   const cols = kind === "hero" || kind === "full" ? "grid-cols-2" : kind === "spine" ? "grid-cols-8" : "grid-cols-4";
   const sourcesHint =
     kind === "back" || kind === "spine" || kind === "full"
-      ? "vraies boîtes LaunchBox et GameTDB, ou une jaquette SteamGridDB pour habiller le dos en attendant"
+      ? "vraies boîtes scannées, ou une jaquette de la galerie en ligne pour habiller le dos en attendant"
       : kind === "disc"
-      ? "vraies galettes LaunchBox et GameTDB"
+      ? "vraies galettes scannées"
       : null;
 
   const current = (game.media ?? []).find((m) => m.kind === kind && m.slot === 0);
@@ -139,7 +140,7 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
     };
     ask()
       .then(show)
-      .catch((e) => alive && setError(e instanceof Error ? e.message : String(e)))
+      .catch((e) => alive && setError(humanError(e)))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
@@ -182,7 +183,7 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
       sound.play("select");
     } catch (e) {
       sound.play("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     } finally {
       setBusy(null);
     }
@@ -394,7 +395,7 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
                 data-focusable
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder={kind === "spine" || kind === "full" || kind === "disc" ? "Autre nom du jeu" : "Autre nom, ou lien d'une page SteamGridDB"}
+                placeholder={kind === "spine" || kind === "full" || kind === "disc" ? "Autre nom du jeu" : "Autre nom, ou lien d'une page de la galerie en ligne"}
                 aria-label="Chercher d'autres images"
                 className="ibox-focusable h-10 min-w-0 flex-1 rounded-full bg-cream-deep px-4 text-[0.88rem] font-semibold text-ink placeholder:text-ink-soft [--ring-radius:999px]"
               />
@@ -406,7 +407,7 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
           {sourcesHint && !noDisc && !(kind === "full" && !hasFullScans(format)) && <p className="mt-2 text-[0.8rem] font-semibold text-ink-soft">Propositions : {sourcesHint}.</p>}
           {page?.pending && (
             <p className="mt-2 rounded-lg bg-cream-deep px-4 py-2.5 text-[0.8rem] font-semibold text-ink-soft" role="status">
-              iBox télécharge la base des vraies boîtes (LaunchBox, une fois par mois). Les propositions se complètent toutes seules.
+              iBox télécharge la base des vraies boîtes (une fois par mois). Les propositions se complètent toutes seules.
             </p>
           )}
           {waiting ? (
@@ -460,7 +461,7 @@ export function MediaModal({ game, onClose, initialKind = "front" }: { game: Gam
                   : kind === "back" || kind === "spine" || kind === "full" || kind === "disc"
                   ? "Pas encore de vraie image pour ce jeu. Cherchez un autre nom, importez votre propre image ou collez un lien : elle restera jusqu'à ce que vous la retiriez."
                   : searchable
-                  ? "Aucune proposition pour ce nom. Essayez un autre nom, ou collez le lien de la page du jeu sur SteamGridDB (par ex. steamgriddb.com/game/…)."
+                  ? "Aucune proposition pour ce nom. Essayez un autre nom, ou collez le lien de la page du jeu dans la galerie en ligne (par ex. steamgriddb.com/game/…)."
                   : "Aucune source libre ne propose ce type d'image pour cette console. Importez votre propre image."}
               </p>
             )

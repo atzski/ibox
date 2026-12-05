@@ -9,6 +9,7 @@ import { useLauncher } from "@/services/launcher";
 import { useNav } from "@/app/navigation";
 import { sound } from "@/services/sound";
 import { usePlatform } from "@/services/platform";
+import { humanError } from "@/services/humanError";
 
 /** Pastille discrète d'une boutique (couleur iBox, aucun logo officiel). */
 export function SourceBadge({ source, size = "sm" }: { source: string; size?: "sm" | "md" }) {
@@ -85,7 +86,7 @@ export function AddPcGameModal({ onClose }: { onClose: () => void }) {
       go({ name: "game", gameId: `lib-${id}` });
     } catch (e) {
       sound.play("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     } finally {
       setBusy(false);
     }

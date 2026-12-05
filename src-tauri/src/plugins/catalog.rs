@@ -3,6 +3,10 @@
 //!
 //! Pour les essais, `IBOX_PLUGINS_CATALOG` peut désigner un fichier JSON local : les paquets
 //! qu'il cite peuvent alors être des chemins locaux. Ils restent soumis à la même signature.
+//! Une adresse `http://` n'est acceptée que dans un build de développement.
+//!
+//! `revoked` liste les versions retirées par leur éditeur (paquet compromis, défaut grave) :
+//! elles ne s'installent plus, et une copie déjà installée est désactivée.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -63,10 +67,33 @@ fn default_publisher() -> String {
     "atzski".into()
 }
 
+/// Version retirée : `version` absente, toutes les versions du plugin.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Revoked {
+    pub id: String,
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+/// Cette version du plugin est-elle retirée ?
+pub fn is_revoked(list: &[Revoked], id: &str, version: &str) -> bool {
+    list.iter().any(|r| r.id == id && r.version.as_deref().is_none_or(|v| v == version))
+}
+
 #[derive(Debug, Default, Deserialize)]
 struct Catalog {
     #[serde(default)]
     plugins: Vec<Entry>,
+    /// Lu à part : une liste mal formée ne vide pas le catalogue.
+    #[serde(default)]
+    revoked: serde_json::Value,
+}
+
+/// Catalogue lu : entrées installables et versions retirées.
+#[derive(Debug, Default, Clone)]
+pub struct Listing {
+    pub entries: Vec<Entry>,
+    pub revoked: Vec<Revoked>,
 }
 
 /// Source du catalogue : un fichier local d'essai, ou le serveur iNetbox.
@@ -76,11 +103,21 @@ enum Origin {
 }
 
 fn origin() -> Origin {
-    match std::env::var("IBOX_PLUGINS_CATALOG").ok().filter(|s| !s.trim().is_empty()) {
+    origin_of(std::env::var("IBOX_PLUGINS_CATALOG").ok(), cfg!(debug_assertions))
+}
+
+/// `dev` : build de développement, seul à accepter un catalogue d'essai en `http://`.
+fn origin_of(var: Option<String>, dev: bool) -> Origin {
+    match var.filter(|s| !s.trim().is_empty()) {
+        Some(s) if s.starts_with("http://") && !dev => default_origin(),
         Some(s) if !s.starts_with("https://") && !s.starts_with("http://") => Origin::Local(PathBuf::from(s)),
         Some(s) => Origin::Remote(s),
-        None => Origin::Remote(format!("{}/v1/plugins", crate::inetbox::service_url().trim_end_matches('/'))),
+        None => default_origin(),
     }
+}
+
+fn default_origin() -> Origin {
+    Origin::Remote(format!("{}/v1/plugins", crate::inetbox::service_url().trim_end_matches('/')))
 }
 
 fn client(timeout: u64) -> Result<reqwest::blocking::Client, String> {
@@ -102,9 +139,14 @@ fn read_limited(r: impl Read, limit: usize) -> Result<Vec<u8>, String> {
 }
 
 /// Garde les entrées bien formées ; les autres sont ignorées (une seule erreur ne vide pas le catalogue).
-pub fn parse(bytes: &[u8]) -> Result<Vec<Entry>, String> {
+pub fn parse(bytes: &[u8]) -> Result<Listing, String> {
     let c: Catalog = serde_json::from_slice(bytes).map_err(|_| "Catalogue des plugins illisible.".to_string())?;
-    Ok(c.plugins
+    let revoked: Vec<Revoked> = match c.revoked {
+        serde_json::Value::Array(a) => a.into_iter().filter_map(|r| serde_json::from_value::<Revoked>(r).ok()).filter(|r| manifest::valid_id(&r.id)).collect(),
+        _ => Vec::new(),
+    };
+    let entries = c
+        .plugins
         .into_iter()
         .map(|mut e| {
             // traductions hors limites : l'entrée reste, dans sa langue de base
@@ -120,15 +162,17 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Entry>, String> {
                 && e.sha256.bytes().all(|c| c.is_ascii_hexdigit())
                 && !e.name.trim().is_empty()
                 && e.icon.as_deref().is_none_or(valid_icon)
+                && !is_revoked(&revoked, &e.id, &e.version)
         })
-        .collect())
+        .collect();
+    Ok(Listing { entries, revoked })
 }
 
 pub fn valid_icon(i: &str) -> bool {
     i.len() <= 90_000 && ["data:image/png;base64,", "data:image/webp;base64,"].iter().any(|p| i.starts_with(p))
 }
 
-pub fn fetch() -> Result<Vec<Entry>, String> {
+pub fn fetch() -> Result<Listing, String> {
     match origin() {
         Origin::Local(path) => parse(&std::fs::read(&path).map_err(|_| format!("Catalogue local introuvable : {}", path.display()))?),
         Origin::Remote(url) => {
@@ -177,7 +221,7 @@ mod tests {
         bad_sha["sha256"] = "zz".into();
         let mut bad_icon = ok.clone();
         bad_icon["icon"] = "http://x/i.png".into();
-        let list = parse(serde_json::json!({ "plugins": [ok, bad_id, bad_sha, bad_icon] }).to_string().as_bytes()).unwrap();
+        let list = parse(serde_json::json!({ "plugins": [ok, bad_id, bad_sha, bad_icon] }).to_string().as_bytes()).unwrap().entries;
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].publisher, "atzski");
         assert!(parse(b"nope").is_err());
@@ -194,12 +238,42 @@ mod tests {
         let mut odd = ok.clone();
         odd["id"] = "odd".into();
         odd["i18n"] = serde_json::json!(["fr"]);
-        let list = parse(serde_json::json!({ "plugins": [ok.clone(), long, odd] }).to_string().as_bytes()).unwrap();
+        let list = parse(serde_json::json!({ "plugins": [ok.clone(), long, odd] }).to_string().as_bytes()).unwrap().entries;
         assert_eq!(list.len(), 3);
         assert_eq!(list[0].i18n["fr"].notes.as_deref(), Some("Première version."));
         assert!(list[1].i18n.is_empty() && list[2].i18n.is_empty());
         // une ancienne iBox lit la même entrée (champ inconnu ignoré, base en anglais)
         ok.as_object_mut().unwrap().remove("i18n");
-        assert_eq!(parse(serde_json::json!({ "plugins": [ok] }).to_string().as_bytes()).unwrap()[0].description, "A demo.");
+        assert_eq!(parse(serde_json::json!({ "plugins": [ok] }).to_string().as_bytes()).unwrap().entries[0].description, "A demo.");
+    }
+
+    #[test]
+    fn revoked_versions_are_read_with_the_catalog() {
+        let entry = |v: &str| serde_json::json!({ "id": "demo", "name": "Demo", "version": v, "author": { "name": "atzski" },
+            "url": "https://example.com/demo.iboxplugin", "sha256": "a".repeat(64), "signature": "x" });
+        let l = parse(serde_json::json!({ "plugins": [entry("1.0.3")], "revoked": [{ "id": "demo", "version": "1.0.3" }, { "id": "old" }, { "id": "../x" }, 4] }).to_string().as_bytes()).unwrap();
+        // la version retirée ne s'installe plus ; les éléments mal formés sont ignorés
+        assert!(l.entries.is_empty());
+        assert_eq!(l.revoked.len(), 2);
+        assert!(is_revoked(&l.revoked, "demo", "1.0.3") && !is_revoked(&l.revoked, "demo", "1.0.4"));
+        assert!(is_revoked(&l.revoked, "old", "9.9.9"));
+        // liste absente ou d'un autre type : catalogue intact
+        let l = parse(serde_json::json!({ "plugins": [entry("1.0.4")], "revoked": "nope" }).to_string().as_bytes()).unwrap();
+        assert_eq!((l.entries.len(), l.revoked.len()), (1, 0));
+    }
+
+    #[test]
+    fn an_http_test_catalog_is_for_development_builds_only() {
+        let local = |o: Origin| matches!(o, Origin::Local(_));
+        let remote = |o: Origin| match o {
+            Origin::Remote(u) => u,
+            Origin::Local(_) => String::new(),
+        };
+        assert_eq!(remote(origin_of(Some("http://127.0.0.1:8080/plugins.json".into()), true)), "http://127.0.0.1:8080/plugins.json");
+        assert!(remote(origin_of(Some("http://evil.example/plugins.json".into()), false)).ends_with("/v1/plugins"));
+        assert!(!remote(origin_of(Some("http://evil.example/plugins.json".into()), false)).starts_with("http://evil"));
+        assert_eq!(remote(origin_of(Some("https://example.com/p.json".into()), false)), "https://example.com/p.json");
+        assert!(local(origin_of(Some("C:/essais/plugins.json".into()), false)));
+        assert!(remote(origin_of(Some("  ".into()), false)).ends_with("/v1/plugins"));
     }
 }

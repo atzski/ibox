@@ -22,7 +22,9 @@ const set = (id: string, f: (p: PluginView) => PluginView) => { state = state.ma
 export async function preview(cmd: string, args?: Record<string, unknown>): Promise<PluginList> {
   const id = String(args?.id ?? "");
   await new Promise((r) => setTimeout(r, cmd === "plugins_install" ? 900 : 150));
-  if (cmd === "plugins_install") set(id, (p) => ({ ...p, installed: { version: p.available!.version, enabled: true, granted: p.permissions } }));
+  const accepted = (args?.accepted ?? args?.permissions ?? []) as string[];
+  if (cmd === "plugins_install") set(id, (p) => ({ ...p, installed: { version: p.available!.version, enabled: true, granted: p.permissions.filter((x) => (p.installed?.granted ?? []).includes(x) || accepted.includes(x)) } }));
+  if (cmd === "plugins_grant") set(id, (p) => ({ ...p, installed: p.installed && { ...p.installed, granted: p.permissions.filter((x) => p.installed!.granted.includes(x) || accepted.includes(x)) } }));
   if (cmd === "plugins_set_enabled") set(id, (p) => ({ ...p, installed: p.installed && { ...p.installed, enabled: !!args?.enabled } }));
   if (cmd === "plugins_uninstall") set(id, (p) => ({ ...p, installed: null }));
   return list();

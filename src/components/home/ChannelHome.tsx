@@ -126,7 +126,10 @@ export function ChannelHome({ onSearch, editing, onEditingChange, canCustomize }
     setPage(next);
   };
 
-  const background = usePackImage("background");
+  // un fond d'accueil choisi (Fond de l'accueil) remplace le motif du pack, comme dans les autres thèmes
+  const packBackground = usePackImage("background");
+  const chosen = useSettings((st) => st.homeBackground);
+  const background = chosen && chosen.type !== "random" ? undefined : packBackground;
   const shape = usePackImage("channelShape");
   const border = usePackImage("channelBorder");
   const empty = usePackFrames("channelEmpty");
@@ -352,7 +355,7 @@ function ChannelFace({ tile, visible }: { tile: Tile; visible: boolean }) {
     case "recent":
       return <CoversFace label="Ajoutés récemment" icon="clock" games={recentlyAdded(games, 6)} onOpen={() => go({ name: "library", platformId: "all" })} />;
     case "favorites":
-      return <CoversFace label="Favoris" icon="star" games={orderFavorites(games.filter((g) => isFavorite(g, favorites)), favoriteOrder).slice(0, 6)} onOpen={() => go({ name: "library", platformId: "all" })} />;
+      return <CoversFace label="Favoris" icon="star" games={orderFavorites(games.filter((g) => isFavorite(g, favorites)), favoriteOrder).slice(0, 6)} onOpen={() => go({ name: "library", platformId: "all", favorites: true })} />;
     case "consoles":
       return <ConsolesFace />;
     case "game":

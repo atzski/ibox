@@ -77,8 +77,9 @@ html {
   --stage-w: min(100vw, 240vh);
   --stage-inset: max(0px, (100vw - var(--stage-w)) / 2);
   /* Échelle fluide : lisible sur moniteur comme sur une TV à 3 m ; suit la largeur utile, pour
-     qu'un écran large mais pas plus haut (2560×1080) ne grossisse pas tout */
-  font-size: calc(clamp(14px, 0.62 * var(--vu) + 7px, 24px) * var(--ui-scale, 1) * var(--mode-scale, 1));
+     qu'un écran large mais pas plus haut (2560×1080) ne grossisse pas tout ; plafond à 32 px :
+     un écran 4K à 100 % (télévision) garde les proportions du 1440p au lieu de tout rapetisser */
+  font-size: calc(clamp(14px, 0.62 * var(--vu) + 7px, 32px) * var(--ui-scale, 1) * var(--mode-scale, 1));
   background: var(--ibox-cream);
   color: var(--ibox-ink);
   font-family: var(--font-body);
@@ -142,6 +143,24 @@ h3,
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Écrans plus larges que le 21:9 (32:9, Samsung G9…) : la scène est centrée sur le décor.
+   `.ibox-stage-bleed` : bande qui déborde de la scène jusqu'aux bords de l'écran (carrousel des
+   consoles, frise d'iBox Platforms) et s'efface en approchant des bords : sur toute la largeur du
+   décor, plus `--bleed-fade` (6rem) sur la scène. Le fondu ne se réduit jamais à la seule marge de
+   la scène : un 21:9 en fenêtre (barre des tâches) n'en a que quelques dizaines de pixels, et ce
+   fondu trop court se voyait comme une bande coupée sur la console du bord.
+   `-fade-down` : halo gardé dans la scène, fondu sur 4 fois sa marge (8rem au plus), sans effet
+   quand la scène occupe tout l'écran. */
+.ibox-stage-bleed {
+  --bleed: calc(var(--stage-inset) + var(--bleed-fade, 6rem));
+  mask-image: linear-gradient(to right, transparent, black var(--bleed), black calc(100% - var(--bleed)), transparent);
+}
+.ibox-stage-fade-down {
+  --stage-fade: min(8rem, var(--stage-inset) * 4);
+  mask-image: linear-gradient(to right, transparent, black var(--stage-fade), black calc(100% - var(--stage-fade)), transparent), linear-gradient(to bottom, black 50%, transparent);
+  mask-composite: intersect;
 }
 
 /* — Focus —
@@ -1153,4 +1172,22 @@ html[data-perf="lite"] .ibox-cover-in {
   from {
     opacity: 0;
   }
+}
+
+/* Curseur réglable (outil de publication de la Communauté) : piste colorée, pastille blanche */
+.ibox-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 0.55rem;
+  border-radius: 999px;
+}
+.ibox-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0 0 2px var(--ibox-ink, #1d2230), 0 2px 6px rgba(0, 0, 0, 0.3);
+  cursor: grab;
 }

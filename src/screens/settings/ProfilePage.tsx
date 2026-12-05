@@ -10,7 +10,7 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 import { ProfileModal, ProfilePreview } from "@/components/profile/ProfileModal";
 import { Avatar } from "@/components/profile/Avatar";
 import { isFavorite, useLibrary } from "@/services/library";
-import { Group, Row } from "./ui";
+import { Group, Row, Toggle } from "./ui";
 import { usePlatform } from "@/services/platform";
 
 // ——— Profil ———
@@ -21,7 +21,7 @@ export function ProfilePage() {
   return (
     <>
     <Group>
-      <ProfilePreview name={s.profileName} avatar={s.profileAvatar} bio={s.profileBio} accent={s.profileAccent} game={s.profileGame} banner={s.profileBannerImage} />
+      <ProfilePreview name={s.profileName} avatar={s.profileAvatar} bio={s.profileBio} game={s.profileGame} banner={s.profileBannerImage} />
       <div className="border-none">
         <ProfileCollectionStats />
         <div className="mt-5">
@@ -51,6 +51,8 @@ export function ProfilePage() {
 function PlayersGroup() {
   useSettings((s) => s.profiles);
   const activeId = useSettings((s) => s.activeProfileId);
+  const askOnStart = useSettings((s) => s.askProfileOnStart);
+  const set = useSettings((s) => s.set);
   const profiles = listProfiles();
   const [removing, setRemoving] = useState<LocalProfile | null>(null);
   return (
@@ -72,6 +74,9 @@ function PlayersGroup() {
           </div>
         </Row>
       ))}
+      <Row label="Demander « Qui joue ? »" note="Choix du profil à chaque ouverture d'iBox">
+        <Toggle checked={askOnStart} onChange={(v) => set("askProfileOnStart", v)} label="Demander qui joue au démarrage" />
+      </Row>
       {removing && <DeleteProfileModal profile={removing} onClose={() => setRemoving(null)} />}
     </Group>
   );
@@ -82,7 +87,7 @@ function ProfileCollectionStats() {
   const favorites = useSettings((s) => s.favorites);
   const consoles = new Set(games.map((g) => g.platformId)).size;
   const tiles: { icon: IconName; label: string; value: string }[] = [
-    { icon: "grid", label: "Collection", value: games.length === 1 ? "1 jeu" : `${games.length} jeux` },
+    { icon: "grid", label: "Collection", value: games.length > 1 ? `${games.length} jeux` : `${games.length} jeu` },
     { icon: "star", label: "Favoris", value: String(games.filter((game) => isFavorite(game, favorites)).length) },
     { icon: "gamepad", label: "Plateformes", value: String(consoles) },
   ];

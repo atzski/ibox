@@ -130,24 +130,44 @@ pub enum Denied {
     SystemShortcut,
 }
 
-/// Touche Windows / Menu, ou Tab, F4, Échap avec Alt ou Ctrl tenu : de quoi quitter la fenêtre
-/// partagée ou ouvrir un autre programme.
+/// Touches système refusées seules pendant le partage d'une fenêtre : elles ouvrent un programme,
+/// agissent hors de la fenêtre ou sur la machine (touche Windows, Menu, Impr. écran qui lance
+/// l'Outil Capture, touches multimédia, de navigateur, de lancement d'applications, de veille).
+const SYSTEM_KEYS: [u16; 26] = [
+    0xE05B, 0xE05C, 0xE05D, // Windows gauche et droite, Menu
+    0xE037, 0x54, // Impr. écran, Alt+Impr. écran (SysRq)
+    0xE05E, 0xE05F, 0xE063, // alimentation, veille, réveil
+    0xE010, 0xE019, 0xE020, 0xE022, 0xE024, 0xE02E, 0xE030, // multimédia : piste, muet, lecture, arrêt, volume
+    0xE032, 0xE065, 0xE066, 0xE067, 0xE068, 0xE069, 0xE06A, // navigateur : accueil, recherche, favoris…
+    0xE021, 0xE06B, 0xE06C, 0xE06D, // lancement : calculatrice, Mon PC, courrier, lecteur multimédia
+];
+
+/// Raccourci qui ferait sortir de la fenêtre partagée ou ouvrir un autre programme. `held` est
+/// l'union des touches tenues par tous les participants et sur le clavier de l'hôte : Windows
+/// reçoit Alt+Tab même si Alt et Tab viennent de deux personnes différentes.
 fn is_system_shortcut(scancode: u16, held: &BTreeSet<u16>) -> bool {
-    const LWIN: u16 = 0xE05B;
-    const RWIN: u16 = 0xE05C;
-    const APPS: u16 = 0xE05D;
     const ALT: [u16; 2] = [0x38, 0xE038];
     const CTRL: [u16; 2] = [0x1D, 0xE01D];
+    const WIN: [u16; 2] = [0xE05B, 0xE05C];
     const TAB: u16 = 0x0F;
     const F4: u16 = 0x3E;
     const ESC: u16 = 0x01;
+    const SPACE: u16 = 0x39;
+    const DEL: [u16; 2] = [0x53, 0xE053];
     let alt = ALT.iter().any(|k| held.contains(k));
     let ctrl = CTRL.iter().any(|k| held.contains(k));
-    matches!(scancode, LWIN | RWIN | APPS)
-        || (alt && matches!(scancode, TAB | F4 | ESC))
+    // Windows tenu (par l'hôte) : toute touche devient un raccourci système (Windows+R…)
+    let win = WIN.iter().any(|k| held.contains(k));
+    SYSTEM_KEYS.contains(&scancode)
+        || win
+        || (alt && matches!(scancode, TAB | F4 | ESC | SPACE)) // Alt+Espace : menu système (Fermer)
         || (ctrl && scancode == ESC)
-        || (alt && ctrl && scancode == 0x53) // Ctrl+Alt+Suppr (pavé)
+        || (alt && ctrl && DEL.contains(&scancode))
 }
+
+/// Lit les touches tenues sur le clavier de l'hôte (au moins Alt, Ctrl et Windows), en codes de
+/// balayage. Sous Windows : `input::win::held_modifiers`.
+pub type HostKeys = fn() -> BTreeSet<u16>;
 
 #[derive(Debug, Default)]
 struct Participant {
@@ -189,11 +209,27 @@ pub struct Session {
     suspended: bool,
     participants: HashMap<ParticipantId, Participant>,
     blocked: HashSet<String>,
+    host_keys: Option<HostKeys>,
 }
 
 impl Session {
     pub fn new(mode: Mode, blocked: impl IntoIterator<Item = String>) -> Self {
-        Session { mode, suspended: false, participants: HashMap::new(), blocked: blocked.into_iter().collect() }
+        Session { mode, suspended: false, participants: HashMap::new(), blocked: blocked.into_iter().collect(), host_keys: None }
+    }
+
+    /// Ajoute l'état réel du clavier de l'hôte au filtre des raccourcis du partage de fenêtre.
+    pub fn with_host_keys(mut self, read: HostKeys) -> Self {
+        self.host_keys = Some(read);
+        self
+    }
+
+    /// Union des touches tenues par tous les participants et par l'hôte.
+    fn held_everywhere(&self) -> BTreeSet<u16> {
+        let mut held: BTreeSet<u16> = self.participants.values().flat_map(|p| p.keys.iter().copied()).collect();
+        if let Some(read) = self.host_keys {
+            held.extend(read());
+        }
+        held
     }
 
     pub fn mode(&self) -> Mode {
@@ -300,6 +336,13 @@ impl Session {
     pub fn authorize(&mut self, id: ParticipantId, msg: Message) -> Result<Actions, Denied> {
         let ceiling = self.mode.ceiling();
         let suspended = self.suspended;
+        // partage d'une fenêtre : raccourci jugé sur les touches tenues par tout le monde
+        let shortcut = match msg {
+            Message::Key { scancode, down: true } if self.mode == Mode::GameShare && self.participants.contains_key(&id) => {
+                is_system_shortcut(scancode, &self.held_everywhere())
+            }
+            _ => false,
+        };
         let p = self.participants.get_mut(&id).ok_or(Denied::UnknownParticipant)?;
         let grants = p.grants.and(ceiling);
         let need = |perm: Permission| if grants.has(perm) { Ok(()) } else { Err(Denied::Missing(perm)) };
@@ -326,8 +369,8 @@ impl Session {
             Message::Key { scancode, down } => {
                 need(Permission::Keyboard)?;
                 // partage d'une fenêtre : aucun raccourci système qui ferait sortir du jeu
-                // (Windows+R → « Exécuter », Alt+Tab, Alt+F4, Ctrl+Échap…)
-                if *down && self.mode == Mode::GameShare && is_system_shortcut(*scancode, &p.keys) {
+                // (Windows+R → « Exécuter », Alt+Tab, Alt+F4, Alt+Espace, Ctrl+Échap…)
+                if shortcut {
                     return Err(Denied::SystemShortcut);
                 }
                 if *down {
@@ -539,5 +582,114 @@ mod tests {
         d.join(1, "ami").unwrap();
         d.set_profile(1, Profile::Collaborator, false).unwrap();
         assert!(d.authorize(1, key(0xE05B, true)).is_ok());
+    }
+
+    fn game_share(ids: &[ParticipantId]) -> Session {
+        let mut s = Session::new(Mode::GameShare, []);
+        for &id in ids {
+            s.join(id, &format!("ami{id}")).unwrap();
+            s.set_profile(id, Profile::Collaborator, false).unwrap();
+        }
+        s
+    }
+
+    #[test]
+    fn game_share_refuses_alt_space_and_other_alt_shortcuts() {
+        let mut s = game_share(&[1]);
+        assert!(s.authorize(1, key(0x39, true)).is_ok(), "Espace seul : saut dans le jeu");
+        s.authorize(1, key(0x39, false)).unwrap();
+        for alt in [0x38, 0xE038] {
+            s.authorize(1, key(alt, true)).unwrap();
+            for combo in [0x39, 0x0F, 0x3E, 0x01] {
+                assert_eq!(s.authorize(1, key(combo, true)), Err(Denied::SystemShortcut), "Alt {alt:#x} + {combo:#x}");
+            }
+            assert!(s.authorize(1, key(0x1E, true)).is_ok(), "Alt+A reste permis");
+            s.authorize(1, key(0x1E, false)).unwrap();
+            s.authorize(1, key(alt, false)).unwrap();
+        }
+        // Ctrl+Échap, Ctrl+Alt+Suppr
+        s.authorize(1, key(0x1D, true)).unwrap();
+        assert_eq!(s.authorize(1, key(0x01, true)), Err(Denied::SystemShortcut));
+        s.authorize(1, key(0x38, true)).unwrap();
+        assert_eq!(s.authorize(1, key(0xE053, true)), Err(Denied::SystemShortcut));
+        assert_eq!(s.authorize(1, key(0x53, true)), Err(Denied::SystemShortcut));
+    }
+
+    #[test]
+    fn game_share_refuses_launch_media_and_power_keys() {
+        let mut s = game_share(&[1]);
+        for code in [0xE021, 0xE06C, 0xE032, 0xE065, 0xE06B, 0xE06D, 0xE066, 0xE06A, 0xE022, 0xE030, 0xE05F, 0xE05E, 0xE037, 0xE05D, 0xE05C] {
+            assert_eq!(s.authorize(1, key(code, true)), Err(Denied::SystemShortcut), "{code:#x}");
+            assert!(s.authorize(1, key(code, false)).is_ok(), "un relâchement passe toujours");
+        }
+        // touches étendues ordinaires : flèches, Entrée du pavé, Ctrl droit
+        for code in [0xE048, 0xE01C, 0xE01D] {
+            assert!(s.authorize(1, key(code, true)).is_ok(), "{code:#x}");
+        }
+        // écran entier : rien de tout cela n'est filtré
+        let mut d = Session::new(Mode::DesktopShare, []);
+        d.join(1, "ami").unwrap();
+        d.set_profile(1, Profile::Collaborator, false).unwrap();
+        assert!(d.authorize(1, key(0xE021, true)).is_ok());
+        d.authorize(1, key(0x38, true)).unwrap();
+        assert!(d.authorize(1, key(0x39, true)).is_ok());
+    }
+
+    /// A tient Alt (ou Ctrl), B appuie sur Tab (ou Échap) : Windows reçoit le raccourci complet.
+    #[test]
+    fn game_share_combines_keys_held_by_all_participants() {
+        let mut s = game_share(&[1, 2]);
+        s.authorize(1, key(0x38, true)).unwrap();
+        assert_eq!(s.authorize(2, key(0x0F, true)), Err(Denied::SystemShortcut), "Alt de A + Tab de B");
+        assert_eq!(s.authorize(2, key(0x3E, true)), Err(Denied::SystemShortcut), "Alt de A + F4 de B");
+        assert_eq!(s.authorize(2, key(0x39, true)), Err(Denied::SystemShortcut), "Alt de A + Espace de B");
+        assert!(s.authorize(2, key(0x1E, true)).is_ok());
+        // A relâche Alt : Tab de B redevient une touche de jeu
+        s.authorize(1, key(0x38, false)).unwrap();
+        assert!(s.authorize(2, key(0x0F, true)).is_ok());
+        // Ctrl de B + Échap de A
+        s.authorize(2, key(0xE01D, true)).unwrap();
+        assert_eq!(s.authorize(1, key(0x01, true)), Err(Denied::SystemShortcut));
+        // le départ de B relâche son Ctrl : Échap de A passe
+        s.leave(2);
+        assert!(s.authorize(1, key(0x01, true)).is_ok());
+    }
+
+    /// Les touches tenues sur le clavier de l'hôte comptent aussi.
+    #[test]
+    fn game_share_combines_keys_held_by_the_host() {
+        fn host_alt() -> BTreeSet<u16> {
+            BTreeSet::from([0x38])
+        }
+        fn host_win() -> BTreeSet<u16> {
+            BTreeSet::from([0xE05B])
+        }
+        fn host_ctrl() -> BTreeSet<u16> {
+            BTreeSet::from([0x1D])
+        }
+        let mut s = Session::new(Mode::GameShare, []).with_host_keys(host_alt);
+        s.join(1, "ami").unwrap();
+        s.set_profile(1, Profile::Collaborator, false).unwrap();
+        assert_eq!(s.authorize(1, key(0x0F, true)), Err(Denied::SystemShortcut), "Alt de l'hôte + Tab de l'invité");
+        assert_eq!(s.authorize(1, key(0x39, true)), Err(Denied::SystemShortcut));
+        assert!(s.authorize(1, key(0x1E, true)).is_ok());
+
+        // Windows tenu chez l'hôte : toute touche ferait un raccourci (Windows+R…)
+        let mut w = Session::new(Mode::GameShare, []).with_host_keys(host_win);
+        w.join(1, "ami").unwrap();
+        w.set_profile(1, Profile::Collaborator, false).unwrap();
+        assert_eq!(w.authorize(1, key(0x13, true)), Err(Denied::SystemShortcut));
+        assert!(w.authorize(1, key(0x13, false)).is_ok());
+
+        let mut c = Session::new(Mode::GameShare, []).with_host_keys(host_ctrl);
+        c.join(1, "ami").unwrap();
+        c.set_profile(1, Profile::Collaborator, false).unwrap();
+        assert_eq!(c.authorize(1, key(0x01, true)), Err(Denied::SystemShortcut));
+
+        // écran entier : l'état de l'hôte n'est pas consulté
+        let mut d = Session::new(Mode::DesktopShare, []).with_host_keys(host_alt);
+        d.join(1, "ami").unwrap();
+        d.set_profile(1, Profile::Collaborator, false).unwrap();
+        assert!(d.authorize(1, key(0x0F, true)).is_ok());
     }
 }

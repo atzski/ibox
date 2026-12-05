@@ -8,6 +8,7 @@ import { manualsApi, regionLabel, SURE_MATCH, useManual, type ManualCandidate } 
 import { manualCover } from "@/services/manualPdf";
 import { notify } from "@/services/notifications";
 import { getPlatform } from "@/domain/platforms";
+import { humanError } from "@/services/humanError";
 
 /**
  * Manuel d'un jeu : le feuilleter, en chercher un en ligne, importer son
@@ -54,7 +55,7 @@ export function ManualModal({ game, onClose, onRead }: { game: Game; onClose: ()
       setResults(r.candidates);
       setPartial(r.errors.length > 0);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     } finally {
       setSearching(false);
     }
@@ -68,7 +69,7 @@ export function ManualModal({ game, onClose, onRead }: { game: Game; onClose: ()
       setResults(null);
       notify({ icon: "manual", tone: "ok", title: "Manuel ajouté", body: game.title, link: { kind: "game", gameId: game.id } });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     } finally {
       setBusy(null);
     }
@@ -83,7 +84,7 @@ export function ManualModal({ game, onClose, onRead }: { game: Game; onClose: ()
       await manualsApi.importFile(id, path);
       setResults(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     } finally {
       setBusy(null);
     }
@@ -93,7 +94,7 @@ export function ManualModal({ game, onClose, onRead }: { game: Game; onClose: ()
   const searchWeb = () => {
     const title = game.title.replace(/[™®©]/g, "").replace(/\s+/g, " ").trim();
     const platform = game.platformId === "pc" ? "PC" : (getPlatform(game.platformId)?.shortName ?? "");
-    manualsApi.searchWeb(`"${title}" ${platform} manual pdf`.replace(/\s+/g, " ")).catch((e) => setError(e instanceof Error ? e.message : String(e)));
+    manualsApi.searchWeb(`"${title}" ${platform} manual pdf`.replace(/\s+/g, " ")).catch((e) => setError(humanError(e)));
   };
 
   const remove = async () => {
@@ -102,7 +103,7 @@ export function ManualModal({ game, onClose, onRead }: { game: Game; onClose: ()
       await manualsApi.remove(id);
       setConfirmRemove(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     } finally {
       setBusy(null);
     }

@@ -8,6 +8,7 @@ import { useNav } from "@/app/navigation";
 import { sound } from "@/services/sound";
 import { pcInstallsOf, sourceInfo, badgeSource } from "@/services/pc";
 import { uninstallApi, formatBytes, type UninstallPlan } from "@/services/uninstall";
+import { humanError } from "@/services/humanError";
 
 /**
  * Désinstaller un jeu : on montre d'abord ce qui va se passer (désinstalleur
@@ -34,7 +35,7 @@ export function UninstallModal({ game, onClose }: { game: Game; onClose: () => v
     let live = true;
     uninstallApi.plan(target).then(
       (p) => live && setPlan(p),
-      (e) => live && setError(e instanceof Error ? e.message : String(e)),
+      (e) => live && setError(humanError(e)),
     );
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -57,7 +58,7 @@ export function UninstallModal({ game, onClose }: { game: Game; onClose: () => v
       }
     } catch (e) {
       sound.play("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     } finally {
       setBusy(false);
     }

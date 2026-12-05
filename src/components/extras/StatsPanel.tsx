@@ -5,6 +5,7 @@ import { requirePlatform } from "@/domain/platforms";
 import { useLibrary } from "@/services/library";
 import { formatDuration, statsApi, type Stats } from "@/services/extras";
 import { Icon, type IconName } from "@/components/ui/Icon";
+import { humanError } from "@/services/humanError";
 
 const DAY = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 
@@ -14,7 +15,7 @@ export function StatsPanel() {
   const [error, setError] = useState<string | null>(null);
   const games = useLibrary((s) => s.realGames);
   useEffect(() => {
-    statsApi.overview().then(setStats, (e) => setError(e instanceof Error ? e.message : String(e)));
+    statsApi.overview().then(setStats, (e) => setError(humanError(e)));
   }, []);
 
   if (error) return <p className="text-[0.9rem] font-semibold text-ink-soft">{error}</p>;

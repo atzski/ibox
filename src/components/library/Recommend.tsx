@@ -15,6 +15,7 @@ import { useSettings } from "@/services/settings";
 import { isTauri } from "@/services/native";
 import { sound } from "@/services/sound";
 import { tr, uiLocale } from "@/i18n";
+import { humanError } from "@/services/humanError";
 
 /**
  * Recommandation d'émulateur par jeu (docs/NEXTGEN.md §3.3) : une pastille « ! » à côté de
@@ -204,7 +205,7 @@ function RecommendCard({ game, candidate, pkg, reason, first, onDone }: { game: 
         void choose(id).then(() => {
           sound.play("success");
           onDone();
-        }, (e) => setError(e instanceof Error ? e.message : String(e)));
+        }, (e) => setError(humanError(e)));
       } else if (update) onDone();
     } else if (progress.stage === "error") {
       useAfter.current = false;

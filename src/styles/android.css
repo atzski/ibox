@@ -221,7 +221,7 @@ html[data-platform="android"] [role="dialog"][aria-modal="true"] > div {
     width: 56px;
     height: 56px;
   }
-  html[data-platform="android"] .ibox-wizard .pt-2.text-center > .h-5 {
+  html[data-platform="android"] .ibox-wizard .pt-2.text-center > .ibox-welcome-gap {
     height: 0.5rem;
   }
 }

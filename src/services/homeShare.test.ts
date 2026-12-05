@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Game } from "@/domain/types";
 import type { Collection, CollectionStyle } from "./extras";
 import {
-  absentGameId, absentRef, buildShare, findGame, importedBackground, importedLayout, importedStyle, parseShare, planImport, tileGame, titleKey,
+  absentGameId, absentRef, buildShare, findGame, importedBackground, importedLayout, importedShelf, importedStyle, lookOf, parseShare, planImport, tileGame, titleKey,
 } from "./homeShare";
 import { normalizeLayout, type HomeLayout } from "./homeTiles";
 
@@ -189,5 +189,61 @@ describe("importer chez un autre joueur", () => {
     expect(importedBackground({ ...s, background: { type: "file" } }, games, 9, false)).toEqual({ type: "random" });
     expect(importedBackground({ ...s, background: null }, games, 9, false)).toBeNull();
     expect(importedBackground({ ...s, background: { type: "preset", id: "candy" } }, games, 9, false)).toEqual({ type: "preset", id: "candy" });
+  });
+});
+
+describe("apparence, pack et musique", () => {
+  const settings = {
+    theme: "dark" as const, appTheme: "wii", themePack: "wii-perso", paletteBeforePack: "ocean", uiScale: 1.1,
+    backgroundStyle: "image" as const, backdropVisibility: 0.4, clearSheet: true, consoleFrames: false, classicCases: undefined, animatedBackground: true,
+    libraryView: "grid" as const, coverZoom: 2, librarySort: "played" as const,
+  };
+  const withLook = () => buildShare({
+    name: "Look", now: 1, layout: authorLayout, collections: authorCollections, styles: authorStyles, games: authorGames,
+    look: lookOf(settings), pack: { id: "wii-perso", name: "Wii maison" }, music: { name: "Air du soir.mp3" },
+  });
+
+  it("garde la palette à soi, jamais un thème de pack ni un fond qui tient au PC", () => {
+    const look = lookOf(settings);
+    expect(look.palette).toBe("ocean");
+    expect(look.backgroundStyle).toBeUndefined();
+    expect(look).toMatchObject({ theme: "dark", uiScale: 1.1, backdropVisibility: 0.4, clearSheet: true, animatedBackground: true });
+    expect(lookOf({ ...settings, themePack: null, appTheme: "ps3" }).palette).toBeUndefined();
+    expect(look).toMatchObject({ libraryView: "grid", coverZoom: 2, librarySort: "played" });
+  });
+
+  it("emporte l'image des étagères : un jeu retrouvé par son titre, ou l'image du fichier", () => {
+    const base = { name: "É", now: 1, layout: authorLayout, collections: authorCollections, styles: authorStyles, games: authorGames };
+    const byGame = parseShare(JSON.stringify(buildShare({ ...base, shelf: { type: "game", gameId: "g2" } })));
+    expect(byGame.shelf).toEqual({ type: "game", game: { platform: "n64", title: "Super Mario 64" } });
+    const here = [game("x9", 90, "n64", "Super Mario 64")];
+    expect(importedShelf(byGame, here, 5, false)).toEqual({ type: "game", gameId: "x9" });
+    expect(importedShelf(byGame, [], 5, false)).toEqual({ type: "random" });
+    const byFile = parseShare(JSON.stringify(buildShare({ ...base, shelf: { type: "file", stamp: 3, label: "Salon" } })));
+    expect(importedShelf(byFile, [], 7, true)).toEqual({ type: "file", stamp: 7, label: "Salon" });
+    expect(importedShelf(byFile, [], 7, false)).toEqual({ type: "random" });
+    expect(buildShare({ ...base, shelf: { type: "random" } }).shelf).toBeUndefined();
+    expect(planImport(byFile, { games: [], collections: [], styles: {} }).summary.shelf).toBe(true);
+    expect(parseShare(JSON.stringify({ ...byFile, look: { coverZoom: 12, libraryView: "liste" } })).look).toEqual({ coverZoom: 4 });
+  });
+
+  it("fait l'aller-retour et relit chaque champ", () => {
+    const back = parseShare(JSON.stringify(withLook()));
+    expect(back.look?.palette).toBe("ocean");
+    expect(back.pack).toEqual({ id: "wii-perso", name: "Wii maison" });
+    expect(back.music).toEqual({ name: "Air du soir.mp3" });
+    const raw = { ...withLook(), look: { theme: "violet", palette: "wii", uiScale: 9, backdropVisibility: -2, clearSheet: "oui" }, pack: { id: "../x", name: "Piège" } };
+    const bad = parseShare(JSON.stringify(raw));
+    expect(bad.look).toEqual({ uiScale: 1.25, backdropVisibility: 0 });
+    expect(bad.pack).toBeUndefined();
+  });
+
+  it("dit si le pack est installé ici (même identifiant, sinon même nom)", () => {
+    const target = { games: authorGames, collections: [], styles: {} };
+    expect(planImport(withLook(), { ...target, packs: [{ id: "autre", name: "WII MAISON" }] }).summary.pack).toEqual({ name: "Wii maison", installed: "autre" });
+    expect(planImport(withLook(), { ...target, packs: [] }).summary.pack).toEqual({ name: "Wii maison" });
+    expect(planImport(withLook(), target).summary).toMatchObject({ look: true, music: "Air du soir.mp3" });
+    expect(planImport(share(), target).summary).toMatchObject({ look: false });
+    expect(planImport(share(), target).summary.music).toBeUndefined();
   });
 });

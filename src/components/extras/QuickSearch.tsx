@@ -15,6 +15,8 @@ import { relativeDay } from "@/domain/text";
 import type { Game, Platform } from "@/domain/types";
 import { tr } from "@/i18n";
 import { useCommands } from "@/input/commands";
+import { input } from "@/input/InputController";
+import { fieldKeyAction, gameFacts } from "./quickSearchKeys";
 import { useGamepad } from "@/input/gamepad";
 import { visibleSettingsCategories } from "@/screens/settings/categories";
 import { capabilities, platformOnDevice, type Capability } from "@/services/capabilities";
@@ -58,7 +60,7 @@ const DESTINATIONS: Destination[] = [
   { label: "Toute la collection", hint: "Tous vos jeux, sur l'étagère", icon: "shelf", route: { name: "library", platformId: "all" } },
   { label: "iBox Platforms", hint: "Les consoles et leurs émulateurs", icon: "gamepad", route: { name: "platforms" }, needs: "platforms" },
   { label: "Succès", hint: "Votre salle des trophées", icon: "trophy", route: { name: "achievements" } },
-  { label: "Communauté", hint: "Captures et clips partagés", icon: "chat", route: { name: "community" } },
+  { label: "Communauté", hint: "Captures et clips partagés", icon: "community", route: { name: "community" } },
   { label: "SmartConfig", hint: "Réglages adaptés à votre PC", icon: "tune", route: { name: "smartconfig" }, needs: "smartConfig" },
 ];
 
@@ -131,7 +133,7 @@ export function QuickSearch({ games, onClose, onCollection }: { games: Game[]; o
       sound.play("select");
       void launch(game.dbId, game.title);
     };
-    const gameEntry = (game: Game): Entry => {
+    const gameEntry = (game: Game, facts = false): Entry => {
       const platform = requirePlatform(game.platformId);
       return {
         key: `game:${game.id}`,
@@ -146,6 +148,7 @@ export function QuickSearch({ games, onClose, onCollection }: { games: Game[]; o
           <>
             <span data-no-i18n>{platform.shortName}</span>
             {game.year && <span data-no-i18n>{` · ${game.year}`}</span>}
+            {facts && (game.genre || game.developer) && <span data-no-i18n>{` · ${[game.genre, game.developer].filter(Boolean).join(" · ")}`}</span>}
             {game.lastPlayedAt && <span> · joué {relativeDay(game.lastPlayedAt)}</span>}
           </>
         ),
@@ -180,7 +183,7 @@ export function QuickSearch({ games, onClose, onCollection }: { games: Game[]; o
       const played = games.filter((g) => g.lastPlayedAt).sort((a, b) => (b.lastPlayedAt! > a.lastPlayedAt! ? 1 : -1)).slice(0, 4);
       const recent = played.length ? played : [...games].sort((a, b) => (b.addedAt > a.addedAt ? 1 : -1)).slice(0, 4);
       return [
-        { label: played.length ? "Reprendre" : "Ajoutés récemment", entries: recent.map(gameEntry), best: 0 },
+        { label: played.length ? "Reprendre" : "Ajoutés récemment", entries: recent.map((g) => gameEntry(g)), best: 0 },
         { label: "Aller à", entries: places.map(destinationEntry), best: 0 },
         { label: "Actions", entries: actions.map(actionEntry), best: 0 },
       ].filter((s) => s.entries.length > 0);
@@ -191,9 +194,20 @@ export function QuickSearch({ games, onClose, onCollection }: { games: Game[]; o
     const now = Date.now();
     const counts = countByPlatform(games);
     const foundGames = rank(games, q, (g) => g.title, 8, (g) => gameBonus(g, now));
+    const titled = new Set(foundGames.map((r) => r.item.id));
+    // genre, studio, éditeur ou année (« plates-formes », « Nintendo », « 2001 ») : les jeux pas déjà trouvés par leur titre
+    const foundFacts = rank(games.filter((g) => !titled.has(g.id)), q, gameFacts, 8, (g) => gameBonus(g, now)).filter((r) => r.score >= 40);
     const foundPlatforms = rank(PLATFORMS.filter((p) => platformOnDevice(p.id, caps)), q, (p) => [p.name, p.shortName, p.manufacturer, p.id, sigle(p.shortName), sigle(p.name)], 4, (p) => ((counts.get(p.id) ?? 0) > 0 ? 5 : 0));
     const foundCollections = rank(list.filter((c) => !isDecor(c.id)), q, (c: Collection) => c.name, 4);
-    const foundPages = rank(pages, q, (c) => [...both(c.label), ...both(c.hint), c.keywords], 4);
+    const foundPages = rank(pages, q, (c) => [...both(c.label), ...both(c.hint), c.keywords], 5);
+    // console trouvée (« cube » → GameCube) : ses jeux juste dessous, sans ceux déjà listés
+    const topPlatform = foundPlatforms.find(({ item: p }) => (counts.get(p.id) ?? 0) > 0)?.item;
+    const platformGames = topPlatform
+      ? games
+          .filter((g) => g.platformId === topPlatform.id && !titled.has(g.id))
+          .sort((a, b) => gameBonus(b, now) - gameBonus(a, now) || a.title.localeCompare(b.title))
+          .slice(0, 6)
+      : [];
     const foundPlaces = rank(places, q, (d) => [...both(d.label), ...both(d.hint)], 3);
     const foundActions = rank(actions, q, (a) => [...both(a.label), ...both(a.hint), a.keywords], 3);
     const best = (found: { score: number }[]) => found[0]?.score ?? 0;
@@ -214,6 +228,8 @@ export function QuickSearch({ games, onClose, onCollection }: { games: Game[]; o
         }),
         best: best(foundPlatforms),
       },
+      { label: "Jeux de cette console", entries: platformGames.map((g) => gameEntry(g)), best: best(foundPlatforms) },
+      { label: "Genre, studio ou année", entries: foundFacts.map((r) => gameEntry(r.item, true)), best: best(foundFacts) },
       {
         label: "Collections",
         entries: foundCollections.map(({ item: c }) => ({
@@ -231,19 +247,17 @@ export function QuickSearch({ games, onClose, onCollection }: { games: Game[]; o
         best: best(foundCollections),
       },
       {
-        label: "Aller à",
-        entries: [
-          ...foundPlaces.map((r) => destinationEntry(r.item)),
-          ...foundPages.map(({ item: c }) => ({
-            key: `settings:${c.id}`,
-            visual: <Tile><Icon name={c.icon} size="1.1em" /></Tile>,
-            title: c.label,
-            detail: <><span>Paramètres</span>{" · "}<span>{c.hint}</span></>,
-            open: () => navigate({ name: "settings", category: c.id }),
-          })),
-        ],
-        best: Math.max(best(foundPlaces), best(foundPages)),
+        label: "Réglages",
+        entries: foundPages.map(({ item: c }) => ({
+          key: `settings:${c.id}`,
+          visual: <Tile><Icon name={c.icon} size="1.1em" /></Tile>,
+          title: c.label,
+          detail: <><span>Paramètres</span>{" · "}<span>{c.hint}</span></>,
+          open: () => navigate({ name: "settings", category: c.id }),
+        })),
+        best: best(foundPages),
       },
+      { label: "Aller à", entries: foundPlaces.map((r) => destinationEntry(r.item)), best: best(foundPlaces) },
       { label: "Actions", entries: foundActions.map((r) => actionEntry(r.item)), best: best(foundActions) },
     ];
     // la section la plus pertinente d'abord (ordre d'origine à égalité)
@@ -251,20 +265,29 @@ export function QuickSearch({ games, onClose, onCollection }: { games: Game[]; o
   }, [q, games, list, lang, native, hasFolders, scanRunning, onClose, onCollection]);
 
   const first = sections[0]?.entries[0];
+  // ligne choisie (clavier, manette) : l'aide « Jouer » ne vaut que pour un jeu
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const current = sections.flatMap((s) => s.entries).find((e) => e.key === focusedKey) ?? first;
   // nouvelle requête : la liste repart du haut
   useEffect(() => { results.current?.scrollTo({ top: 0 }); }, [q]);
 
   const onFieldKey = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Enter" || !first) return;
+    const action = fieldKeyAction(event.key, !!first);
+    if (!action) return;
     event.preventDefault();
+    if (action === "close") {
+      // même chemin que Retour : la fenêtre joue sa sortie
+      input.dispatch("back");
+      return;
+    }
     sound.play("select");
-    first.open();
+    first!.open();
   };
 
   const hints: { keys: string[]; label: string }[] = [
     { keys: ["↑", "↓"], label: "Parcourir" },
     { keys: ["Entrée"], label: "Ouvrir" },
-    { keys: ["X"], label: "Jouer" },
+    ...(current?.quick ? [{ keys: ["X"], label: "Jouer" }] : []),
     { keys: ["Échap"], label: "Fermer" },
   ];
 
@@ -285,6 +308,7 @@ export function QuickSearch({ games, onClose, onCollection }: { games: Game[]; o
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onFieldKey}
+            onFocus={() => setFocusedKey(null)}
             className="w-full bg-transparent text-[1rem] font-semibold text-ink outline-none placeholder:text-ink-faint"
           />
         </label>
@@ -319,6 +343,7 @@ export function QuickSearch({ games, onClose, onCollection }: { games: Game[]; o
                     data-focusable
                     data-focus-id={entry.key}
                     onClick={entry.open}
+                    onFocus={() => setFocusedKey(entry.key)}
                     onKeyDown={entry.quick && ((event) => {
                       if (event.key.toLowerCase() !== "x") return;
                       event.preventDefault();

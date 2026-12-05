@@ -26,8 +26,6 @@ export type AvatarChoice =
 
 export type MotionPreference = "system" | "full" | "reduced";
 export type LibraryView = "grid" | "shelf";
-/** Taille des jaquettes dans les grilles. */
-export type GridDensity = "compact" | "standard" | "comfortable";
 export type LibrarySort = "alpha" | "added" | "played";
 export type Region = "PAL" | "NTSC-U" | "NTSC-J";
 export type ThemePreference = "system" | "light" | "dark";
@@ -44,6 +42,9 @@ export type HomeBackground =
   | { type: "preset"; id: string }
   | { type: "file"; stamp: number; label?: string };
 
+/** Image de la case « Ma collection » (style Étagères) : mêmes sources que le fond de l'accueil, sans les motifs. */
+export type CollectionBackground = Exclude<HomeBackground, { type: "preset" }>;
+
 /** Profil local enregistré (apparence de la carte de joueur). */
 export interface LocalProfile {
   id: string;
@@ -58,6 +59,7 @@ export interface LocalProfile {
   platform?: string;
   game?: string;
   featuredGames?: string[];
+  favoriteCovers?: Record<string, string>;
   /** Réglages propres au joueur (apparence, fonds, sons…), voir services/profiles. */
   prefs?: Partial<SettingsState>;
 }
@@ -92,10 +94,6 @@ export interface SettingsState {
   gameSounds?: boolean;
   /** Volume des jingles (0 à 1). */
   jingleVolume?: number;
-  /** Mode TV / canapé : interface agrandie, plein écran, curseur masqué. */
-  tvMode?: boolean;
-  /** Taille d'interface d'avant le mode TV. */
-  tvPrevScale?: number;
   /** Interaction (services/interactionMode.ts) : absent = automatique. */
   interactionMode?: "auto" | "desktop" | "console";
   profileName: string;
@@ -105,9 +103,15 @@ export interface SettingsState {
   profilePlatform?: string;
   profileGame?: string;
   profileFeaturedGames?: string[];
+  /** Image choisie pour un jeu favori (identifiant du jeu → JPEG en data URL, ≤ 16 000 caractères). */
+  profileFavoriteCovers?: Record<string, string>;
   profileBannerImage?: string;
   profileBannerPosition?: number;
   profileBadge?: string;
+  /** Date de la dernière modification de la carte (suivie par le compte iNetbox). */
+  profileCardUpdatedAt?: number;
+  /** Compte iNetbox avec lequel cette carte est synchronisée. */
+  profileCardAccount?: string;
   avatarFavorites?: AvatarChoice[];
   riotAvatars?: boolean;
   /** Photo de profil (null : initiale sur dégradé). */
@@ -124,7 +128,6 @@ export interface SettingsState {
   launchAnimation: boolean;
   preferredRegion: Region;
   libraryView: LibraryView;
-  gridDensity: GridDensity;
   /** Recul de la grille de jaquettes : 0 (affichage d'origine) à 4 (des centaines de jeux à l'écran). */
   coverZoom?: number;
   /** Fond qui bouge lentement (illustration du jeu, parallaxe). */
@@ -153,8 +156,6 @@ export interface SettingsState {
   /** Taille de l'interface (0,9 à 1,25). */
   uiScale: number;
   clock12h: boolean;
-  homeRecent: boolean;
-  homeFavorites: boolean;
   /** Sections de l'accueil, dans l'ordre d'affichage. */
   homeBlocks?: HomeBlock[];
   /** Accueil en cases (services/homeTiles.ts) ; absent : l'ancien accueil est migré à l'ouverture. */
@@ -175,6 +176,8 @@ export interface SettingsState {
   homeBackgroundBlur?: HomeBlur;
   /** Case « Ma collection » : vitrine 3D (boîtiers qui tournent) ou étagères de jaquettes qui défilent. Absent = vitrine. */
   collectionStyle?: "vitrine" | "shelves";
+  /** Image derrière les étagères de la case Ma collection ; absent = un de vos jeux, au hasard. */
+  collectionBackground?: CollectionBackground;
   customBackground: { type: "platform"; platformId: string } | { type: "game"; gameId: string } | { type: "file"; stamp: number } | null;
   librarySort: LibrarySort;
   /** Favoris des jeux de démonstration (ceux des vrais jeux sont en base). */
@@ -282,6 +285,24 @@ export function musicToAmbience(prefs: Record<string, unknown>): void {
   for (const key of ["musicEnabled", "musicVolume", "menuPlaylist", "menuShuffle", "ambienceVariant"]) delete prefs[key];
 }
 
+/**
+ * v7, refonte des Paramètres : réglages retirés, avec ce qu'ils deviennent.
+ * - Mode TV (`tvMode`) : c'était le mode Console, le plein écran et une interface à 130 %. Le
+ *   mode Console reste choisi (il masque aussi le curseur immobile) et la taille d'avant revient.
+ * - Taille des jaquettes (`gridDensity`) : faux doublon du recul de la grille (`coverZoom`) ;
+ *   « Compacte » devient le premier recul, « Confortable » l'affichage d'origine.
+ * - `homeRecent`, `homeFavorites` : repris depuis longtemps par `homeBlocks` (v3).
+ * S'applique aux réglages comme à ceux gardés par chaque profil.
+ */
+export function retireSettingsV7(prefs: Record<string, unknown>): void {
+  if (prefs.tvMode === true) {
+    if (prefs.interactionMode === undefined || prefs.interactionMode === "auto") prefs.interactionMode = "console";
+    if (typeof prefs.tvPrevScale === "number") prefs.uiScale = prefs.tvPrevScale;
+  }
+  if (prefs.gridDensity === "compact" && !prefs.coverZoom) prefs.coverZoom = 1;
+  for (const key of ["tvMode", "tvPrevScale", "gridDensity", "homeRecent", "homeFavorites"]) delete prefs[key];
+}
+
 // Le projet s'appelait « Project Nest » : on reprend les réglages enregistrés sous l'ancien nom.
 const LEGACY_KEY = "project-nest.settings";
 if (typeof localStorage !== "undefined" && !localStorage.getItem("ibox.settings")) {
@@ -313,15 +334,12 @@ export const useSettings = create<SettingsState>()(
       launchAnimation: true,
       preferredRegion: "PAL",
       libraryView: "shelf",
-      gridDensity: "standard",
       coverZoom: 0,
       animatedBackground: true,
       consoleFrames: false,
       appTheme: "ibox",
       uiScale: 1,
       clock12h: false,
-      homeRecent: true,
-      homeFavorites: true,
       homeBlocks: DEFAULT_BLOCKS,
       confirmQuit: true,
       notificationsEnabled: true,
@@ -346,9 +364,9 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: "ibox.settings",
-      version: 6,
+      version: 7,
       migrate: (persisted) => {
-        const saved = persisted as Partial<SettingsState> & { igdbAvatars?: boolean };
+        const saved = persisted as Partial<SettingsState> & { igdbAvatars?: boolean; homeRecent?: boolean; homeFavorites?: boolean };
         // v3 : sections de l'accueil ordonnées (reprend les anciens interrupteurs)
         if (!saved.homeBlocks) {
           saved.homeBlocks = DEFAULT_BLOCKS.map((b) => ({
@@ -382,6 +400,9 @@ export const useSettings = create<SettingsState>()(
         // v5 et v6 : la musique des menus devient l'ambiance sonore, sans variante
         musicToAmbience(saved as Record<string, unknown>);
         for (const p of saved.profiles ?? []) if (p.prefs) musicToAmbience(p.prefs as Record<string, unknown>);
+        // v7 : refonte des Paramètres (mode TV, taille des jaquettes, anciens interrupteurs de l'accueil)
+        retireSettingsV7(saved as Record<string, unknown>);
+        for (const p of saved.profiles ?? []) if (p.prefs) retireSettingsV7(p.prefs as Record<string, unknown>);
         const { igdbAvatars: _removed, ...profile } = saved;
         const retired = (avatar: unknown) => (avatar as { type?: string } | null)?.type === "igdb";
         if (retired(profile.profileAvatar)) profile.profileAvatar = null;

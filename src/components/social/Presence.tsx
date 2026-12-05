@@ -6,7 +6,7 @@ import { useInetbox, type InetFriend } from "@/services/inetbox";
 import { Icon } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
 
-export const STATUS_COLOR = { online: "#5DBB8E", playing: "#5DBB8E", away: "#E8B04B", offline: "#C3C8D2" } as const;
+export const STATUS_COLOR = { online: "#5DBB8E", playing: "#5DBB8E", away: "#E8B04B", offline: "#C3C8D2", dnd: "#E0605A" } as const;
 
 /** État affiché d'un ami : en jeu, en ligne, absent ou hors ligne. */
 export function friendState(f: InetFriend, connected: boolean): { key: keyof typeof STATUS_COLOR; label: string } {
@@ -133,12 +133,12 @@ export function GameShareToggle({ tile = false }: { tile?: boolean }) {
 export function DoNotDisturbToggle({ tile = false }: { tile?: boolean }) {
   const on = useSettings((s) => !!s.doNotDisturb);
   const set = useSettings((s) => s.set);
-  if (tile) return <SettingTile icon="clock" label="Ne pas déranger" state={on ? "Activé" : "Désactivé"} on={on} onClick={() => { sound.play(on ? "off" : "on"); set("doNotDisturb", !on); }} tint="#8A72D8" title="Masque les pop-ups et garde les notifications dans le centre iBox." />;
+  if (tile) return <SettingTile icon="clock" label="Ne pas déranger" state={on ? "Activé" : "Désactivé"} on={on} onClick={() => { sound.play(on ? "off" : "on"); set("doNotDisturb", !on); }} tint={STATUS_COLOR.dnd} title="Masque les pop-ups, coupe leurs sons et garde les notifications dans le centre iBox." />;
   return (
     <button type="button" data-focusable role="switch" aria-checked={on}
-      title="Masque les pop-ups et garde les notifications dans le centre iBox."
+      title="Masque les pop-ups, coupe leurs sons et garde les notifications dans le centre iBox."
       onClick={() => { sound.play(on ? "off" : "on"); set("doNotDisturb", !on); }}
-      className={`ibox-focusable flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.8rem] font-bold shadow-xs ring-1 [--ring-radius:999px] ${on ? "bg-lavender-soft text-ink ring-ink/25" : "bg-white text-ink-soft ring-ink/15"}`}>
+      className={`ibox-focusable flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.8rem] font-bold shadow-xs ring-1 [--ring-radius:999px] ${on ? "bg-[color-mix(in_srgb,#E0605A_22%,white)] text-ink ring-[#E0605A]/45" : "bg-white text-ink-soft ring-ink/15"}`}>
       <Icon name="clock" size="1.1em" />
       Ne pas déranger
     </button>

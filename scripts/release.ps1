@@ -128,6 +128,18 @@ $highlights = Get-Highlights $version
 $linuxName = "iBox_${version}_amd64.AppImage"
 $linuxUrl = "https://github.com/$Repo/releases/download/$tag/$linuxName"
 
+# Application Google (sauvegardes sur Google Drive) : google.txt à côté de la clé, deux lignes
+# (identifiant client, secret client d'application de bureau). Jamais dans les sources.
+function Set-GoogleClient {
+  $googleFile = Join-Path (Split-Path -Parent $KeyPath) "google.txt"
+  if (-not (Test-Path -LiteralPath $googleFile)) { Write-Warning "Pas d'application Google ($googleFile) : Google Drive indisponible dans cette version."; return }
+  $gg = @(Get-Content -LiteralPath $googleFile | Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith("#") })
+  if ($gg.Count -lt 2) { Write-Warning "$googleFile doit contenir deux lignes (identifiant, secret) : Google Drive indisponible dans cette version."; return }
+  $env:IBOX_GOOGLE_CLIENT_ID = $gg[0].Trim()
+  $env:IBOX_GOOGLE_CLIENT_SECRET = $gg[1].Trim()
+  Write-Host "Google Drive : identifiant d'application fourni."
+}
+
 # Construit la version Linux dans WSL ; secrets transmis par l'environnement (WSLENV), jamais
 # en argument. Le script est recopié sans retours chariot (fichier Windows).
 function Build-Linux([string]$dest) {
@@ -135,7 +147,7 @@ function Build-Linux([string]$dest) {
   if (-not $wsl) { throw "WSL est introuvable : la version Linux se construit dans $Distro (docs/STEAMDECK.md)." }
   $toWsl = { param($p) "/mnt/" + $p.Substring(0, 1).ToLowerInvariant() + ($p.Substring(2) -replace '\\', '/') }
   $saved = @{}
-  $vars = "WSLENV", "IBOX_OUT", "IBOX_SRC", "IBOX_SKIP_TESTS", "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "IBOX_UPDATE_URL", "IBOX_SS_DEVID", "IBOX_SS_DEVPASSWORD"
+  $vars = "WSLENV", "IBOX_OUT", "IBOX_SRC", "IBOX_SKIP_TESTS", "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "IBOX_UPDATE_URL", "IBOX_SS_DEVID", "IBOX_SS_DEVPASSWORD", "IBOX_GOOGLE_CLIENT_ID", "IBOX_GOOGLE_CLIENT_SECRET"
   foreach ($var in $vars) { $saved[$var] = [Environment]::GetEnvironmentVariable($var) }
   try {
     $env:IBOX_SRC = & $toWsl $root
@@ -143,7 +155,8 @@ function Build-Linux([string]$dest) {
     $env:IBOX_SKIP_TESTS = if ($SkipTests) { "1" } else { "0" }
     $env:TAURI_SIGNING_PRIVATE_KEY = & $toWsl (Resolve-Path -LiteralPath $KeyPath).Path
     $env:IBOX_UPDATE_URL = $updateUrl
-    $env:WSLENV = "IBOX_SRC/u:IBOX_OUT/u:IBOX_SKIP_TESTS/u:TAURI_SIGNING_PRIVATE_KEY/u:TAURI_SIGNING_PRIVATE_KEY_PASSWORD/u:IBOX_UPDATE_URL/u:IBOX_SS_DEVID/u:IBOX_SS_DEVPASSWORD/u"
+    Set-GoogleClient
+    $env:WSLENV = "IBOX_SRC/u:IBOX_OUT/u:IBOX_SKIP_TESTS/u:TAURI_SIGNING_PRIVATE_KEY/u:TAURI_SIGNING_PRIVATE_KEY_PASSWORD/u:IBOX_UPDATE_URL/u:IBOX_SS_DEVID/u:IBOX_SS_DEVPASSWORD/u:IBOX_GOOGLE_CLIENT_ID/u:IBOX_GOOGLE_CLIENT_SECRET/u"
     $script = (& $toWsl "$root\scripts\linux-build.sh")
     & $wsl -d $Distro -u root -- bash -lc "tr -d '\r' < '$script' > /root/ibox-release.sh && bash /root/ibox-release.sh release"
     if ($LASTEXITCODE -ne 0) { throw "Échec de la construction Linux (code $LASTEXITCODE). Rien n'est publié." }
@@ -187,7 +200,7 @@ if (-not $Publish) {
   }
 
   $saved = @{}
-  foreach ($var in "TAURI_SIGNING_PRIVATE_KEY", "IBOX_UPDATE_URL", "CARGO_ENCODED_RUSTFLAGS", "CARGO_TARGET_DIR", "IBOX_SS_DEVID", "IBOX_SS_DEVPASSWORD") {
+  foreach ($var in "TAURI_SIGNING_PRIVATE_KEY", "IBOX_UPDATE_URL", "CARGO_ENCODED_RUSTFLAGS", "CARGO_TARGET_DIR", "IBOX_SS_DEVID", "IBOX_SS_DEVPASSWORD", "IBOX_GOOGLE_CLIENT_ID", "IBOX_GOOGLE_CLIENT_SECRET") {
     $saved[$var] = [Environment]::GetEnvironmentVariable($var)
   }
   $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
@@ -217,6 +230,7 @@ if (-not $Publish) {
         Write-Host "ScreenScraper : identifiants développeur fournis."
       } else { Write-Warning "$ssFile doit contenir deux lignes (devid, devpassword) : ScreenScraper indisponible dans cette version." }
     } else { Write-Warning "Pas d'identifiants ScreenScraper ($ssFile) : source indisponible dans cette version." }
+    Set-GoogleClient
 
     # Vosk (« Clip ça ! ») livré par l'installeur : versions officielles vérifiées par SHA-256
     & (Join-Path $PSScriptRoot "get-vosk.ps1")

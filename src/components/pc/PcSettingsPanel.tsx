@@ -1,5 +1,5 @@
 import { saved } from "@/services/saved";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { isLinux } from "@/services/platform";
 import { isHidden, pcApi, sourceInfo, type PcConnector, type PcSyncSummary } from "@/services/pc";
 import { sound } from "@/services/sound";
@@ -11,6 +11,8 @@ import { nativeLibrary } from "@/services/nativeLibrary";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { AddPcGameModal } from "./PcParts";
+import { openLink } from "@/services/links";
+import { humanError } from "@/services/humanError";
 
 /**
  * Paramètres › PC : boutiques présentes sur l'ordinateur et ce que chaque
@@ -23,9 +25,6 @@ export function PcSettingsPanel() {
   const [choosingSteam, setChoosingSteam] = useState(false);
   const [folderError, setFolderError] = useState<{ store: string; text: string } | null>(null);
   const pcCount = useLibrary((s) => s.realGames.filter((g) => g.platformId === "pc" && !isHidden(g)).length);
-  const realGames = useLibrary((s) => s.realGames);
-  const hidden = useMemo(() => realGames.filter(isHidden), [realGames]);
-  const reload = useLibrary((s) => s.reload);
   const syncPc = useLibrary((s) => s.syncPc);
   const pcSync = useLibrary((s) => s.pcSync);
   const enabled = useSettings((s) => s.pcConnectors);
@@ -46,7 +45,7 @@ export function PcSettingsPanel() {
       setConnectors(await pcApi.connectors());
       await syncPc();
     } catch (error) {
-      setFolderError({ store, text: error instanceof Error ? error.message : String(error) });
+      setFolderError({ store, text: humanError(error) });
     } finally {
       setChoosingSteam(false);
     }
@@ -130,8 +129,12 @@ export function PcSettingsPanel() {
                 {folderError?.store === "epic" && <p role="alert" className="mt-2 text-sm font-bold text-peach-deep">{folderError.text}</p>}
               </>
             )}
+            {/* clé API Web Steam (jeux possédés, Famille Steam) : Vous › Services connectés */}
             {c.id === "steam" && c.present && c.hasKey !== null && (
-              <SteamKey has={!!c.hasKey} onChange={() => void pcApi.connectors().then(setConnectors).then(() => syncPc())} />
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="text-[0.78rem] font-bold text-ink-soft">{c.hasKey ? "Jeux possédés et Famille Steam : clé enregistrée" : "Jeux possédés et Famille Steam : clé API Web Steam"}</span>
+                <Button icon="key" onClick={() => openLink({ kind: "settings", category: "services" })}>Services connectés</Button>
+              </div>
             )}
           </div>
         ))}
@@ -143,26 +146,6 @@ export function PcSettingsPanel() {
       </div>
       {pcSync.error && <p className="mt-3 text-[0.85rem] font-bold text-peach-deep">{pcSync.error}</p>}
 
-      {hidden.length > 0 && (
-        <div className="mt-5">
-          <h3 className="text-[0.75rem] font-extrabold text-ink-soft">Masqués ({hidden.length})</h3>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {hidden.map((g) => (
-              <button
-                key={g.id}
-                data-focusable
-                onClick={() =>
-                  void Promise.all((g.pcInstalls ?? []).map((i) => pcApi.setHidden(i.id, false))).then(() => reload())
-                }
-                className="ibox-focusable inline-flex items-center gap-2 rounded-full bg-cream-deep px-3 py-1.5 text-[0.82rem] font-bold text-ink [--ring-radius:999px]"
-                title="Réafficher dans la bibliothèque"
-              >
-                <Icon name="reset" size="0.95em" /> {g.title}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
       {adding && <AddPcGameModal onClose={() => setAdding(false)} />}
     </div>
   );
@@ -187,15 +170,23 @@ function SyncLine({ s }: { s: PcSyncSummary }) {
   if (s.family) parts.push(`${s.family} de la Famille Steam`);
   if (s.added) parts.push(`${s.added} ajouté${plural(s.added)}`);
   if (s.uninstalled) parts.push(`${s.uninstalled} désinstallé${plural(s.uninstalled)}`);
+  // supprimés du disque : retirés de la collection
+  if (s.removed) parts.push(`${s.removed} retiré${plural(s.removed)}`);
   return (
     <>
       {(s.seen > 0 || !s.warning) && (
-        <p className="mt-1 text-[0.76rem] font-bold text-[var(--accent-deep)]">Dernière lecture : {parts.join(" · ")}</p>
+        <p className="mt-1 text-[0.76rem] font-bold text-[var(--accent-deep)]">
+          {/* une partie par nœud de texte : chacune est traduite seule */}
+          <span>Dernière lecture :</span>{" "}
+          {parts.map((part, i) => (
+            <span key={i}>{i > 0 && <span data-no-i18n> · </span>}<span>{part}</span></span>
+          ))}
+        </p>
       )}
       {s.items.length > 0 && (
         <details className="mt-2 text-sm text-ink-soft">
           <summary data-focusable tabIndex={0} className="ibox-focusable cursor-pointer rounded-md font-bold">
-            Détail du scan ({s.items.length})
+            {`Détail du scan (${s.items.length})`}
           </summary>
           <ul className="mt-2 max-h-56 overflow-y-auto space-y-1">
             {s.items.map((item, index) => (
@@ -239,7 +230,7 @@ function FamilySwitch() {
   );
 }
 
-function SteamKey({ has, onChange }: { has: boolean; onChange: () => void }) {
+export function SteamKey({ has, onChange }: { has: boolean; onChange: () => void }) {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -253,7 +244,7 @@ function SteamKey({ has, onChange }: { has: boolean; onChange: () => void }) {
       onChange();
     } catch (e) {
       sound.play("error");
-      setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+      setMsg({ tone: "error", text: humanError(e) });
     }
     setBusy(false);
   };

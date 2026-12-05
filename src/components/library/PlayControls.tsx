@@ -9,6 +9,8 @@ import { useLauncher, launcherApi } from "@/services/launcher";
 import { useLibrary } from "@/services/library";
 import { useNav } from "@/app/navigation";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { useIconTip } from "@/components/ui/IconBar";
 import { ChooseEmulatorModal } from "./EmulatorsPanel";
 import { RemotePlayGameDialog } from "@/components/remoteplay/RemotePlayOnline";
 import { isTauri } from "@/services/native";
@@ -16,16 +18,23 @@ import { consoleInfo } from "@/domain/platformCatalog";
 import { useCapability } from "@/services/capabilities";
 import { RecommendBadge, useCurrentCompat, useRecommendation } from "./Recommend";
 import { XboxDeviceChoice } from "./NextgenNotes";
+import { humanError } from "@/services/humanError";
 
-/** « Remote Play » : inviter un ami iNetbox sur ce jeu, sans passer par les paramètres. */
-export function RemotePlayButton({ game, onLaunch, size = "md" }: { game: Game; onLaunch?: () => void; size?: "md" | "lg" }) {
+/**
+ * « Remote Play » : inviter un ami iNetbox sur ce jeu, sans passer par les paramètres. Touche ronde
+ * à côté de « Jouer » (comme le favori), son nom dans une bulle au survol : Jouer, Remote Play et
+ * favori tiennent sur une seule rangée.
+ */
+export function RemotePlayButton({ game, onLaunch }: { game: Game; onLaunch?: () => void }) {
   const [open, setOpen] = useState(false);
   const remotePlay = useCapability("remotePlay");
+  const { ref, bind, hide, bubble } = useIconTip<HTMLButtonElement>(<><span>Remote Play</span><span> · </span><span>Jouer à distance avec un ami</span></>);
   if (!isTauri() || game.dbId === undefined || !remotePlay) return null;
   return (
     <>
-      <Button variant="soft" size={size} icon="globe" className="self-start" onClick={() => setOpen(true)}>
-        Remote Play
+      <Button ref={ref} size="lg" aria-label="Remote Play" className="!w-14 !flex-none !px-0" {...bind} onClick={() => { hide(); setOpen(true); }}>
+        <Icon name="globe" size="1.35em" />
+        {bubble}
       </Button>
       {open && <RemotePlayGameDialog gameTitle={game.title} onLaunch={onLaunch} onClose={() => setOpen(false)} />}
     </>
@@ -79,7 +88,7 @@ export function InstallButton({
       setState({ tone: "ok", text: `${by} s'ouvre : l'installation se fait dans ${by}. iBox se met à jour à votre retour.` });
     } catch (e) {
       sound.play("error");
-      setState({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+      setState({ tone: "error", text: humanError(e) });
     }
   };
   return (
@@ -160,7 +169,8 @@ export function PlayControls({ game, beforeLaunch, row }: { game: Game; beforeLa
     // fait au lancement, puis lance le jeu)
     const update = updatePending && action === "play" && install?.source === "steam";
     return (
-      <div className={row ? "flex flex-wrap items-start gap-3" : "flex flex-col gap-2"}>
+      // Jouer en grand, Remote Play à côté (même rangée que les consoles)
+      <div className={row ? "flex flex-wrap items-start gap-3" : "flex flex-wrap items-start gap-2 [&>*:first-child]:flex-1"}>
         {why ? (
           <Button variant="primary" size="lg" icon={action === "install" ? "download" : "play"} disabled title={why}>
             {why}
@@ -172,7 +182,7 @@ export function PlayControls({ game, beforeLaunch, row }: { game: Game; beforeLa
             {thisOne && busy ? "En cours…" : install?.source === "rsi" ? "Ouvrir RSI Launcher" : update ? "Mettre à jour" : "Jouer"}
           </Button>
         )}
-        {action !== "install" && <RemotePlayButton game={game} size={row ? "lg" : "md"} onLaunch={why ? undefined : launch} />}
+        {action !== "install" && <RemotePlayButton game={game} onLaunch={why ? undefined : launch} />}
         {/* magasin du jeu : un simple lien, dans le client de la boutique */}
         {install?.source === "steam" && (
           // sur sa propre ligne, aligné sur le bord gauche du bouton Jouer
@@ -201,20 +211,19 @@ export function PlayControls({ game, beforeLaunch, row }: { game: Game; beforeLa
           {reason}
         </Button>
       ) : !configured ? (
-        // parcours iBox Platforms : la fiche de la console propose l'émulateur recommandé
+        // parcours iBox Platforms : la fiche de la console propose l'émulateur recommandé (l'explication
+        // en bulle : la ligne « Aucun émulateur… Changer » dessous dit déjà où on en est)
         <div className="flex flex-col gap-1.5">
           <Button
             variant="primary"
             size="lg"
             icon={installable ? "download" : "gear"}
+            title={installable ? "Votre jeu est presque prêt : installez l'émulateur recommandé pour cette console." : undefined}
             autoFocusScreen
-            onClick={() => go(consoleInfo(game.platformId) && (pcEmulators || android) ? { name: "platform", platformId: game.platformId } : { name: "settings", category: pcEmulators ? "pc" : "consoles" })}
+            onClick={() => go(consoleInfo(game.platformId) && (pcEmulators || android) ? { name: "platform", platformId: game.platformId } : { name: "settings", category: "consoles" as const })}
           >
             {installable ? "Installer l'émulateur" : "Configurer un émulateur"}
           </Button>
-          {installable && (
-            <span className="max-w-[22rem] pl-2 text-[0.78rem] font-bold text-ink-soft">Votre jeu est presque prêt : installez l'émulateur recommandé pour cette console.</span>
-          )}
         </div>
       ) : (
         // sélection de départ de la fiche : un second appui sur A lance le jeu
@@ -222,7 +231,7 @@ export function PlayControls({ game, beforeLaunch, row }: { game: Game; beforeLa
           {thisOne && busy ? "En cours…" : "Jouer"}
         </Button>
       )}
-      <RemotePlayButton game={game} size="lg" onLaunch={reason || !configured ? undefined : launch} />
+      <RemotePlayButton game={game} onLaunch={reason || !configured ? undefined : launch} />
       </div>
       {game.dbId !== undefined && (
         <div className="flex items-center gap-2 pl-2 text-[0.82rem] font-semibold text-ink-soft">

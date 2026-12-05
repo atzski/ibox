@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Icon } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
+import { humanError } from "@/services/humanError";
 
 const REGIONS: Record<string, string> = { PAL: "Europe", "NTSC-U": "USA", "NTSC-J": "Japon" };
 
@@ -105,7 +106,7 @@ export function VersionsModal({ game, onClose }: { game: Game; onClose: () => vo
       await reload();
     } catch (e) {
       sound.play("error");
-      setError(String(e));
+      setError(humanError(e));
     } finally {
       setBusy(false);
     }
@@ -193,7 +194,7 @@ export function DuplicatesModal({ onClose }: { onClose: () => void }) {
       sound.play("select");
     } catch (e) {
       sound.play("error");
-      setError(String(e));
+      setError(humanError(e));
     } finally {
       await reload().catch(() => undefined);
       setBusy(false);

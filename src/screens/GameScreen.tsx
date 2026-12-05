@@ -6,13 +6,15 @@ import { SPRING } from "@/motion/tokens";
 import { Achievements } from "@/components/game/Achievements";
 import { JinglePicker } from "@/components/game/JinglePicker";
 import { PlayJournalChip } from "@/components/game/PlayJournal";
-import { VersionPicker, VersionsModal, familyOf, preferredVersion } from "@/components/game/Versions";
+import { VersionPicker, VersionsModal, familyOf, preferredVersion, versionLabel } from "@/components/game/Versions";
+import { Popover } from "@/components/ui/Popover";
+import { useIconTip } from "@/components/ui/IconBar";
 import { playJingle, stopJingle } from "@/services/jingles";
 import { FriendsWithGame } from "@/components/social/FriendViews";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, forwardRef, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { CoverFlight } from "@/components/game/CoverFlight";
 import { motion } from "motion/react";
-import { useGame, useIsFavorite, useLibrary } from "@/services/library";
+import { setGameHidden, useGame, useIsFavorite, useLibrary } from "@/services/library";
 import { stageAmbientGame, useIsDark, useScreenChrome, useReducedMotion } from "@/app/shellState";
 import { trimStyle, useImageInfo } from "@/art/imageTone";
 import { useMediaUrl } from "@/art/useMediaUrl";
@@ -21,7 +23,7 @@ import { caseFor, mediaLabel } from "@/three/cases/caseSpecs";
 import { InspectController, type CaseView, type ShownSide } from "@/three/inspectController";
 import { InspectViewer, use3D } from "@/three/lazy";
 import { useGamepad } from "@/input/gamepad";
-import { PcGameSheet } from "./PcGameSheet";
+import { FactStrip, PcGameSheet } from "./PcGameSheet";
 import { AndroidAppSheet } from "./AndroidAppSheet";
 import { themeVars } from "@/theme/platformTheme";
 import { mixHex } from "@/art/paint";
@@ -35,7 +37,7 @@ import { Modal } from "@/components/ui/Modal";
 import { UninstallModal } from "@/components/library/UninstallModal";
 import { MediaModal } from "@/components/library/MediaModal";
 import { CollectionsModal } from "@/components/extras/CollectionsModal";
-import { SavesModal } from "@/components/extras/SavesModal";
+import { SavesPanel } from "@/components/extras/SavesPanel";
 import { PlayControls } from "@/components/library/PlayControls";
 import { GameSmartConfig } from "@/components/smartconfig/GameSmartConfig";
 import { useGameManual } from "@/components/manual/useGameManual";
@@ -50,6 +52,7 @@ import { usePlatform } from "@/services/platform";
 import { useCapability } from "@/services/capabilities";
 import { useSettings } from "@/services/settings";
 import type { Game } from "@/domain/types";
+import { humanError } from "@/services/humanError";
 
 export function GameScreen({ gameId, siblings }: { gameId: string; siblings?: string[] }) {
   const game = useGame(gameId);
@@ -99,14 +102,10 @@ function GameSheet({ game }: { game: Game }) {
   const [uninstalling, setUninstalling] = useState(false);
   const [versioning, setVersioning] = useState(false);
   const [versionId, setVersionId] = useState<string>();
-  const [details, setDetails] = useState(false);
   const version = familyOf(game).find((v) => v.id === versionId) ?? preferredVersion(game);
   const manual = useGameManual(game);
 
   const [, soft, accent] = useArtPalette(game);
-  const facts = [game.year, game.genre, game.publisher, game.players ? `${game.players}` : undefined]
-    .filter((v): v is NonNullable<typeof v> => v !== undefined && v !== null && String(v).trim() !== "")
-    .map(String);
   // Fond du jeu (SteamGridDB « hero », sinon jaquette floutée) : affiché net par l'arrière-plan
   useEffect(() => stageAmbientGame(game), [game]);
   const go = useNav((s) => s.go);
@@ -234,7 +233,7 @@ function GameSheet({ game }: { game: Game }) {
         {game.missing && <MissingNotice game={game} />}
         {noCover && sgdbKey === false && !game.missing && (
           <Notice icon="key" tone="accent">
-            Pas de jaquette : ajoutez votre clé SteamGridDB gratuite pour la récupérer.{" "}
+            Pas de jaquette : ajoutez la clé gratuite de la galerie en ligne pour la récupérer.{" "}
             <button data-focusable onClick={() => go({ name: "settings", category: "images" })} className="ibox-focusable font-extrabold underline underline-offset-2 [--ring-radius:8px]">
               Ajouter la clé
             </button>
@@ -247,34 +246,38 @@ function GameSheet({ game }: { game: Game }) {
         )}
         {game.needsReview && !game.missing && (
           <Notice icon="sparkle" tone="accent">
-            Console incertaine : vérifiez-la avec « Corriger ».
+            Console incertaine : vérifiez-la avec « Modifier ».
           </Notice>
         )}
 
+        {/* même ordre que la fiche PC : titre, amis, jingle, studio, puis les repères du jeu */}
         <GameTitle game={game} />
-
-        {/* l'essentiel en une ligne */}
-        {facts.length > 0 && <div className="mt-3 text-[0.98rem] font-bold text-ink-soft">{facts.map((fact, i) => <span key={i}>{i > 0 && "  ·  "}<span>{fact}</span></span>)}</div>}
-
-        {/* votre activité, seulement si vous y avez joué */}
-        {((game.playSeconds ?? 0) > 0 || game.lastPlayedAt) && (
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            {(game.playSeconds ?? 0) > 0 && <Stat icon="clock" label={formatPlayTime(game.playSeconds!)} />}
-            {game.lastPlayedAt && <Stat icon="play" label={`Joué ${relativeDay(game.lastPlayedAt)}`} />}
-            {/* le détail, partie par partie */}
-            <PlayJournalChip game={game} />
-          </div>
-        )}
-
         <FriendsWithGame title={game.title} platformId={game.platformId} />
         <JinglePicker dbId={game.dbId} title={game.title} />
+        <Studio game={game} />
+        <FactStrip
+          facts={[
+            { icon: "clock", label: "Temps de jeu", value: (game.playSeconds ?? 0) > 0 ? formatPlayTime(game.playSeconds!) : game.dbId !== undefined ? "Pas encore joué" : undefined },
+            { icon: "play", label: "Dernière partie", value: game.lastPlayedAt ? relativeDay(game.lastPlayedAt) : undefined },
+            { icon: "sparkle", label: "Année", value: game.year },
+            { icon: "grid", label: "Genre", value: game.genre },
+            { icon: "user", label: "Joueurs", value: game.players },
+          ]}
+          // le détail des parties lancées depuis iBox, au bout des repères
+          extra={<PlayJournalChip game={game} />}
+        />
 
-
-        {/* actions : jouer d'abord, le reste en petit */}
-        <div className="mt-auto pt-6">
-          {/* SmartConfig : discret, au-dessus de Jouer, jamais bloquant */}
-          {version.dbId !== undefined && <GameSmartConfig game={{ dbId: version.dbId, title: version.title, platformName: platform.name }} />}
-          <VersionPicker game={game} value={version} onChange={(v) => setVersionId(v.id)} />
+        {/* actions : même rangées que la fiche PC (pastilles, Jouer, outils), rien ne se déplie */}
+        <div className="mt-auto pt-5">
+          {/* la version lancée (régions, révisions) et SmartConfig : des pastilles qui ouvrent une petite fenêtre */}
+          <div className="mb-3 flex flex-wrap items-center gap-2 empty:hidden">
+            {familyOf(game).length > 1 && (
+              <VersionKey label={`Version : ${versionLabel(version)}`}>
+                <VersionPicker game={game} value={version} onChange={(v) => setVersionId(v.id)} />
+              </VersionKey>
+            )}
+            {version.dbId !== undefined && <GameSmartConfig game={{ dbId: version.dbId, title: version.title, platformName: platform.name }} />}
+          </div>
           {/* Jouer, et le favori toujours juste à côté (même place que sur la fiche PC) */}
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
@@ -291,32 +294,20 @@ function GameSheet({ game }: { game: Game }) {
             </div>
             <FavoriteKey favorite={favorite} onToggle={() => void toggleFavorite(game)} />
           </div>
-          {/* outils du jeu : une teinte douce chacun (gameTools.css), en grille régulière */}
+          {/* outils du jeu : mêmes touches et même ordre que la fiche PC */}
           {game.dbId !== undefined && (
-            <div className="ibox-game-tools mt-4 grid grid-cols-3 gap-2 [&>button]:w-full [&>button]:px-3 [&>button]:text-[0.9rem]">
-              <Button data-hue="blue" icon="grid" onClick={() => setCollecting(true)}>
-                Collections
-              </Button>
-              <Button data-hue="teal" icon="disc" onClick={() => setSaving(true)}>
-                Sauvegardes
-              </Button>
-              <Button data-hue="purple" icon="front" onClick={() => setEditingMedia(true)}>
-                Images
-              </Button>
-              <Button data-hue="orange" icon="copy" onClick={() => setVersioning(true)}>
-                {game.variants?.length ? `Versions (${game.variants.length + 1})` : "Versions"}
-              </Button>
-              <Button data-hue="pink" icon="gear" onClick={() => setCorrecting(true)}>
-                Corriger
-              </Button>
-              <Button data-hue="green" icon="database" cue="toggle" aria-expanded={details} onClick={() => setDetails((d) => !d)}>
-                Détails
-              </Button>
-            </div>
-          )}
-          {/* détails techniques : utiles en cas de souci, cachés sinon */}
-          {details && game.dbId !== undefined && (
+            <SheetTools
+              game={game}
+              onUninstall={!version.missing && version.dbId !== undefined ? () => setUninstalling(true) : undefined}
+              versions={game.variants?.length ? game.variants.length + 1 : undefined}
+              onCollections={() => setCollecting(true)}
+              onSaves={() => setSaving(true)}
+              onImages={() => setEditingMedia(true)}
+              onVersions={() => setVersioning(true)}
+              onEdit={() => setCorrecting(true)}
+              details={
             <FileDetails
+              bare
               rows={[
                 ["Développeur", game.developer],
                 ["Identifiant", game.serial],
@@ -327,20 +318,14 @@ function GameSheet({ game }: { game: Game }) {
               ]}
               file={game.filePath}
             />
-          )}
-          {/* action destructive à part, en rouge, loin de « Jouer » */}
-          {!version.missing && version.dbId !== undefined && (
-            <div className="mt-3 flex justify-end">
-              <Button tone="red" variant="ghost" icon="trash" className="!h-10 !px-4" onClick={() => setUninstalling(true)}>
-                Désinstaller
-              </Button>
-            </div>
+              }
+            />
           )}
         </div>
         {correcting && <CorrectionModal game={game} onClose={() => setCorrecting(false)} />}
         {editingMedia && <MediaModal game={game} onClose={() => setEditingMedia(false)} />}
         {collecting && <CollectionsModal game={game} onClose={() => setCollecting(false)} />}
-        {saving && <SavesModal game={game} onClose={() => setSaving(false)} />}
+        {saving && game.dbId !== undefined && <SavesPanel gameId={game.dbId} title={game.title} onClose={() => setSaving(false)} />}
         {versioning && <VersionsModal game={game} onClose={() => setVersioning(false)} />}
         {uninstalling && <UninstallModal game={version} onClose={() => setUninstalling(false)} />}
         {manual.view}
@@ -354,7 +339,7 @@ function GameSheet({ game }: { game: Game }) {
         animate={{ opacity: 1, scale: 1 }}
         transition={SPRING.gentle}
         // le boîtier se pose directement sur l'illustration du jeu, sans voile
-        className="relative min-h-0 overflow-hidden rounded-xl"
+        className="@container relative min-h-0 overflow-hidden rounded-xl"
       >
         <>
             <InspectViewer
@@ -373,7 +358,8 @@ function GameSheet({ game }: { game: Game }) {
             <div className="absolute top-4 left-5 z-20">
               <Achievements key={game.id} game={game} compact ringOnly={ringOnly} />
             </div>
-            <div className={`${HINT_PILL} top-5 right-6`}>
+            {/* colonne étroite : l'aide au geste, accessoire, laisse la place à la pastille des succès */}
+            <div className={`${HINT_PILL} top-5 right-6 @max-[36rem]:hidden`}>
               <Icon name="reset" size="1em" /> {padActive ? "Stick droit pour tourner · gâchettes pour zoomer" : keyboard ? "Glisser pour tourner · molette pour zoomer" : "Glisser pour tourner"}
             </div>
             <Dock>
@@ -436,7 +422,7 @@ function MissingNotice({ game }: { game: Game }) {
                     sound.play("back");
                     back();
                   } catch (e) {
-                    setError(e instanceof Error ? e.message : String(e));
+                    setError(humanError(e));
                     setBusy(false);
                   }
                 }}
@@ -490,6 +476,13 @@ export function ClearSheetKey() {
   );
 }
 
+/** Studio du jeu (développeur · éditeur), sous le titre ; rien s'il est inconnu. */
+export function Studio({ game }: { game: Game }) {
+  const names = [game.developer, game.publisher].filter((v, i, a): v is string => !!v && a.indexOf(v) === i);
+  if (names.length === 0) return null;
+  return <p className="mt-1 text-[1rem] font-bold text-ink-soft">{names.join(" · ")}</p>;
+}
+
 /** Favori : la touche étoile, toujours juste à droite de « Jouer » (jaune : c'est son sens). */
 export function FavoriteKey({ favorite, onToggle }: { favorite: boolean; onToggle: () => void }) {
   const label = favorite ? "Retirer des favoris" : "Ajouter aux favoris";
@@ -500,20 +493,11 @@ export function FavoriteKey({ favorite, onToggle }: { favorite: boolean; onToggl
   );
 }
 
-function Stat({ icon, label }: { icon: IconName; label: string }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 text-[0.92rem] font-bold text-ink">
-      <Icon name={icon} size="1.05em" />
-      {label}
-    </span>
-  );
-}
-
 /** Détails techniques d'une fiche : une liste sobre sous un filet, rien pour ce qui manque. */
-export function FileDetails({ rows, file }: { rows: [string, string | undefined][]; file?: string }) {
+export function FileDetails({ rows, file, bare = false }: { rows: [string, string | undefined][]; file?: string; bare?: boolean }) {
   const known = rows.filter((r): r is [string, string] => !!r[1]);
   return (
-    <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t border-[var(--ibox-line)] pt-3 text-[0.84rem] text-ink-soft">
+    <dl className={`${bare ? "pt-1" : "mt-4 border-t border-[var(--ibox-line)] pt-3"} grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[0.84rem] text-ink-soft`}>
       {known.map(([label, value]) => (
         <Tech key={label} label={label} value={value} />
       ))}
@@ -592,6 +576,187 @@ export function Notice({ icon, tone, children }: { icon: IconName; tone: "warn" 
   );
 }
 
+/**
+ * Outils d'une fiche de jeu, console ou PC : une seule rangée de touches rondes, mêmes outils et
+ * même ordre partout (une teinte douce chacun, gameTools.css), puis à part « Masquer » et
+ * « Désinstaller ». Au survol (ou à la sélection au clavier ou à la manette), une bulle dit le
+ * nom et ce que fait la touche. Rien ne se déplie dans le panneau : « Détails » et la
+ * confirmation de « Masquer » s'ouvrent dans une petite fenêtre contre leur touche.
+ */
+export function SheetTools({ game, versions, details, onCollections, onSaves, onImages, onVersions, onEdit, onUninstall }: {
+  game: Game;
+  /** Nombre de versions regroupées sous la fiche. */
+  versions?: number;
+  /** Contenu de la fenêtre « Détails ». */
+  details: ReactNode;
+  onCollections: () => void;
+  onSaves: () => void;
+  onImages: () => void;
+  onVersions: () => void;
+  onEdit: () => void;
+  /** Absent : le jeu ne peut pas être désinstallé d'ici. */
+  onUninstall?: () => void;
+}) {
+  const [showDetails, setShowDetails] = useState(false);
+  const detailsKey = useRef<HTMLButtonElement>(null);
+  if (game.dbId === undefined) return null;
+  return (
+    <div className="ibox-game-tools mt-3 flex flex-wrap items-center gap-1.5">
+      <ToolKey hue="blue" icon="grid" label="Collections" tip="Ranger le jeu dans vos collections" onClick={onCollections} />
+      <ToolKey hue="teal" icon="disc" label="Sauvegardes" tip="Copies et restauration des sauvegardes" onClick={onSaves} />
+      <ToolKey hue="purple" icon="front" label="Images" tip="Jaquette, logo, fond et autres images" onClick={onImages} />
+      <ToolKey hue="orange" icon="copy" label={versions && versions > 1 ? `Versions (${versions})` : "Versions"} tip="Regrouper ou séparer les versions du jeu" badge={versions && versions > 1 ? versions : undefined} onClick={onVersions} />
+      <ToolKey hue="pink" icon="gear" label="Modifier" tip="Corriger le titre et les informations du jeu" onClick={onEdit} />
+      <ToolKey hue="green" icon="database" label="Détails" tip="Fichier, taille et identification" anchor={detailsKey} expanded={showDetails} onClick={() => setShowDetails(true)} />
+      {showDetails && (
+        <Popover anchor={detailsKey} title="Détails du fichier" onClose={() => setShowDetails(false)}>
+          {details}
+        </Popover>
+      )}
+      {/* à part, au bout de la rangée : masquer, et l'action destructive en rouge, loin de « Jouer » */}
+      <span aria-hidden className="mx-1 ml-auto h-7 w-px bg-ink/10" />
+      <HideKey game={game} />
+      {onUninstall && <ToolKey icon="trash" label="Désinstaller" tip="Retirer le jeu de cet ordinateur" danger onClick={onUninstall} />}
+    </div>
+  );
+}
+
+/** Touche ronde d'outil : icône teintée, nom et rôle dans une bulle au survol. */
+const ToolKey = forwardRef<HTMLButtonElement, {
+  hue?: string;
+  icon: IconName;
+  label: string;
+  tip: string;
+  onClick: () => void;
+  anchor?: RefObject<HTMLButtonElement | null>;
+  expanded?: boolean;
+  danger?: boolean;
+  badge?: number;
+}>(function ToolKey({ hue, icon, label, tip, onClick, anchor, expanded, danger, badge }, outer) {
+  // deux textes séparés (chacun traduit) : le nom, puis ce que fait la touche
+  const { ref, bind, hide, bubble } = useIconTip<HTMLButtonElement>(<><span>{label}</span><span> · </span><span>{tip}</span></>);
+  return (
+    <Button
+      ref={(el) => {
+        ref.current = el;
+        if (anchor) anchor.current = el;
+        if (typeof outer === "function") outer(el);
+        else if (outer) outer.current = el;
+      }}
+      data-hue={hue}
+      variant={danger ? "ghost" : "soft"}
+      tone={danger ? "red" : undefined}
+      aria-label={label}
+      aria-haspopup={anchor ? "dialog" : undefined}
+      aria-expanded={anchor ? expanded : undefined}
+      className="relative !size-11 !px-0 [--radius-key:999px]"
+      {...bind}
+      onClick={() => {
+        hide();
+        onClick();
+      }}
+    >
+      <Icon name={icon} size="1.2em" />
+      {badge !== undefined && (
+        <span aria-hidden className="absolute -top-1 -right-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-[var(--hue,var(--accent-key))] px-1 text-[0.62rem] font-extrabold text-white">
+          {badge}
+        </span>
+      )}
+      {bubble}
+    </Button>
+  );
+});
+
+/**
+ * Versions du jeu, juste au-dessus de « Jouer » (console : la version lancée ; PC : Steam, GOG,
+ * ajout manuel…) : une pastille qui résume, et la liste complète dans une petite fenêtre.
+ */
+export function VersionKey({ label, dots, children }: { label: string; dots?: string[]; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const { ref, bind, hide, bubble } = useIconTip<HTMLButtonElement>("Voir les versions et leurs actions");
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        data-focusable
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        {...bind}
+        onClick={() => {
+          hide();
+          sound.play("toggle");
+          setOpen(true);
+        }}
+        className="ibox-focusable ibox-key flex h-10 max-w-full min-w-0 items-center gap-2 rounded-full! px-3.5 text-left text-[0.86rem] font-bold text-ink [--ring-radius:999px]"
+      >
+        {dots && dots.length > 0 && (
+          <span className="flex shrink-0 -space-x-1">
+            {dots.map((c, i) => (
+              <span key={i} className="h-2.5 w-2.5 rounded-full ring-2 ring-[var(--ibox-white)]" style={{ background: c }} />
+            ))}
+          </span>
+        )}
+        <span className="min-w-0 truncate">{label}</span>
+        <Icon name="chevronUp" size="0.95em" className="shrink-0 text-ink-soft" />
+        {bubble}
+      </button>
+      {open && (
+        <Popover anchor={ref} title="Versions du jeu" width="30rem" onClose={() => setOpen(false)}>
+          {children}
+        </Popover>
+      )}
+    </>
+  );
+}
+
+/**
+ * « Masquer » : le jeu quitte la bibliothèque sans que rien ne soit supprimé (fichiers,
+ * temps de jeu, images) ; une actualisation ne le fait pas revenir. Réaffichage dans
+ * Paramètres › Jeux › Bibliothèque › Jeux masqués. Confirmation dans une petite fenêtre.
+ */
+function HideKey({ game }: { game: Game }) {
+  const back = useNav((s) => s.back);
+  const key = useRef<HTMLButtonElement>(null);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hide = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await setGameHidden(game, true);
+      sound.play("select");
+      back();
+    } catch (e) {
+      sound.play("error");
+      setError(humanError(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <ToolKey ref={key} icon="lock" label="Masquer" tip="Retirer le jeu de la bibliothèque sans le supprimer" anchor={key} expanded={asking} onClick={() => setAsking(true)} />
+      {asking && (
+        <Popover anchor={key} title="Masquer ce jeu ?" width="22rem" onClose={() => { setAsking(false); setError(null); }}>
+          <p className="text-[0.86rem] font-semibold text-ink-soft">
+            Le jeu quitte la bibliothèque sans être supprimé ; réaffichez-le dans Paramètres › Jeux › Bibliothèque.
+          </p>
+          {error && <p role="alert" className="mt-2 text-[0.8rem] font-bold text-peach-deep">{error}</p>}
+          <div className="mt-3 flex gap-2 [&>button]:!h-10 [&>button]:!px-4">
+            <Button variant="primary" icon="lock" disabled={busy} onClick={() => void hide()}>
+              Masquer
+            </Button>
+            <Button cue="back" disabled={busy} onClick={() => setAsking(false)}>
+              Annuler
+            </Button>
+          </div>
+        </Popover>
+      )}
+    </>
+  );
+}
+
 /** Correction manuelle : console, titre, région. Conservée lors des actualisations suivantes. */
 export function CorrectionModal({ game, onClose }: { game: Game; onClose: () => void }) {
   const correctGame = useLibrary((s) => s.correctGame);
@@ -610,7 +775,7 @@ export function CorrectionModal({ game, onClose }: { game: Game; onClose: () => 
       onClose();
     } catch (e) {
       sound.play("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
       setSaving(false);
     }
   };
@@ -619,7 +784,7 @@ export function CorrectionModal({ game, onClose }: { game: Game; onClose: () => 
 
   return (
     <Modal
-      title="Corriger le jeu"
+      title="Modifier le jeu"
       subtitle="Vos corrections sont conservées lors des prochaines actualisations."
       onClose={onClose}
       width="44rem"
@@ -686,9 +851,33 @@ export function Meta({ label, value }: { label: string; value?: ReactNode }) {
   );
 }
 
+/** La barre des faces ne tient pas dans sa colonne (fenêtre étroite, texte agrandi) : icônes seules. */
+const DockCompact = createContext(false);
+
 export function Dock({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  // largeur de la barre avec ses libellés, relevée tant qu'elle les affiche
+  const full = useRef(0);
+  useEffect(() => {
+    const dock = ref.current;
+    const zone = dock?.parentElement;
+    if (!dock || !zone) return;
+    const check = () => {
+      setCompact((was) => {
+        if (!was) full.current = dock.scrollWidth;
+        return full.current + 24 > zone.clientWidth;
+      });
+    };
+    const ro = new ResizeObserver(check);
+    ro.observe(zone);
+    ro.observe(dock);
+    return () => ro.disconnect();
+  }, []);
   return (
+    <DockCompact.Provider value={compact}>
     <motion.div
+      ref={ref}
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ ...SPRING.smooth, delay: 0.25 }}
@@ -697,6 +886,7 @@ export function Dock({ children }: { children: ReactNode }) {
     >
       {children}
     </motion.div>
+    </DockCompact.Provider>
   );
 }
 
@@ -710,7 +900,7 @@ export function DockButton({
   onClick,
   active,
   primary,
-  compact,
+  compact: forced,
 }: {
   icon: IconName;
   label: string;
@@ -720,6 +910,7 @@ export function DockButton({
   /** Icône seule (colonne étroite) : le libellé reste en infobulle et pour les lecteurs d'écran. */
   compact?: boolean;
 }) {
+  const compact = useContext(DockCompact) || forced;
   return (
     <button
       data-focusable

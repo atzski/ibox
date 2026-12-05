@@ -101,10 +101,10 @@ pub fn system_id(platform: &str) -> Option<u32> {
 fn explain(e: MetaError) -> MetaError {
     match e {
         MetaError::Http { status: 401 | 403, .. } => MetaError::BadKey("ScreenScraper"),
-        MetaError::Http { status: 423, .. } => MetaError::Invalid("ScreenScraper est fermé pour maintenance, réessayez plus tard".into()),
-        MetaError::Http { status: 426, .. } => MetaError::Invalid("ScreenScraper refuse cette version d'iBox".into()),
+        MetaError::Http { status: 423, .. } => MetaError::Invalid("Les scans de manuels sont en maintenance, réessayez plus tard".into()),
+        MetaError::Http { status: 426, .. } => MetaError::Invalid("Le service des scans de manuels refuse cette version d'iBox".into()),
         MetaError::Http { status: 429 | 430 | 431, .. } => {
-            MetaError::Invalid("ScreenScraper est saturé ou votre quota du jour est atteint. Réessayez plus tard, ou reliez votre compte dans les paramètres".into())
+            MetaError::Invalid("Le service des scans de manuels est saturé ou votre quota du jour est atteint. Réessayez plus tard, ou reliez votre compte dans les paramètres".into())
         }
         other => other,
     }
@@ -164,7 +164,7 @@ pub fn find(http: &Http, game: &GameInfo, opts: &ManualOptions) -> Result<Vec<Fo
     let mut score = 1.0;
     // jeux PC : pas de fichier à reconnaître, seulement le titre
     let by_file = game.platform != "pc" && (game.file_name.is_some() || game.serial.is_some());
-    let jeu = if !by_file { None } else { match http.json::<Value>(&url, None, "ScreenScraper") {
+    let jeu = if !by_file { None } else { match http.json::<Value>(&url, None, "les scans de manuels") {
         Ok(v) if !v["response"]["jeu"].is_null() => Some(v["response"]["jeu"].clone()),
         Ok(_) | Err(MetaError::Http { status: 404, .. }) => None,
         Err(e) => return Err(explain(e)),
@@ -176,7 +176,7 @@ pub fn find(http: &Http, game: &GameInfo, opts: &ManualOptions) -> Result<Vec<Fo
         Some(j) => j,
         None => {
             let url = format!("{API}/jeuRecherche.php?{base}&systemeid={system}&recherche={}", encode_segment(&game.title));
-            let v: Value = match http.json(&url, None, "ScreenScraper") {
+            let v: Value = match http.json(&url, None, "les scans de manuels") {
                 Ok(v) => v,
                 Err(MetaError::Http { status: 404, .. }) => return Ok(Vec::new()),
                 Err(e) => return Err(explain(e)),
@@ -204,7 +204,7 @@ pub fn find(http: &Http, game: &GameInfo, opts: &ManualOptions) -> Result<Vec<Fo
                     } else {
                         let id = j["id"].as_str().map(str::to_string).or(j["id"].as_u64().map(|n| n.to_string())).unwrap_or_default();
                         let url = format!("{API}/jeuInfos.php?{base}&systemeid={system}&gameid={}", encode_segment(&id));
-                        match http.json::<Value>(&url, None, "ScreenScraper") {
+                        match http.json::<Value>(&url, None, "les scans de manuels") {
                             Ok(v) => v["response"]["jeu"].clone(),
                             Err(MetaError::Http { status: 404, .. }) => return Ok(Vec::new()),
                             Err(e) => return Err(explain(e)),

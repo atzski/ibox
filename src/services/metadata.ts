@@ -1,4 +1,4 @@
-import { byteUnits, uiLocale } from "@/i18n";
+import { byteUnits, defaultLang, uiLocale } from "@/i18n";
 import { isTauri } from "./native";
 import { useSettings, type Region } from "./settings";
 
@@ -79,6 +79,8 @@ export interface MetadataStatus {
 export interface FetchOptions {
   providers: ProviderId[];
   region: Region;
+  /** Langue de l'interface : titres et résumés GameTDB en français seulement en français. */
+  language: string;
 }
 
 /** Options courantes, d'après les réglages de l'utilisateur. */
@@ -87,6 +89,8 @@ export function currentFetchOptions(): FetchOptions {
   return {
     providers: (Object.entries({ ...NEW_PROVIDERS, ...s.metadataProviders }) as [ProviderId, boolean][]).filter(([, on]) => on).map(([id]) => id),
     region: s.preferredRegion,
+    // pas encore de langue enregistrée : celle que l'interface affiche (système, sinon anglais)
+    language: s.language ?? defaultLang(),
   };
 }
 

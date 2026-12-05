@@ -2,8 +2,11 @@
 //!
 //! WebKitGTK n'a pas de WebRTC : la réception passe donc par str0m en Rust (`peer.rs`, `run.rs`),
 //! comme l'hôte. Les images H.264 sont envoyées au WebView par un `Channel` Tauri binaire, puis
-//! décodées par WebCodecs (`src/services/nativeGuest.ts`). Compile sous Windows et Linux ; sous
-//! Windows il sert d'essai face à l'hôte local, l'invité du WebView restant celui des sessions.
+//! décodées par WebCodecs (`src/services/nativeGuest.ts`). Compile sous Windows et Linux. Depuis
+//! la 1.0.60, c'est aussi l'invité par défaut sous Windows : tout le trafic passe par `iBox.exe`
+//! comme pour l'hôte (avec l'invité du WebView, il passait par `msedgewebview2.exe`, qu'un
+//! pare-feu pouvait bloquer alors qu'iBox était autorisé). Le WebView reste le repli quand
+//! WebCodecs ne décode pas le H.264 (éditions N de Windows sans Media Feature Pack).
 //!
 //! Trame envoyée au WebView (petit-boutiste) : `[0] type` (1 image, 2 son, 3 control,
 //! 4 connecté, 5 déconnecté) · `[1] drapeaux` (bit 0 : image clé) · `[2..4]` réservé ·
@@ -77,6 +80,26 @@ pub fn remote_play_native_guest_send(channel: String, bytes: Vec<u8>) -> bool {
         _ => return false,
     };
     with(|g| g.send(label, bytes)).is_some()
+}
+
+/// Même chose en corps binaire brut (en-tête `channel`) : pas de tableau JSON par message de
+/// manette ou de souris.
+#[tauri::command]
+pub fn remote_play_native_guest_input(request: tauri::ipc::Request<'_>) -> bool {
+    let label = match request.headers().get("channel").and_then(|v| v.to_str().ok()) {
+        Some(peer::INPUT_LABEL) => peer::INPUT_LABEL,
+        Some(peer::CONTROL_LABEL) => peer::CONTROL_LABEL,
+        _ => return false,
+    };
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return false };
+    let bytes = bytes.clone();
+    with(|g| g.send(label, bytes)).is_some()
+}
+
+/// Ce que l'invité sait de son réseau (NAT, IPv6), pour expliquer un échec de connexion.
+#[tauri::command]
+pub fn remote_play_native_guest_network() -> Option<run::Network> {
+    with(|g| g.network())
 }
 
 /// Le décodeur a perdu le fil (erreur, image manquante) : nouvelle image clé.

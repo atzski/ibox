@@ -13,6 +13,7 @@ import { sound } from "@/services/sound";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { AndroidBiosPanel, RetroArchCoreHint } from "@/components/android/AndroidBiosPanel";
+import { humanError } from "@/services/humanError";
 
 /**
  * « Y jouer aujourd'hui » sur Android : émulateurs de la table d'ES-DE pour la console, celui
@@ -75,14 +76,14 @@ export function AndroidEmulatorPanel({ info, detail, error, reload }: { info: Co
       sound.play("select");
       reload();
     } catch (e) {
-      setNote(e instanceof Error ? e.message : String(e));
+      setNote(humanError(e));
     }
   };
   const open = async (url: string) => {
     try {
       await androidEmulatorsApi.open(url);
     } catch (e) {
-      setNote(e instanceof Error ? e.message : String(e));
+      setNote(humanError(e));
     }
   };
 

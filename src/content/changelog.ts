@@ -10,6 +10,20 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.60",
+    date: "2026-12-05",
+    highlights: [
+      { icon: "sparkle", title: "Vos sauvegardes de jeu à l’abri", text: "iBox copie la sauvegarde de vos jeux à la fin de chaque partie, pour la plupart des émulateurs, sans rien vous demander. Retrouvez-les sur vos autres appareils avec Google Drive ; en cas de conflit, iBox vous montre les deux copies côte à côte." },
+      { icon: "globe", title: "La communauté iBox a son onglet", text: "Un nouvel onglet Communauté, à côté d’Accueil et Consoles : partagez vos plus beaux moments de jeu avec toute la communauté iBox, et décorez vos images avec un outil de dessin et des GIF." },
+      { icon: "user", title: "Votre carte de joueur vous suit", text: "Connectez-vous au même compte iNetbox sur votre PC et sur votre console portable : votre carte de joueur (photo, bannière, badge, jeux favoris) est la même partout. La modification la plus récente l’emporte." },
+      { icon: "copy", title: "Partagez tout votre accueil", text: "Le fichier d’accueil partagé emporte maintenant aussi l’apparence d’iBox, le pack de thème, votre musique des menus et l’image derrière les étagères. À l’import, vous choisissez ce que vous prenez, et tout se défait d’un clic." },
+      { icon: "grid", title: "Paramètres plus clairs", text: "Les Paramètres sont rangés en quatre onglets, Vous, Affichage, Jeux et Système, avec des pages par tuiles faciles à parcourir à la manette." },
+      { icon: "front", title: "Des fiches de jeu harmonisées", text: "Jeux PC et jeux de console ont la même fiche, sans défilement : la jaquette vole jusqu’au boîtier et y retourne, les détails s’ouvrent dans une petite fenêtre, et tout jeu peut être masqué." },
+      { icon: "key", title: "Un compte iNetbox plus sûr", text: "Plus aucune adresse e-mail n’est demandée ni conservée. Des codes de secours permettent de retrouver votre compte, vous pouvez changer de mot de passe depuis Mon compte, et la connexion attend un peu après plusieurs échecs." },
+      { icon: "gamepad", title: "Remote Play plus simple", text: "Sous Windows, rejoindre la partie d’un ami passe par un lecteur natif, le pare-feu s’autorise en un clic et chaque échec est expliqué." },
+    ],
+  },
+  {
     version: "1.0.59",
     date: "2026-12-03",
     highlights: [

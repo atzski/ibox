@@ -44,7 +44,7 @@ interface EchoOpts { load?: number; ad?: boolean; exclusive?: boolean; never?: b
  * `next` : ce que YouTube Music répond à la demande de file (`next`) pour un corps donné ; absent,
  * la demande échoue (comme sur une page pas prête) et le pont s'en passe.
  */
-function page(opts: { songs?: Song[]; volume?: number; store?: Map<string, string>; stale?: boolean; echo?: EchoOpts; next?: (body: { videoId: string; playlistId?: string }) => object; queue?: boolean } = {}) {
+function page(opts: { songs?: Song[]; volume?: number; store?: Map<string, string>; stale?: boolean; echo?: EchoOpts; next?: (body: { videoId: string; playlistId?: string }) => object; queue?: boolean; signedIn?: boolean; respond?: (endpoint: string, body: Record<string, unknown>) => object } = {}) {
   const store = opts.store ?? new Map<string, string>();
   const sim = {
     songs: opts.songs ?? [{ id: "a", dur: 200 }, { id: "b", dur: 180 }, { id: "c", dur: 200 }],
@@ -282,12 +282,15 @@ function page(opts: { songs?: Song[]; volume?: number; store?: Map<string, strin
       return true;
     },
   };
-  const ctx = opts.next ? { client: { clientName: "WEB_REMIX", clientVersion: "1" } } : undefined;
-  const win: { top?: unknown; AudioContext?: unknown; ytcfg: { get: (k: string) => unknown }; __ibox?: { start: (req: object) => string; take: (id: number) => string } } = { ytcfg: { get: (k: string) => (k === "INNERTUBE_CONTEXT" ? ctx : undefined) } };
+  const ctx = opts.next || opts.respond ? { client: { clientName: "WEB_REMIX", clientVersion: "1" } } : undefined;
+  const win: { top?: unknown; AudioContext?: unknown; ytcfg: { get: (k: string) => unknown }; __ibox?: { start: (req: object) => string; take: (id: number) => string } } = {
+    ytcfg: { get: (k: string) => k === "INNERTUBE_CONTEXT" ? ctx : k === "LOGGED_IN" ? opts.signedIn : undefined },
+  };
   if (opts.echo && !opts.echo.noMainAudio) win.AudioContext = FakeMainAudioContext;
-  const fetchNext = async (_url: string, init: { body: string }) => {
+  const fetchNext = async (url: string, init: { body: string }) => {
     const body = JSON.parse(init.body) as { videoId: string; playlistId?: string };
-    return { ok: true, json: async () => opts.next!(body) };
+    const endpoint = url.split("?")[0].replace("/youtubei/v1/", "");
+    return { ok: true, json: async () => opts.respond ? opts.respond(endpoint, body) : opts.next!(body) };
   };
   win.top = win;
   const location = {
@@ -397,6 +400,49 @@ function page(opts: { songs?: Song[]; volume?: number; store?: Map<string, strin
 
 /** Fondu général de 6 s : 3 s de sortie, 3 s d'entrée, le suivant lancé 1,5 s avant la fin. */
 const SIX: FadeSettings = { seconds: 6, pairs: {} };
+
+describe("Music in the Box : enregistrement dans les playlists", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const videoId = "abcdefghijk";
+
+  it("lit les destinations et leur continuation, puis enregistre le titre sélectionné", async () => {
+    const choice = (id: string, containsSelectedVideos: string) => ({
+      playlistAddToOptionRenderer: { playlistId: id, title: { simpleText: id }, containsSelectedVideos },
+    });
+    const respond = vi.fn((endpoint: string) => {
+      if (endpoint === "playlist/get_add_to_playlist") return { addToPlaylistRenderer: { playlists: [
+        choice("WL", "NONE"), choice("VLPL-first", "ALL"), choice("PL-first", "ALL"),
+        { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: "next-page" } } } },
+      ] } };
+      if (endpoint === "browse") return { appendContinuationItemsAction: { continuationItems: [choice("PL-second", "NONE")] } };
+      return { status: "STATUS_SUCCEEDED" };
+    });
+    const p = page({ signedIn: true, respond });
+    expect(await p.later("playlistChoices", { videoId })).toMatchObject({ ok: {
+      items: [{ playlistId: "PL-first", containsTrack: true }], next: { token: "next-page", legacy: false },
+    } });
+    expect(await p.later("playlistChoices", { videoId, next: { token: "next-page" } })).toMatchObject({ ok: {
+      items: [{ playlistId: "PL-second", containsTrack: false }], next: null,
+    } });
+    expect(await p.later("addToPlaylist", { videoId, playlistId: "VLPL-second" })).toEqual({ ok: true });
+    expect(respond).toHaveBeenNthCalledWith(1, "playlist/get_add_to_playlist", expect.objectContaining({ videoIds: [videoId] }));
+    expect(respond).toHaveBeenNthCalledWith(2, "browse", expect.objectContaining({ continuation: "next-page" }));
+    expect(respond).toHaveBeenNthCalledWith(3, "browse/edit_playlist", expect.objectContaining({
+      playlistId: "PL-second", actions: [{ action: "ACTION_ADD_VIDEO", addedVideoId: videoId }],
+    }));
+    expect(p.current()).toBe("a");
+  });
+
+  it("ne confirme ni une écriture refusée, ni une requête sans compte", async () => {
+    const respond = vi.fn(() => ({ status: "STATUS_FAILED" }));
+    const arg = { videoId, playlistId: "PL-second" };
+    expect(await page({ respond }).later("addToPlaylist", arg)).toEqual({ error: "non-connecte" });
+    expect(respond).not.toHaveBeenCalled();
+    expect(await page({ signedIn: true, respond }).later("addToPlaylist", arg)).toEqual({ error: "ajout-playlist-refuse" });
+  });
+});
 
 describe("Music in the Box : fondus entre les titres (pont)", () => {
   beforeEach(() => void vi.useFakeTimers());

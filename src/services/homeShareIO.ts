@@ -6,14 +6,15 @@
  */
 import { useCollections, useCollectionStyles } from "./extras";
 import {
-  HOME_SHARE_EXT, buildShare, importedBackground, importedLayout, importedStyle, parseShare, planImport,
-  type HomeBefore, type ImportPlan, type PlannedCollection, type ShareArt,
+  HOME_SHARE_EXT, buildShare, importedBackground, importedLayout, importedShelf, importedStyle, lookOf, parseShare, planImport,
+  type HomeBefore, type ImportPlan, type PlannedCollection, type ShareArt, type ShareLook,
 } from "./homeShare";
 import type { HomeLayout } from "./homeTiles";
 import { tr } from "@/i18n";
 import { useLibrary } from "./library";
 import { isTauri } from "./native";
 import { useSettings } from "./settings";
+import { activatePack, refreshPacks, usePackLibrary } from "./themePack";
 import { forgetWallpaper } from "./wallpaper";
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -30,7 +31,19 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 export interface OpenedHome {
   path: string;
   wallpaper: boolean;
+  /** le fichier contient l'image des étagères de Ma collection */
+  shelf: boolean;
+  /** le fichier contient la musique des menus */
+  music: boolean;
   plan: ImportPlan;
+}
+
+/** Ce que l'import remplace en plus de l'accueil (choisi dans la fenêtre d'import). */
+export interface ApplyOptions {
+  /** apparence et pack de thème */
+  look: boolean;
+  /** musique des menus */
+  music: boolean;
 }
 
 /** Dossier des exports : celui choisi par le joueur, sinon `Documents/iBox/Home`. */
@@ -62,12 +75,18 @@ function describeHome(layout: HomeLayout, name: string) {
     background: s.homeBackground,
     blur: s.homeBackgroundBlur,
     showcase: s.collectionStyle,
+    shelf: s.collectionBackground,
+    look: lookOf(s),
+    pack: s.themePack ? { id: s.themePack, name: usePackLibrary.getState().packs.find((p) => p.id === s.themePack)?.manifest.name ?? s.themePack } : null,
+    music: s.menuMusic ? { name: s.menuMusicName ?? undefined } : null,
   });
   return {
     name: share.name,
     manifest: JSON.stringify(share),
     art: share.collections.filter((c) => c.art.length).map((c) => ({ id: c.key, kinds: c.art })),
     wallpaper: share.background?.type === "file",
+    shelf: share.shelf?.type === "file",
+    music: s.menuMusic ?? null,
   };
 }
 
@@ -104,13 +123,18 @@ export async function openHome(from?: string): Promise<OpenedHome | null> {
     filters: [{ name: tr("Accueil iBox"), extensions: [HOME_SHARE_EXT] }],
   });
   if (typeof picked !== "string") return null;
-  const file = await call<{ manifest: string; wallpaper: boolean }>("home_share_read", { path: picked });
-  const plan = planImport(parseShare(file.manifest), {
+  const file = await call<{ manifest: string; wallpaper: boolean; shelf?: boolean; music?: boolean }>("home_share_read", { path: picked });
+  if (!usePackLibrary.getState().loaded) await refreshPacks().catch(() => undefined);
+  const share = parseShare(file.manifest);
+  // musique annoncée mais absente du fichier : on n'en parle pas
+  if (share.music && !file.music) delete share.music;
+  const plan = planImport(share, {
     games: useLibrary.getState().games,
     collections: useCollections.getState().list,
     styles: useCollectionStyles.getState().styles,
+    packs: usePackLibrary.getState().packs.map((p) => ({ id: p.id, name: p.manifest.name })),
   });
-  return { path: picked, wallpaper: file.wallpaper, plan };
+  return { path: picked, wallpaper: file.wallpaper, shelf: !!file.shelf, music: !!file.music, plan };
 }
 
 const ARTS: ShareArt[] = ["logo", "hero", "icon"];
@@ -122,7 +146,7 @@ const ARTS: ShareArt[] = ["logo", "hero", "icon"];
  * (`restoreHome`). Si quelque chose échoue en route, les collections déjà créées sont retirées et
  * l'accueil n'a pas changé.
  */
-export async function applyHome({ path, wallpaper, plan }: OpenedHome, current: HomeLayout): Promise<void> {
+export async function applyHome({ path, wallpaper, shelf, music, plan }: OpenedHome, current: HomeLayout, options: ApplyOptions = { look: true, music: true }): Promise<void> {
   const { share } = plan;
   // décrit avant la création des collections de l'import : la sauvegarde ne contient que l'accueil d'avant
   const backup = describeHome(current, tr(`Sauvegarde du ${backupStamp(new Date())}`));
@@ -138,9 +162,17 @@ export async function applyHome({ path, wallpaper, plan }: OpenedHome, current: 
     showcase: settings.collectionStyle,
     created: [],
   };
+  if (share.shelf) before.shelf = settings.collectionBackground ?? null;
+  const withLook = options.look && !!share.look;
+  const withMusic = options.music && music && !!share.music;
+  if (withLook) {
+    before.look = lookOf(settings);
+    before.pack = settings.themePack ?? null;
+  }
+  if (withMusic) before.menuMusic = { file: settings.menuMusic ?? null, name: settings.menuMusicName ?? null };
   const ids = new Map<number, number>();
   const created: { planned: PlannedCollection; id: number }[] = [];
-  let applied: { art: string[]; wallpaper: boolean; backup: string };
+  let applied: { art: string[]; wallpaper: boolean; shelf?: boolean; music?: string | null; backup: string };
   try {
     for (const planned of plan.collections) {
       if (planned.reuse !== undefined) { ids.set(planned.source.key, planned.reuse); continue; }
@@ -151,13 +183,20 @@ export async function applyHome({ path, wallpaper, plan }: OpenedHome, current: 
       for (const gameId of [...planned.gameIds].reverse()) await collections.setGame(id, gameId, true);
     }
     before.created = created.map((c) => c.id);
-    applied = await call<{ art: string[]; wallpaper: boolean; backup: string }>("home_share_apply", {
+    applied = await call<{ art: string[]; wallpaper: boolean; shelf?: boolean; music?: string | null; backup: string }>("home_share_apply", {
       path,
       art: created.map((c) => ({ key: c.planned.source.key, id: c.id })),
       wallpaper: wallpaper && share.background?.type === "file",
+      shelf: shelf && share.shelf?.type === "file",
+      music: withMusic,
       before: JSON.stringify(before),
       backup,
     });
+    // le nom de la musique copiée n'est connu qu'ici : l'accueil d'avant le retient pour l'oublier au retour
+    if (applied.music) {
+      before.importedMusic = applied.music;
+      await call<void>("home_share_note_before", { before: JSON.stringify(before) }).catch(() => undefined);
+    }
   } catch (e) {
     for (const c of created) await useCollections.getState().remove(c.id).catch(() => undefined);
     throw e;
@@ -179,11 +218,13 @@ export async function applyHome({ path, wallpaper, plan }: OpenedHome, current: 
   const games = useLibrary.getState().games;
   const made = created.map((c) => c.id).filter((id) => [...ids.values()].includes(id));
   if (applied.wallpaper) forgetWallpaper("home_wallpaper_read");
+  if (applied.shelf) forgetWallpaper("collection_wallpaper_read");
   useSettings.setState((s) => ({
     homeLayout: importedLayout(share, ids, games, existing),
     homeBackground: importedBackground(share, games, now, applied.wallpaper),
     homeBackgroundBlur: share.blur,
     collectionStyle: share.showcase,
+    ...(share.shelf ? { collectionBackground: importedShelf(share, games, now, !!applied.shelf) } : {}),
     // les collections sont communes aux joueurs de ce PC : chez les autres, celles de cet accueil
     // ne s'invitent pas sur le leur (elles restent à portée par « Ajouter »)
     profiles: made.length
@@ -192,6 +233,43 @@ export async function applyHome({ path, wallpaper, plan }: OpenedHome, current: 
         : { ...p, prefs: { ...p.prefs, homeLayout: { ...p.prefs.homeLayout, hiddenCollections: [...new Set([...p.prefs.homeLayout.hiddenCollections, ...made])] } } }))
       : s.profiles,
   }));
+  if (applied.music) {
+    useSettings.setState({ menuMusic: applied.music, menuMusicName: share.music?.name || tr("Musique de l’accueil importé") });
+  }
+  if (withLook) await applyLook(share.look!, share.pack === undefined ? undefined : plan.summary.pack?.installed ?? (share.pack === null ? null : undefined));
+}
+
+/**
+ * Pose une apparence reçue (ou celle d'avant un import). `pack` : identifiant d'un pack installé
+ * ici, `null` pour le thème par défaut, `undefined` pour laisser le pack tel qu'il est.
+ */
+async function applyLook(look: ShareLook, pack: string | null | undefined): Promise<void> {
+  const s = useSettings.getState();
+  const patch: Partial<typeof s> = {};
+  if (look.theme) patch.theme = look.theme;
+  if (look.uiScale !== undefined) patch.uiScale = look.uiScale;
+  if (look.backgroundStyle) patch.backgroundStyle = look.backgroundStyle;
+  if (look.backdropVisibility !== undefined) patch.backdropVisibility = look.backdropVisibility;
+  if (look.libraryView) patch.libraryView = look.libraryView;
+  if (look.coverZoom !== undefined) patch.coverZoom = look.coverZoom;
+  if (look.librarySort) patch.librarySort = look.librarySort;
+  for (const key of ["clearSheet", "consoleFrames", "classicCases", "animatedBackground"] as const) {
+    if (look[key] !== undefined) patch[key] = look[key];
+  }
+  useSettings.setState(patch);
+  const keepPack = pack === undefined ? s.themePack ?? null : pack;
+  if (keepPack === null) {
+    // thème par défaut : quitter le pack rend la palette d'avant, puis la palette reçue la remplace
+    if (s.themePack) await activatePack(null);
+    if (look.palette) useSettings.getState().set("appTheme", look.palette);
+    return;
+  }
+  // un pack reste ou arrive : la palette reçue devient celle « à soi », rendue en quittant le pack
+  if (look.palette) useSettings.getState().set("paletteBeforePack", look.palette);
+  if (keepPack !== (s.themePack ?? null)) {
+    if (!s.themePack && look.palette) useSettings.getState().set("appTheme", look.palette);
+    await activatePack(keepPack);
+  }
 }
 
 /** L'accueil d'avant le dernier import, s'il est encore gardé. */
@@ -213,6 +291,17 @@ export async function restoreHome(): Promise<boolean> {
   const wallpaper = await call<boolean>("home_share_restore");
   if (wallpaper) forgetWallpaper("home_wallpaper_read");
   const bg = before.background;
+  if (before.shelf !== undefined) {
+    const shelfBack = await call<boolean>("home_share_restore_shelf").catch(() => false);
+    if (shelfBack) forgetWallpaper("collection_wallpaper_read");
+    const old = before.shelf;
+    useSettings.setState({ collectionBackground: old && old.type === "file" && shelfBack ? { ...old, stamp: Date.now() } : old ?? undefined });
+  }
+  if (before.look) await applyLook(before.look, before.pack === undefined ? undefined : before.pack !== null && !usePackLibrary.getState().packs.some((p) => p.id === before.pack) ? undefined : before.pack);
+  if (before.menuMusic) {
+    useSettings.setState({ menuMusic: before.menuMusic.file, menuMusicName: before.menuMusic.name });
+    if (before.importedMusic && before.importedMusic !== before.menuMusic.file) await call<void>("menu_music_clear", { name: before.importedMusic }).catch(() => undefined);
+  }
   useSettings.setState({
     homeLayout: before.layout,
     // image de fond remise : nouvelle date, pour que l'accueil la relise

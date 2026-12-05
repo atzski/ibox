@@ -4,6 +4,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
+import { humanError } from "@/services/humanError";
 import {
   artApi,
   SLOT_LABEL,
@@ -44,7 +45,7 @@ export function ArtworkPicker({ platform, slot, onClose }: { platform: Platform;
       setCursor(page.nextCursor);
       setTotal(page.total);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     }
     setLoading(false);
   };
@@ -63,7 +64,7 @@ export function ArtworkPicker({ platform, slot, onClose }: { platform: Platform;
       sound.play("select");
     } catch (e) {
       sound.play("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     }
     setBusy(null);
   };

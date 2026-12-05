@@ -7,15 +7,15 @@ use tauri::Manager;
 
 const EXTENSIONS: &[&str] = &["mp3", "ogg", "oga", "opus", "wav", "flac", "m4a", "aac", "webm"];
 /// Au-delà, une piste de menu n'a pas de sens (et serait longue à décoder) : 200 Mo.
-const MAX_BYTES: u64 = 200 * 1024 * 1024;
+pub(crate) const MAX_BYTES: u64 = 200 * 1024 * 1024;
 
-fn root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let d = app.path().app_data_dir().map_err(|e| e.to_string())?.join("menu-music");
     fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     Ok(d)
 }
 
-fn extension(path: &Path) -> Option<String> {
+pub(crate) fn extension(path: &Path) -> Option<String> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     EXTENSIONS.contains(&ext.as_str()).then_some(ext)
 }
@@ -34,7 +34,7 @@ fn stored_name(original: &Path, stamp: u128) -> Option<String> {
 }
 
 /// Un nom rendu par `menu_music_set` (pas de chemin, extension audio connue).
-fn valid(name: &str) -> bool {
+pub(crate) fn valid(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\', ':']) && !name.starts_with('.') && extension(Path::new(name)).is_some()
 }
 
@@ -45,6 +45,30 @@ fn copy_in(dir: &Path, source: &Path, stamp: u128) -> Result<String, String> {
         return Err("Fichier trop lourd pour une musique de menu (200 Mo au plus).".into());
     }
     fs::copy(source, dir.join(&name)).map_err(|e| e.to_string())?;
+    Ok(name)
+}
+
+/// Le fichier est-il bien un son (reconnu à ses premiers octets) ? Un fichier reçu n'est pas cru sur son extension.
+pub(crate) fn sniff(bytes: &[u8]) -> bool {
+    let at = |i: usize, sig: &[u8]| bytes.len() >= i + sig.len() && &bytes[i..i + sig.len()] == sig;
+    at(0, b"ID3")
+        || at(0, b"OggS")
+        || at(0, b"fLaC")
+        || (at(0, b"RIFF") && at(8, b"WAVE"))
+        || at(4, b"ftyp")
+        || at(0, &[0x1A, 0x45, 0xDF, 0xA3])
+        // trame MPEG (mp3) ou ADTS (aac) : 11 bits de synchronisation
+        || (bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] & 0xE0 == 0xE0)
+}
+
+/// Garde un son reçu (accueil importé) sous un nom neuf ; renvoie ce nom.
+pub(crate) fn store_bytes(dir: &Path, ext: &str, bytes: &[u8], stamp: u128) -> Result<String, String> {
+    let name = format!("{stamp}-accueil.{ext}");
+    if !valid(&name) || !sniff(bytes) || bytes.len() as u64 > MAX_BYTES {
+        return Err("Musique refusée.".into());
+    }
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    fs::write(dir.join(&name), bytes).map_err(|e| e.to_string())?;
     Ok(name)
 }
 
@@ -81,6 +105,22 @@ pub fn menu_music_clear(app: tauri::AppHandle, name: String) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sons_reconnus() {
+        assert!(sniff(b"ID3\x04rest"));
+        assert!(sniff(b"OggS\x00"));
+        assert!(sniff(b"RIFF\x00\x00\x00\x00WAVEfmt "));
+        assert!(sniff(b"\x00\x00\x00\x20ftypM4A "));
+        assert!(sniff(&[0xFF, 0xFB, 0x90]));
+        assert!(!sniff(b"MZ programme"));
+        assert!(!sniff(b"<svg"));
+        let dir = std::env::temp_dir().join(format!("ibox-menu-music-store-{}", std::process::id()));
+        assert!(store_bytes(&dir, "exe", b"ID3", 1).is_err());
+        assert!(store_bytes(&dir, "mp3", b"MZ", 1).is_err());
+        assert_eq!(store_bytes(&dir, "mp3", b"ID3abc", 1).unwrap(), "1-accueil.mp3");
+        let _ = fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn noms_surs() {

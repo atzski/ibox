@@ -49,11 +49,11 @@ const FACES: Record<PadFamily, Record<Face, { label: string; color: string }>> =
 };
 
 const SHOULDERS: Record<PadFamily, { lb: string; rb: string; lt: string; rt: string; ls: string; rs: string; l3: string; r3: string }> = {
-  xbox: { lb: "LB", rb: "RB", lt: "LT", rt: "RT", ls: "L", rs: "R", l3: "LS", r3: "RS" },
-  playstation: { lb: "L1", rb: "R1", lt: "L2", rt: "R2", ls: "L", rs: "R", l3: "L3", r3: "R3" },
-  nintendo: { lb: "L", rb: "R", lt: "ZL", rt: "ZR", ls: "L", rs: "R", l3: "L", r3: "R" },
-  deck: { lb: "L1", rb: "R1", lt: "L2", rt: "R2", ls: "L", rs: "R", l3: "L3", r3: "R3" },
-  generic: { lb: "L1", rb: "R1", lt: "L2", rt: "R2", ls: "L", rs: "R", l3: "L3", r3: "R3" },
+  xbox: { lb: "LB", rb: "RB", lt: "LT", rt: "RT", ls: "LS", rs: "RS", l3: "LS", r3: "RS" },
+  playstation: { lb: "L1", rb: "R1", lt: "L2", rt: "R2", ls: "LS", rs: "RS", l3: "L3", r3: "R3" },
+  nintendo: { lb: "L", rb: "R", lt: "ZL", rt: "ZR", ls: "LS", rs: "RS", l3: "LS", r3: "RS" },
+  deck: { lb: "L1", rb: "R1", lt: "L2", rt: "R2", ls: "LS", rs: "RS", l3: "L3", r3: "R3" },
+  generic: { lb: "L1", rb: "R1", lt: "L2", rt: "R2", ls: "LS", rs: "RS", l3: "L3", r3: "R3" },
 };
 
 /** Libellé texte d'un bouton (lecteurs d'écran, Paramètres). */

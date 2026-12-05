@@ -122,11 +122,20 @@ pub struct FetchOptions {
     pub providers: Vec<String>,
     /// Région préférée : PAL | NTSC-U | NTSC-J.
     pub region: String,
+    /// Langue de l'interface (« fr », « en », « ja », « pt-BR »…) : titres et résumés en
+    /// français seulement pour une interface en français, sinon en anglais. Absente (interface
+    /// plus ancienne) : français, comme avant.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 impl FetchOptions {
     pub fn uses(&self, p: &str) -> bool {
         self.providers.iter().any(|x| x == p)
+    }
+    /// Titres et résumés en français (sinon en anglais).
+    pub fn french(&self) -> bool {
+        self.language.as_deref().is_none_or(|l| l.starts_with("fr"))
     }
     pub fn preferred_region(&self) -> crate::scanner::Region {
         match self.region.as_str() {

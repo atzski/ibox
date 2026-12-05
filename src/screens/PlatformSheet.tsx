@@ -25,6 +25,7 @@ import { consoleStatus } from "@/components/platforms/status";
 import type { Game } from "@/domain/types";
 import { CloudBlock, CollectionExtras, FromConsole, NotOnThisSystem, hasNextgenBlocks } from "@/components/platforms/NextgenSections";
 import { MyPcPanel } from "@/components/mypc/MyPcPanel";
+import { humanError } from "@/services/humanError";
 
 /** Photographies sous licence à attribuer (les autres sont dans le domaine public). */
 const PHOTO_CREDIT: Record<string, string> = {
@@ -374,11 +375,12 @@ function Collection({ info }: { info: ConsoleInfo }) {
             if (!path) return;
             try {
               const folder = await addFolder(path, info.id);
+              if (!folder) return;
               setNote("Dossier ajouté : recherche des jeux en cours…");
               await startScan([folder.id]);
               setNote("Dossier ajouté et analysé.");
             } catch (e) {
-              setNote(e instanceof Error ? e.message : String(e));
+              setNote(humanError(e));
             }
           }}
         >

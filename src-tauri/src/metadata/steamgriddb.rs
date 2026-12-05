@@ -35,9 +35,9 @@ fn key() -> Result<String> {
 }
 
 fn call<T: for<'de> Deserialize<'de>>(http: &Http, key: &str, path: &str) -> Result<T> {
-    match http.json::<Envelope<T>>(&format!("{BASE}{path}"), Some(key), "SteamGridDB") {
+    match http.json::<Envelope<T>>(&format!("{BASE}{path}"), Some(key), "la galerie en ligne") {
         Ok(Envelope { success: true, data: Some(d) }) => Ok(d),
-        Ok(_) => Err(MetaError::Invalid("réponse SteamGridDB inattendue".into())),
+        Ok(_) => Err(MetaError::Invalid("réponse inattendue de la galerie en ligne".into())),
         Err(MetaError::Http { status: 401, .. }) | Err(MetaError::Http { status: 403, .. }) => Err(MetaError::BadKey("SteamGridDB")),
         Err(e) => Err(e),
     }

@@ -1,6 +1,6 @@
 import { EASE as EASES, SPRING, TWEEN } from "@/motion/tokens";
 import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { animate, AnimatePresence, motion, useAnimationFrame, useMotionValue, useSpring, useTransform } from "motion/react";
+import { animate, AnimatePresence, motion, useAnimationFrame, useIsPresent, useMotionValue, useSpring, useTransform } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { DEFAULT_POSITION, FADE_MAX_S, cardAlbum, compactSize, formatTime, loadPlaylist, lyricsLineAt, lyricsProgress, lyricsSynced, music, parseFade, parseLaunches, placeCard, positionAt, positionOf, pushLaunch, radioOf, seekBy, setTransitionFade, stepFade, transitionFade, upNext, type Album, type AlbumPage, type Artist, type ArtistCard, type ArtistPage, type ArtistRef, type FadeSettings, type Launch, type Lyrics, type MusicAction, type MusicState, type Playlist, type QueueItem, type Track } from "@/services/musicBox";
@@ -12,7 +12,7 @@ import { input } from "@/input/InputController";
 import { useBack } from "@/input/useInput";
 import { useSettings } from "@/services/settings";
 import { Logo } from "./Logo";
-import { confirmPlayback, playbackCommands, type PlaybackTarget } from "@/services/musicBox";
+import { confirmPlayback, playbackCommands, type PageToken, type PlaybackTarget, type PlaylistChoice } from "@/services/musicBox";
 
 const MINI_W = 380;
 /** Mode réduit : une barre fine, de taille fixe (la carte s'y anime d'un seul geste). */
@@ -34,8 +34,8 @@ const reduced = () => document.documentElement.dataset.motion === "reduced";
 /** Ressort de la carte : net, sans rebond (position et taille bougent ensemble). */
 const CARD_SPRING = SPRING.smooth;
 
-type View = "mini" | "lists" | "queue" | "lyrics" | "search";
-type Tab = Exclude<View, "mini">;
+type Tab = "lists" | "queue" | "lyrics" | "search";
+type View = Tab | "mini" | "save";
 const ORDER: View[] = ["mini", "lists", "queue", "lyrics", "search"];
 const TABS: { value: Tab; label: string; tone: string }[] = [
   { value: "lists", label: "Playlists", tone: "tone-purple" },
@@ -61,9 +61,13 @@ function fetchTracks(id: string, onTracks?: (tracks: Track[]) => void): Promise<
     return running;
   }
   const p = loadPlaylist(id, (tracks) => {
-    cachedTracks.set(id, tracks);
-    onTracks?.(tracks);
-  }).finally(() => loadingTracks.delete(id));
+    if (loadingTracks.get(id) === p) {
+      cachedTracks.set(id, tracks);
+      onTracks?.(tracks);
+    }
+  }).finally(() => {
+    if (loadingTracks.get(id) === p) loadingTracks.delete(id);
+  });
   loadingTracks.set(id, p);
   return p;
 }
@@ -153,6 +157,9 @@ export function MusicWindow() {
   const [open, setOpen] = useState(true);
   const [view, setView] = useState<View>("mini");
   const [error, setError] = useState<string | null>(null);
+  const [saveTrack, setSaveTrack] = useState<MusicState["now"]>(null);
+  const [savedPlaylist, setSavedPlaylist] = useState<PlaylistChoice | null>(null);
+  const focusSave = useRef(false);
   const [launching, setLaunching] = useState(false);
   const launchSequence = useRef(0);
   const [sendPlayback] = useState(playbackCommands);
@@ -226,6 +233,9 @@ export function MusicWindow() {
       listen<MusicState>("music://state", (e) => setState(e.payload)),
       listen("music://open", () => {
         setError(null);
+        setSavedPlaylist(null);
+        setSaveTrack(null);
+        focusSave.current = false;
         setView("mini");
         history.current = [];
         setDetail(null);
@@ -240,6 +250,12 @@ export function MusicWindow() {
     ];
     return () => offs.forEach((o) => void o.then((f) => f()));
   }, []);
+
+  useEffect(() => {
+    if (!savedPlaylist) return;
+    const timer = window.setTimeout(() => setSavedPlaylist(null), 4200);
+    return () => window.clearTimeout(timer);
+  }, [savedPlaylist]);
 
   const n = state?.now ?? null;
   const youtube = n?.source === "youtube";
@@ -392,6 +408,14 @@ export function MusicWindow() {
     setAlbum(null);
   }, []);
 
+  const openPlaylistPicker = (track: NonNullable<MusicState["now"]>) => {
+    setError(null);
+    setSavedPlaylist(null);
+    setSaveTrack(track);
+    setDir(1);
+    setView("save");
+  };
+
   /** Garde l'écran affiché dans l'historique, juste avant d'ouvrir une fiche par-dessus. */
   const remember = useCallback(() => {
     const at = here.current;
@@ -406,6 +430,12 @@ export function MusicWindow() {
 
   /** Un cran en arrière : l'écran précédent, sinon le mini-lecteur. Faux s'il n'y a plus rien. */
   const stepBack = useCallback((): boolean => {
+    if (here.current.view === "save") {
+      focusSave.current = true;
+      setDir(-1);
+      setView("mini");
+      return true;
+    }
     const prev = history.current.pop();
     if (prev) {
       setDir(-1);
@@ -448,7 +478,10 @@ export function MusicWindow() {
     const t = window.setTimeout(() => {
       const back = restoring.current;
       restoring.current = null;
-      if (back) restore(back);
+      const save = focusSave.current && view === "mini" ? card.current?.querySelector<HTMLElement>("[data-music-save]") : null;
+      focusSave.current = false;
+      if (save) input.focus(save, { instant: true });
+      else if (back) restore(back);
       else input.focusInitial();
     }, 260);
     return () => window.clearTimeout(t);
@@ -500,6 +533,7 @@ export function MusicWindow() {
   useEffect(
     () =>
       input.onTab((d) => {
+        if (view === "save") return "quiet";
         if (compact) {
           if (!n) return "quiet";
           sound.play("select");
@@ -717,8 +751,8 @@ export function MusicWindow() {
   const expanded = view !== "mini";
   // la barre réduite suit la police racine (qui grandit avec la largeur de l'écran)
   const small = useMemo(() => compactSize(parseFloat(getComputedStyle(document.documentElement).fontSize), COMPACT_W, COMPACT_H), [screen.w]);
-  const W = expanded ? BIG_W : compact ? small.w : MINI_W;
-  const H = expanded ? Math.min(BIG_H_MAX, screen.h - 48) : compact ? small.h : miniH;
+  const W = view === "save" ? Math.min(BIG_W, screen.w - 24) : expanded ? BIG_W : compact ? small.w : MINI_W;
+  const H = expanded ? Math.min(view === "save" ? 640 : BIG_H_MAX, screen.h - 48) : compact ? small.h : miniH;
   const place = moving ?? placeCard(position, W, H, screen.w, screen.h);
 
   // déplacer la carte par le haut ; vers un autre écran, la fenêtre suit la souris
@@ -830,7 +864,7 @@ export function MusicWindow() {
                   <div ref={measureMini} className="flex flex-col p-5">
                     <Header app={n?.app ?? null} playing={!!n?.playing} onClose={close} onMove={startMove} onCompact={() => setCompact(true)} />
                     {n ? (
-                      <Player n={n} tint={tint} live={live} onSeek={(ms) => void act("seek", ms)} act={act} />
+                      <Player n={n} tint={tint} live={live} onSeek={(ms) => void act("seek", ms)} act={act} onSave={youtube && state?.youtube ? () => openPlaylistPicker(n) : undefined} />
                     ) : (
                       <Empty youtube={!!state?.youtube} loading={!state} launches={launches} onPlay={(l) => void play({ playlistId: l.playlistId }, l.playlistId === LIKED_ID ? undefined : l)} />
                     )}
@@ -846,21 +880,31 @@ export function MusicWindow() {
               ) : (
                 <Fade key="big" dir={dir} fill>
                   <div className="flex h-full flex-col p-5">
-                    <div className="-mx-5 -mt-5 cursor-grab px-5 pt-2.5 pb-1 active:cursor-grabbing" onPointerDown={startMove} title="Déplacer">
+                    <div data-nav-chrome={view === "save" || undefined} className="-mx-5 -mt-5 cursor-grab px-5 pt-2.5 pb-1 active:cursor-grabbing" onPointerDown={startMove} title="Déplacer">
                       <Grip />
                       <div className="flex items-center gap-2">
                         <RoundButton icon="back" label={history.current.length ? "Retour" : "Revenir au lecteur"} onClick={() => void stepBack()} />
                         <div className="flex flex-1 justify-center">
-                          <IconTabs value={view as Tab} onChange={(v) => go(v)} />
+                          {view === "save" ? (
+                            <h2 className="text-center font-display text-[1.14rem] leading-tight font-semibold">Ajouter à une playlist</h2>
+                          ) : <IconTabs value={view} onChange={(v) => go(v)} />}
                         </div>
                         <RoundButton icon="x" label="Fermer" onClick={close} />
                       </div>
                     </div>
-                    {n && <NowBar n={n} live={live} onToggle={() => void act("toggle")} />}
+                    {n && view !== "save" && <NowBar n={n} live={live} onToggle={() => void act("toggle")} />}
                     <div ref={contentBox} className="relative mt-4 flex min-h-0 flex-1 flex-col">
                       <AnimatePresence mode="wait" initial={false} custom={dir}>
                         <Fade key={contentKey} name={contentKey} dir={dir} fill>
-                          {view === "queue" ? (
+                          {view === "save" && saveTrack ? (
+                            <PlaylistPicker
+                              track={saveTrack}
+                              onSaved={(list) => {
+                                setSavedPlaylist(list);
+                                stepBack();
+                              }}
+                            />
+                          ) : view === "queue" ? (
                             <QueueList
                               items={upNext(queue, 50)}
                               current={n}
@@ -928,7 +972,7 @@ export function MusicWindow() {
               )}
             </AnimatePresence>
             <AnimatePresence>
-              {(error || launching) && (
+              {(error || launching || savedPlaylist) && (
                 <motion.p
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -936,7 +980,13 @@ export function MusicWindow() {
                   className={`pointer-events-none absolute right-5 bottom-5 left-5 rounded-xl px-3 py-2 text-[0.85rem] font-bold backdrop-blur-md ${error ? "bg-[#692923]/95" : "bg-black/75"}`}
                   role="status"
                 >
-                  {error || "Lancement de la lecture…"}
+                  {error || (launching ? "Lancement de la lecture…" : savedPlaylist && (
+                    <span className="flex items-center gap-2">
+                      <Icon name="check" size="1rem" className="shrink-0 text-emerald-300" />
+                      <span className="shrink-0">Titre ajouté</span>
+                      <span className="min-w-0 truncate text-white/75" data-no-i18n>{savedPlaylist.title}</span>
+                    </span>
+                  ))}
                 </motion.p>
               )}
             </AnimatePresence>
@@ -1252,6 +1302,130 @@ function Scroll({ children }: { children: ReactNode }) {
   return <div data-music-scroll className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 py-2 [scrollbar-width:none]">{children}</div>;
 }
 
+function PlaylistPicker({ track, onSaved }: { track: NonNullable<MusicState["now"]>; onSaved: (list: PlaylistChoice) => void }) {
+  const [choices, setChoices] = useState<PlaylistChoice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [writing, setWriting] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState(false);
+  const pendingWrite = useRef(false);
+  const active = useRef(false);
+  const present = useIsPresent();
+  useLayoutEffect(() => {
+    active.current = present;
+    return () => { active.current = false; };
+  }, [present]);
+
+  useEffect(() => {
+    let reading = true;
+    async function read() {
+      const seen = new Map<string, PlaylistChoice>();
+      const tokens = new Set<string>();
+      let next: PageToken | undefined;
+      try {
+        do {
+          const page = await music.playlistChoices(track.id, next);
+          if (!reading) return;
+          for (const list of page.items) seen.set(list.id, list);
+          setChoices([...seen.values()]);
+          next = page.next ?? undefined;
+          if (!next || tokens.has(next.token)) break;
+          tokens.add(next.token);
+        } while (reading);
+      } catch (error) {
+        if (reading) setLoadError(error === "commande-inconnue"
+          ? "Mettez à jour le plugin Music in the Box pour ajouter des titres aux playlists."
+          : error === "non-connecte"
+            ? "Connectez-vous à YouTube Music pour ajouter un titre à une playlist."
+            : "Impossible de charger toutes les playlists.");
+      } finally {
+        if (reading) setLoading(false);
+      }
+    }
+    void read();
+    return () => { reading = false; };
+  }, [attempt, track.id]);
+
+  const add = async (list: PlaylistChoice) => {
+    if (list.containsTrack || pendingWrite.current) return;
+    pendingWrite.current = true;
+    setWriting(list.id);
+    setWriteError(false);
+    try {
+      if (!await music.addToPlaylist(track.id, list.playlistId)) throw new Error("ajout-playlist-refuse");
+      cachedTracks.delete(list.id);
+      loadingTracks.delete(list.id);
+      if (active.current) {
+        sound.play("select");
+        onSaved(list);
+      }
+    } catch {
+      if (active.current) setWriteError(true);
+    } finally {
+      pendingWrite.current = false;
+      if (active.current) setWriting(null);
+    }
+  };
+
+  return (
+    <>
+      <div className="flex shrink-0 items-center gap-3 rounded-2xl bg-white/10 p-2.5 ring-1 ring-white/10" data-no-i18n>
+        <Thumb src={track.artwork} size={44} />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[0.98rem] font-extrabold">{track.title}</div>
+          <div className="truncate text-[0.8rem] font-semibold text-white/75">{track.artist}</div>
+        </div>
+      </div>
+      <div className="mt-3 flex min-h-0 flex-1 flex-col">
+        <Scroll>
+          <div className="flex flex-col gap-1" data-nav-group="music-save-playlists" aria-busy={loading || !!writing}>
+            {choices.map((list) => (
+              <button
+                key={list.id}
+                type="button"
+                data-focusable
+                aria-disabled={list.containsTrack || !!writing}
+                onClick={() => void add(list)}
+                className="ibox-focusable flex w-full items-center gap-3 rounded-2xl bg-white/5 px-2.5 py-2 text-left transition-colors [--ring-radius:1rem] hover:bg-white/12 focus-visible:bg-white/12"
+              >
+                <Thumb src={list.thumbnail} size={42} lazy />
+                <span className="flex min-w-0 flex-1 flex-col" data-no-i18n>
+                  <span className="truncate text-[0.91rem] font-extrabold">{list.title}</span>
+                  {list.subtitle && <span className="truncate text-[0.78rem] font-semibold text-white/75">{list.subtitle}</span>}
+                </span>
+                {writing === list.id ? (
+                  <span className="shrink-0 text-[0.78rem] font-bold text-white/75">Ajout en cours…</span>
+                ) : list.containsTrack ? (
+                  <span className="flex shrink-0 items-center gap-1.5 text-[0.78rem] font-bold text-emerald-200">
+                    <Icon name="check" size="1rem" />
+                    Déjà ajouté
+                  </span>
+                ) : (
+                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10" aria-hidden="true"><Icon name="plus" size="1rem" /></span>
+                )}
+              </button>
+            ))}
+          </div>
+          {loading && <Loading />}
+          {!loading && !loadError && choices.length === 0 && <p className="py-8 text-center text-[0.88rem] font-bold text-white/75">Aucune playlist modifiable.</p>}
+          {loadError && (
+            <div className="flex flex-col items-center gap-3 px-2 py-6 text-center">
+              <p role="status" className="text-[0.88rem] font-bold text-white/80">{loadError}</p>
+              <button type="button" data-focusable className="ibox-focusable rounded-full bg-white/10 px-4 py-2 text-[0.85rem] font-bold hover:bg-white/20" onClick={() => {
+                setLoading(true);
+                setLoadError(null);
+                setAttempt((n) => n + 1);
+              }}>Réessayer</button>
+            </div>
+          )}
+        </Scroll>
+        {writeError && <p role="alert" className="mt-2 shrink-0 rounded-xl bg-[#692923]/95 px-3 py-2 text-[0.85rem] font-bold">Ajout impossible. Réessayez.</p>}
+      </div>
+    </>
+  );
+}
+
 function Header({ app, playing, onClose, onMove, onCompact }: { app: string | null; playing: boolean; onClose: () => void; onMove: (e: ReactPointerEvent<HTMLElement>) => void; onCompact: () => void }) {
   return (
     // tout le haut de la carte, d'un bord à l'autre, sert de poignée
@@ -1416,12 +1590,13 @@ function IconTabs<T extends string>({ value, onChange, items, small, wide }: { v
 
 // ——— Lecteur ———
 
-function Player({ n, tint, live, onSeek, act }: {
+function Player({ n, tint, live, onSeek, act, onSave }: {
   n: NonNullable<MusicState["now"]>;
   tint: string;
   live: () => number;
   onSeek: (ms: number) => void;
   act: (a: MusicAction, v?: number) => Promise<void>;
+  onSave?: () => void;
 }) {
   return (
     <div className="mt-3 flex flex-col items-center">
@@ -1441,9 +1616,19 @@ function Player({ n, tint, live, onSeek, act }: {
       </motion.div>
 
       <AnimatePresence mode="wait" initial={false}>
-        <motion.div key={n.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.25, ease: EASE }} className="mt-4 w-full min-w-0 text-center">
-          <Marquee text={n.title} center className="font-display text-[1.3rem] leading-tight font-semibold" />
-          <NowArtistLine text={n.artist} center className="mt-1 text-[0.88rem] font-bold text-white/55" />
+        <motion.div key={n.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.25, ease: EASE }} className={`mt-4 grid w-full min-w-0 items-center text-center ${onSave ? "grid-cols-[2.5rem_minmax(0,1fr)_2.5rem] gap-1" : ""}`}>
+          {onSave && <span aria-hidden="true" />}
+          <div className="min-w-0">
+            <Marquee text={n.title} center className="font-display text-[1.3rem] leading-tight font-semibold" />
+            <NowArtistLine text={n.artist} center className="mt-1 text-[0.88rem] font-bold text-white/55" />
+          </div>
+          {onSave && (
+            <button type="button" data-focusable data-music-save aria-label="Ajouter à une playlist" title="Ajouter à une playlist" onClick={onSave} className="ibox-focusable grid size-10 place-items-center rounded-full bg-white/10 transition-colors [--ring-radius:999px] hover:bg-white/20">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M4 6h13M4 11h13M4 16h7m7-3v8m-4-4h8" />
+              </svg>
+            </button>
+          )}
         </motion.div>
       </AnimatePresence>
 

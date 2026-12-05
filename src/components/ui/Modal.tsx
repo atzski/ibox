@@ -105,7 +105,9 @@ export function Modal({
       animate={{ opacity: closing ? 0 : 1 }}
       transition={closing ? TWEEN.exit : TWEEN.base}
       style={layer ? { zIndex: layer, pointerEvents: closing ? "none" : undefined } : closing ? { pointerEvents: "none" } : undefined}
-      className="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_oklab,var(--ibox-ink)_22%,transparent)] p-8 backdrop-blur-[3px]"
+      // en bas, la hauteur de la barre d'aide (3,25rem) : la fenêtre ne la recouvre jamais ; en haut, moins
+      // de marge pour garder presque la même hauteur utile
+      className="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_oklab,var(--ibox-ink)_22%,transparent)] p-8 pt-5 pb-[3.25rem] backdrop-blur-[3px]"
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) requestClose();
       }}

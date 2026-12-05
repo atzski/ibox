@@ -66,7 +66,12 @@ interface LibraryState {
   /** Boutiques PC : synchronisation (jeux installés). */
   pcSync: { running: boolean; summaries?: PcSyncSummary[]; at?: number; error?: string };
   syncPc: () => Promise<PcSyncSummary[]>;
-  addFolder: (path: string, platformId?: string | null) => Promise<FolderDto>;
+  /**
+   * Ajoute un dossier de jeux. Un dossier de Steam (le dossier de Steam, une bibliothèque, son
+   * `steamapps`) n'est pas analysé comme des ROMs : ses jeux installés arrivent par la boutique
+   * Steam, et `null` est rendu (rien à analyser).
+   */
+  addFolder: (path: string, platformId?: string | null) => Promise<FolderDto | null>;
   /** « Ajouter un jeu » : un seul fichier, rangé dans sa console (`platformId` si l'utilisateur l'a choisie). */
   addGameFile: (path: string, platformId?: string | null) => Promise<AddedGame>;
   updateFolder: (id: number, platformId: string | null, enabled: boolean) => Promise<void>;
@@ -122,6 +127,7 @@ export function rowToGame(row: GameRowDto): Game {
     playSeconds: row.playSeconds,
     pcInstalls: row.pcInstalls ?? [],
     variantOf: row.variantOf ?? undefined,
+    hidden: row.hidden === true || undefined,
     art: {
       motif: "placeholder",
       palette: t ? [t.soft, t.primary, t.deep, t.primary, "#ffffff"] : ["#EAF6FD", "#8CCDF1", "#2F7FB0", "#8CCDF1", "#ffffff"],
@@ -279,6 +285,21 @@ export const useLibrary = create<LibraryState>((set, get) => {
     },
 
     addFolder: async (path, platformId = null) => {
+      // dossier Steam : rangé comme bibliothèque Steam, ses jeux installés lus aussitôt
+      if (!platformId && capabilities().pcGames && (await pcApi.addSteamFolder(path))) {
+        const settings = useSettings.getState();
+        if (settings.pcConnectors.steam === false) settings.set("pcConnectors", { ...settings.pcConnectors, steam: true });
+        const steam = (await get().syncPc()).find((s) => s.source === "steam");
+        const n = steam ? steam.seen - steam.notInstalled : 0;
+        notify({
+          icon: "folder",
+          tone: "ok",
+          title: "Dossier Steam reconnu",
+          body: n > 0 ? `${n} jeu${n > 1 ? "x" : ""} Steam installé${n > 1 ? "s" : ""}, dans vos jeux PC.` : "Ses jeux installés arriveront dans vos jeux PC.",
+          link: { kind: "library", platformId: "pc" },
+        });
+        return null;
+      }
       const folder = await nativeLibrary.addFolder(path, platformId);
       set({ folders: await nativeLibrary.listFolders() });
       return folder;
@@ -420,7 +441,7 @@ export function notifyPcWarnings(summaries: Pick<PcSyncSummary, "source" | "warn
   const sources = new Set([...PC_SYNC_SOURCES, ...summaries.map((s) => s.source)]);
   for (const source of sources) {
     const warning = summaries.find((s) => s.source === source && s.warning)?.warning ?? null;
-    notifyState(`pc-store:${source}`, warning, { icon: "lock", tone: "warn", title: "Boutique PC", body: warning ?? undefined, link: { kind: "settings", category: "pc" } });
+    notifyState(`pc-store:${source}`, warning, { icon: "lock", tone: "warn", title: "Boutique PC", body: warning ?? undefined, link: { kind: "settings", category: "sources" } });
   }
 }
 
@@ -498,6 +519,20 @@ export function orderFavorites(games: Game[], order: string[] | undefined): Game
 
 export function isFavorite(game: Game, demoFavorites: string[]): boolean {
   return game.dbId !== undefined ? !!game.favorite : demoFavorites.includes(game.id);
+}
+
+/**
+ * Masque un jeu (console ou PC, avec ses versions regroupées) ou le réaffiche. Au réaffichage,
+ * les installations PC masquées une à une reviennent aussi : le jeu retrouve toute sa fiche.
+ */
+export async function setGameHidden(game: Game, hidden: boolean): Promise<void> {
+  if (game.dbId === undefined) return;
+  await nativeLibrary.setHidden(game.dbId, hidden);
+  if (!hidden) {
+    const masked = (game.pcInstalls ?? []).filter((i) => i.hidden);
+    await Promise.all(masked.map((i) => pcApi.setHidden(i.id, false)));
+  }
+  await useLibrary.getState().reload();
 }
 
 export function useIsFavorite(game: Game): boolean {

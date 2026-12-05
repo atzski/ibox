@@ -1,20 +1,19 @@
 import { saved } from "@/services/saved";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { PLATFORMS, getPlatform, isEmulatedPlatform } from "@/domain/platforms";
+import { getPlatform } from "@/domain/platforms";
 import { launcherApi, useLauncher, type Emulator, type Suggestion } from "@/services/launcher";
-import { useSettings } from "@/services/settings";
 import { useLibrary } from "@/services/library";
 import { themeVars } from "@/theme/platformTheme";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
-import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { sound } from "@/services/sound";
 import { emulatorsApi, useEmulators } from "@/services/emulators";
 import { useNav } from "@/app/navigation";
 import { pcApi } from "@/services/pc";
+import { humanError } from "@/services/humanError";
 
 /**
  * Émulateurs : iBox n'en télécharge aucun. Vous désignez ceux que vous avez
@@ -22,13 +21,11 @@ import { pcApi } from "@/services/pc";
  */
 export function EmulatorsPanel() {
   const native = useLibrary((s) => s.native);
-  const { emulators, platformMap, load } = useLauncher();
-  const alternatives = useSettings((s) => s.emulatorAlternatives);
+  const { emulators, load } = useLauncher();
   const [error, setError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [editing, setEditing] = useState<Emulator | null>(null);
-  const [choosingFor, setChoosingFor] = useState<string | null>(null);
 
   if (!native) {
     return (
@@ -46,7 +43,7 @@ export function EmulatorsPanel() {
       await load();
     } catch (e) {
       sound.play("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     }
   };
 
@@ -102,7 +99,7 @@ export function EmulatorsPanel() {
             void launcherApi
               .detect()
               .then(setSuggestions)
-              .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+              .catch((e) => setError(humanError(e)))
               .finally(() => setDetecting(false));
           }}
         >
@@ -141,62 +138,7 @@ export function EmulatorsPanel() {
         </div>
       )}
 
-      {/* Émulateur par console */}
-      <h3 className="mt-7 mb-3 text-[1.05rem] font-semibold text-ink">Émulateurs par console</h3>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2" data-nav-group="platform-emulators">
-        {PLATFORMS.filter((p) => isEmulatedPlatform(p.id)).map((p) => {
-          const emu = emulators.find((e) => e.id === platformMap[p.id]);
-          const missingCore = emu?.needsCore && !emu.cores[p.id];
-          return (
-            <button
-              key={p.id}
-              data-focusable
-              onClick={() => {
-                sound.play("select");
-                setChoosingFor(p.id);
-              }}
-              style={themeVars(p)}
-              className="ibox-focusable flex items-center gap-3 rounded-lg bg-cream-deep px-3 py-2.5 text-left [--ring-radius:var(--radius-lg)]"
-            >
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-accent-text">
-                <PlatformGlyph glyph={p.glyph} size={22} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[0.9rem] font-bold text-ink">{p.shortName}</span>
-                <span className={`block truncate text-[0.78rem] font-bold ${emu && !missingCore ? "text-ink-soft" : "text-peach-deep"}`}>
-                  {emu ? (missingCore ? `${emu.name} — cœur à choisir` : emu.name) : "Aucun émulateur"}
-                  {emulators.filter((e) => e.id !== emu?.id && alternatives?.[p.id]?.includes(e.id)).length > 0 && " · Alternatives"}
-                </span>
-              </span>
-              <Icon name="chevronRight" className="text-ink-faint" />
-            </button>
-          );
-        })}
-      </div>
-
-      {choosingFor && (
-        <ChooseEmulatorModal
-          title={`Émulateur ${getPlatform(choosingFor)?.shortName ?? ""}`}
-          platform={choosingFor}
-          emulators={emulators}
-          value={platformMap[choosingFor] ?? null}
-          noneLabel="Aucun par défaut"
-          alternatives={alternatives?.[choosingFor] ?? []}
-          onToggleAlternative={(id) => {
-            const settings = useSettings.getState();
-            const ids = settings.emulatorAlternatives?.[choosingFor] ?? [];
-            settings.set("emulatorAlternatives", {
-              ...settings.emulatorAlternatives,
-              [choosingFor]: ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id],
-            });
-          }}
-          onClose={() => setChoosingFor(null)}
-          onChoose={(id) => {
-            const platform = choosingFor;
-            void run(() => launcherApi.setPlatform(platform, id));
-          }}
-        />
-      )}
+      {/* le choix de l'émulateur de chaque console se fait dans Consoles et émulateurs (ConsolesPanel) */}
       {editing && <EmulatorModal emu={editing} onClose={() => setEditing(null)} onSaved={() => void load()} />}
     </div>
   );
@@ -239,7 +181,7 @@ function ManagedFolder() {
             await emulatorsApi.setRoot(path);
             await load();
           } catch (e) {
-            setError(e instanceof Error ? e.message : String(e));
+            setError(humanError(e));
           }
         }}
       >
@@ -250,7 +192,7 @@ function ManagedFolder() {
           variant="ghost"
           icon="reset"
           onClick={async () => {
-            await emulatorsApi.setRoot(null).catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            await emulatorsApi.setRoot(null).catch((e) => setError(humanError(e)));
             await load();
           }}
         >
@@ -275,7 +217,7 @@ function EmulatorRow({ emu, onEdit, onChanged, onError }: { emu: Emulator; onEdi
   const act = (fn: () => Promise<unknown>) =>
     fn()
       .then(onChanged)
-      .catch((e) => onError(e instanceof Error ? e.message : String(e)));
+      .catch((e) => onError(humanError(e)));
 
   return (
     <motion.div layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -20 }} className="flex items-center gap-4 rounded-lg bg-cream-deep px-4 py-3">
@@ -406,7 +348,7 @@ export function ChooseEmulatorModal({
       choose(added.id);
     } catch (e) {
       sound.play("error");
-      setAddError(e instanceof Error ? e.message : String(e));
+      setAddError(humanError(e));
     }
   };
   return (
@@ -515,7 +457,7 @@ export function EmulatorModal({ emu, onClose, onSaved }: { emu: Emulator; onClos
       onClose();
     } catch (e) {
       sound.play("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     }
   };
 

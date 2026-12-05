@@ -78,8 +78,8 @@ export function MetaStatus() {
                   ? `${p.phase === "games" ? `${p.done} / ${p.total}` : ""}${p.current ? `${p.phase === "games" ? " — " : ""}${p.current}` : ""}`
                   : "Préparation…"
                 : meta.error
-                  ? // erreur brute du natif (titres, messages techniques) : jamais traduite par morceaux
-                    <span data-no-i18n>{meta.error}</span>
+                  ? // message du natif, traduit en entier (clés des erreurs Rust, rust-coverage.test.ts)
+                    <span>{meta.error}</span>
                   : meta.summary
                     ? summarizeMeta(meta.summary)
                     : ""}

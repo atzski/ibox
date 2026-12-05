@@ -166,7 +166,9 @@ export function PlatformsScreen() {
   const count = active ? (counts.get(active.id) ?? 0) : 0;
 
   return (
-    <div className="relative isolate flex h-full flex-col overflow-hidden" onWheel={onWheel}>
+    // au-delà du 21:9, l'écran s'étend jusqu'aux bords (contenu gardé dans la scène par ses marges) :
+    // la frise se fond dans le décor au lieu de s'arrêter net (.ibox-stage-bleed)
+    <div className="relative isolate -mx-[var(--stage-inset)] flex h-full flex-col overflow-hidden px-[var(--stage-inset)]" onWheel={onWheel}>
       {active && <AmbienceHalo info={active} center="50% 40%" />}
 
       {/* filtres : discrets, une seule ligne */}
@@ -266,7 +268,7 @@ export function PlatformsScreen() {
         <div
           data-nav-group="platform-timeline"
           ref={timeline}
-          className="no-scrollbar flex snap-x gap-2 overflow-x-auto scroll-smooth px-[3rem] pt-1 pb-2"
+          className="no-scrollbar ibox-stage-bleed [--bleed-fade:2.5rem] -mx-[var(--stage-inset)] flex snap-x gap-2 overflow-x-auto scroll-smooth px-[calc(3rem+var(--stage-inset))] pt-1 pb-2"
         >
           {list.map((c, i) => {
             const on = c.id === active?.id;
@@ -308,6 +310,92 @@ export function PlatformsScreen() {
             );
           })}
         </div>
+        {list.length > 1 && active && (
+          <ConsoleScrubber
+            list={list}
+            index={list.indexOf(active)}
+            onScrub={(c) => {
+              select(c);
+              // la frise suit sans animation pendant qu'on glisse
+              const el = timeline.current?.querySelector<HTMLElement>(`[data-focus-id="console:${c.id}"]`);
+              el?.scrollIntoView({ inline: "center", block: "nearest", behavior: "instant" });
+            }}
+            onDone={(c) => document.querySelector<HTMLElement>(`[data-focus-id="console:${c.id}"]`)?.focus({ preventScroll: true })}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Barre de défilement rapide (souris, tactile) : toute la collection d'un bord à l'autre, une
+ * marque par décennie. On clique ou on glisse : la console sous le doigt devient la console
+ * choisie aussitôt. À la manette et au clavier, les gâchettes (Pg↑ / Pg↓) sautent déjà six consoles.
+ */
+function ConsoleScrubber({ list, index, onScrub, onDone }: {
+  list: ConsoleInfo[];
+  index: number;
+  onScrub: (c: ConsoleInfo) => void;
+  onDone: (c: ConsoleInfo) => void;
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const last = list.length - 1;
+  const at = (clientX: number) => {
+    const r = track.current!.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+    return list[Math.round(ratio * last)];
+  };
+  const eras = list
+    .map((c, i) => ({ c, i }))
+    .filter(({ c, i }) => i === 0 || Math.floor(c.year / 10) !== Math.floor(list[i - 1].year / 10));
+  const pos = (i: number) => `${(i / last) * 100}%`;
+  return (
+    <div className="ibox-pf-scrubber px-[3rem] pt-1">
+      <div
+        ref={track}
+        role="slider"
+        aria-label="Défilement rapide des consoles"
+        aria-valuemin={0}
+        aria-valuemax={last}
+        aria-valuenow={index}
+        aria-valuetext={list[index]?.name}
+        className={`relative h-7 touch-none select-none ${dragging ? "cursor-grabbing" : "cursor-pointer"}`}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDragging(true);
+          onScrub(at(e.clientX));
+        }}
+        onPointerMove={(e) => { if (dragging) onScrub(at(e.clientX)); }}
+        onPointerUp={(e) => {
+          if (!dragging) return;
+          setDragging(false);
+          onDone(at(e.clientX));
+        }}
+        onPointerCancel={() => setDragging(false)}
+      >
+        <div aria-hidden className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-ink/10" />
+        <div aria-hidden className="absolute top-1/2 left-0 h-1.5 -translate-y-1/2 rounded-full bg-[var(--brand)]/70" style={{ width: pos(index) }} />
+        {eras.map(({ c, i }) => (
+          <span key={c.id} aria-hidden style={{ left: pos(i) }} className="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink/25" />
+        ))}
+        <span
+          aria-hidden
+          style={{ left: pos(index) }}
+          className={`absolute top-1/2 grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-[3px] border-[var(--brand)] bg-white shadow-[var(--shadow-slab-sm)] transition-[scale] duration-150 ${dragging ? "scale-125" : ""}`}
+        />
+        {dragging && list[index] && (
+          <span
+            aria-hidden
+            data-no-i18n
+            style={{ left: pos(index) }}
+            className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-full bg-ink px-2.5 py-0.5 text-[0.75rem] font-bold whitespace-nowrap text-cream"
+          >
+            {shortName(list[index])} · {list[index].year}
+          </span>
+        )}
       </div>
     </div>
   );

@@ -528,7 +528,7 @@ html[data-input="keyboard"] .ibox-pad-icon:focus .ibox-pad-art {
   align-items: center;
   justify-content: center;
   gap: clamp(1.6rem, 6.4vw, 7rem);
-  padding: 0.6rem 1rem 1.1rem;
+  padding: 0.6rem 1rem 1.5rem;
 }
 .ibox-pad-key {
   position: relative;
@@ -537,6 +537,21 @@ html[data-input="keyboard"] .ibox-pad-icon:focus .ibox-pad-art {
   border-radius: 28%;
   color: #ffffff;
   transition: transform 140ms var(--ease-out-soft);
+}
+.ibox-pad-key-caption {
+  position: absolute;
+  top: calc(100% + 0.15rem);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  color: var(--ibox-ink-soft, #5a6570);
+  font-weight: 700;
+  font-size: 0.74rem;
+  line-height: 1;
+  pointer-events: none;
+}
+html[data-input="keyboard"] .ibox-pad-key:focus .ibox-pad-key-caption {
+  color: var(--ibox-ink, #3a434c);
 }
 .ibox-pad-key-face {
   display: grid;

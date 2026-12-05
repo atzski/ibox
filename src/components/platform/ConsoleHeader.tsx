@@ -16,11 +16,14 @@ import { trimStyle, useImageInfo } from "@/art/imageTone";
 export function ConsoleHeader({
   platform,
   total,
+  shown,
   children,
   compact = false,
 }: {
   platform?: Platform;
   total: number;
+  /** Jeux affichés par un filtre (recherche, favoris) : « 1 jeu sur 5 ». */
+  shown?: number;
   children?: ReactNode;
   compact?: boolean;
 }) {
@@ -31,7 +34,8 @@ export function ConsoleHeader({
   const logoInfo = useImageInfo(logo);
   const reduced = useReducedMotion();
   const title = platform ? platform.shortName : "Toute la collection";
-  const count = `${total} jeu${total > 1 ? "x" : ""}`;
+  const count =
+    shown !== undefined && shown !== total ? `${shown} jeu${shown > 1 ? "x" : ""} sur ${total}` : `${total} jeu${total > 1 ? "x" : ""}`;
   // un logo clair serait invisible sur le blanc : on garde alors le nom
   const showLogo = !!logo && logoInfo.tone === "dark";
 

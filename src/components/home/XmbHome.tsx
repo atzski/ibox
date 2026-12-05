@@ -71,7 +71,7 @@ function useCategories(onSearch: () => void, onBackground: () => void, canCustom
 
   return useMemo(() => {
     const go = useNav.getState().go;
-    const library: XmbItem = { id: "library", label: "Toute la collection", sub: String(all.length), icon: "shelf", open: () => go({ name: "library", platformId: "all" }) };
+    const library: XmbItem = { id: "library", label: "Toute la collection", sub: all.length > 1 ? `${all.length} jeux` : `${all.length} jeu`, icon: "shelf", open: () => go({ name: "library", platformId: "all" }) };
     const recent = folderOf("recent", "Ajoutés récemment", recentlyAdded(all, 30), { icon: "clock" });
     const favs = folderOf("favorites", "Favoris", orderFavorites(all.filter((g) => isFavorite(g, favorites)), favoriteOrder), { icon: "star" });
     const collectionItems = collections.filter((c) => !styles[c.id]?.decor).map((c) => folderOf(`collection:${c.id}`, c.name, gamesOf(c), { icon: "folder", color: c.color, raw: true }));
@@ -119,7 +119,7 @@ function useCategories(onSearch: () => void, onBackground: () => void, canCustom
       {
         id: "friends", label: "Amis", icon: "chat", items: [
           { id: "open-friends", label: "Amis", icon: "user", open: () => window.dispatchEvent(new Event("ibox:open-friends")) },
-          { id: "community", label: "Communauté", icon: "globe", open: () => go({ name: "community" }) },
+          { id: "community", label: "Communauté", icon: "community", open: () => go({ name: "community" }) },
         ],
       },
     ];

@@ -15,11 +15,12 @@ import { XmbHome } from "@/components/home/XmbHome";
 import { CollectionShowcase } from "@/components/home/CollectionShowcase";
 import { useAppTheme } from "@/theme/useAppTheme";
 import { playHomeTabSound } from "@/services/themePack";
-import { CUSTOMIZE_HOME, useHomeTab, usePadView } from "@/app/homeTab";
+import { CUSTOMIZE_HOME, HOME_TABS, useHomeTab, usePadView } from "@/app/homeTab";
+import { preloadable } from "@/app/preloadable";
 import { useCollections } from "@/services/extras";
 import type { Tile } from "@/services/homeTiles";
 import { WhatsNew } from "@/components/extras/WhatsNew";
-import { useMemo, useRef, useState, useEffect, type ReactNode } from "react";
+import { Suspense, useMemo, useRef, useState, useEffect, type ReactNode } from "react";
 import { useAttractMode } from "@/app/attract";
 import { useLibrary, countByPlatform, isFavorite, lastPlayed, orderFavorites, recentlyAdded } from "@/services/library";
 import { useSettings } from "@/services/settings";
@@ -45,6 +46,10 @@ import { useOffscreenPause } from "@/motion/offscreen";
 import { usePerformanceMode } from "@/services/performance";
 import { useSoftenedImage } from "@/art/soften";
 import { platformOnDevice } from "@/services/capabilities";
+import { PlatformsLogo } from "@/components/home/PlatformsLogo";
+
+// onglet Communauté : chargé à la demande, comme l'écran du même nom (`App`)
+const CommunityBody = preloadable(() => import("@/screens/CommunityScreen"), (m) => m.CommunityBody).Component;
 
 export function HomeScreen() {
   const games = useLibrary((s) => s.games);
@@ -111,12 +116,13 @@ export function HomeScreen() {
     return () => window.removeEventListener(CUSTOMIZE_HOME, open);
   }, [setTab]);
 
-  // LB / RB (Q / E) : onglets Accueil et Consoles
+  // LB / RB (Q / E) : onglets Accueil, Consoles et Communauté (en boucle)
   useEffect(() => {
     // en croix, LB / RB changent de catégorie (`XmbHome`)
     if (editing || !shown || (xmb && tab === "home")) return;
-    return input.onTab(() => {
-      const next = useHomeTab.getState().tab === "home" ? "consoles" : "home";
+    return input.onTab((delta) => {
+      const at = HOME_TABS.indexOf(useHomeTab.getState().tab);
+      const next = HOME_TABS[(at + delta + HOME_TABS.length) % HOME_TABS.length];
       playHomeTabSound(next);
       setTab(next);
       return "quiet";
@@ -148,7 +154,7 @@ export function HomeScreen() {
           { keys: ["Échap"], label: "Terminé" },
         ]
       : [
-          { keys: ["Q", "E"], label: xmb && tab === "home" ? "Catégorie" : "Accueil, Consoles" },
+          { keys: ["Q", "E"], label: xmb && tab === "home" ? "Catégorie" : "Accueil, Consoles, Communauté" },
           { keys: ["Entrée"], label: "Ouvrir" },
           ...(homeKind === "pad" && tab === "home" ? [{ keys: ["F"], label: padView === "plaza" ? "Retour au menu" : "La place" }] : []),
           ...(onGame
@@ -202,6 +208,16 @@ export function HomeScreen() {
     }
   };
 
+  // page affichée (la personnalisation ramène toujours la grille) et sens du glissement : la page
+  // arrive du côté de l'onglet choisi (ordre de `HOME_TABS`, Communauté tout à droite)
+  const page = editing ? "home" : tab;
+  const lastPage = useRef(page);
+  const slide = useRef<1 | -1>(1);
+  if (lastPage.current !== page) {
+    slide.current = HOME_TABS.indexOf(page) > HOME_TABS.indexOf(lastPage.current) ? 1 : -1;
+    lastPage.current = page;
+  }
+
   if (xmb && !editing && tab === "home") {
     return (
       <div className="h-full">
@@ -229,7 +245,9 @@ export function HomeScreen() {
     // jaquettes 3D des cases Jeu : une seule scène par-dessus la grille (sans gestes), même fondu en haut et en bas
     <JacketStageContext.Provider value>
     <div className="relative h-full">
-    <div ref={scroller} className="relative h-full overflow-x-hidden overflow-y-auto pb-8 [mask-image:linear-gradient(to_bottom,transparent_0,black_1.1rem,black_calc(100%-1.5rem),transparent)]">
+    {/* Consoles, écrans plus larges que le 21:9 : la page déborde de la scène jusqu'aux bords de l'écran
+        (contenu inchangé, marges égales) pour que le carrousel se fonde dans le décor (.ibox-stage-bleed) */}
+    <div ref={scroller} className={`relative h-full overflow-x-hidden overflow-y-auto pb-8 no-scrollbar [mask-image:linear-gradient(to_bottom,transparent_0,black_1.1rem,black_calc(100%-1.5rem),transparent)] ${page === "consoles" ? "-mx-[var(--stage-inset)] px-[var(--stage-inset)]" : ""}`}>
       <WhatsNew />
       <CollectionsHost />
       {orderingFavs && (
@@ -240,11 +258,11 @@ export function HomeScreen() {
           onSave={(ordered) => useSettings.getState().set("favoriteOrder", ordered.map((g) => g.id))}
         />
       )}
-      {/* Accueil ↔ Consoles : la page glisse du côté de l'onglet choisi (Consoles est à droite) */}
-      <AnimatePresence mode="popLayout" initial={false} custom={tab === "consoles" ? 1 : -1}>
+      {/* Accueil ↔ Consoles ↔ Communauté : la page glisse du côté de l'onglet choisi */}
+      <AnimatePresence mode="popLayout" initial={false} custom={slide.current}>
         <motion.div
-          key={tab === "consoles" && !editing ? "consoles" : "home"}
-          custom={tab === "consoles" ? 1 : -1}
+          key={page}
+          custom={slide.current}
           variants={{
             // transformation écrite en entier : animation native (voir `tf`, motion/tokens.ts)
             enter: (d: number) => (reduced ? { opacity: 0 } : { opacity: 0, transform: tf(d * 90, 0, 0.985) }),
@@ -255,8 +273,11 @@ export function HomeScreen() {
           animate="show"
           exit="leave"
         >
-          {tab === "consoles" && !editing ? (
+          {page === "consoles" ? (
             <ConsolesView />
+          ) : page === "community" ? (
+            // suspendu sur place au premier chargement : le reste de l'accueil ne s'efface pas
+            <Suspense fallback={null}><CommunityBody embedded /></Suspense>
           ) : (
             <HomeGrid renderTile={renderTile} editing={editing} onEditingChange={setEditing} />
           )}
@@ -310,7 +331,7 @@ function PlatformsTile({ onOpen, wide }: { onOpen: () => void; wide?: boolean })
       aria-label="iBox Platforms"
       className={`ibox-focusable ibox-lift group relative flex shrink-0 items-center gap-5 rounded-tile bg-[var(--brand)] text-[var(--brand-on)] shadow-[inset_0_0_0_var(--key-stroke-plus)_var(--key-line),0_6px_0_var(--key-line)] [--ring-radius:var(--radius-tile)] ${wide ? "w-full px-7 py-5" : "h-[11rem] w-[11rem] flex-col justify-center"}`}
     >
-      <img src="/logo.svg" alt="" draggable={false} className={`${wide ? "size-20" : "size-16"} drop-shadow-[0_4px_0_color-mix(in_srgb,var(--key-line)_25%,transparent)] transition-transform duration-500 ease-[var(--ease-spring)] group-hover:-rotate-6 group-hover:scale-110`} />
+      <PlatformsLogo className={`${wide ? "size-20" : "size-16"} drop-shadow-[0_4px_0_color-mix(in_srgb,var(--key-line)_25%,transparent)] transition-transform duration-500 ease-[var(--ease-spring)] group-hover:scale-110`} />
       <span className="font-display text-[1.25rem] font-semibold">iBox Platforms</span>
     </button>
   );
@@ -385,9 +406,14 @@ function LastAdventureTile({ game, label }: { game: Game; label: string }) {
         <motion.div
           animate={reduced ? undefined : { y: [0, -5, 0] }}
           transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-          // la jaquette grandit avec la case (taille libre), sans écraser le texte
-          className="shrink-0 [transform:rotateZ(-2deg)]"
-          style={{ width: tall ? "clamp(5.6rem, min(34cqh, 62cqw), 13rem)" : "clamp(5.6rem, min(26cqh, 30cqw), 11rem)" }}
+          // la jaquette grandit avec la case (taille libre), sans écraser le texte ; case large (21:9) :
+          // elle prend toute la hauteur libre au lieu de rester petite au milieu d'une grande zone vide
+          className={`shrink-0 [transform:rotateZ(-2deg)] ${tall ? "" : "h-full min-h-[7.5rem] self-end"}`}
+          style={
+            tall
+              ? { width: "clamp(5.6rem, min(34cqh, 62cqw), 13rem)" }
+              : { aspectRatio: String(platform.layout.coverAspect), maxWidth: "min(30cqw, 16rem)", maxHeight: `calc(min(30cqw, 16rem) / ${platform.layout.coverAspect})` }
+          }
         >
           <CoverImage game={game} className="shadow-lg" rounded="rounded-[0.7rem]" />
         </motion.div>

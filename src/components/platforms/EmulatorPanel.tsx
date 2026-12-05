@@ -11,6 +11,7 @@ import { useReducedMotion } from "@/app/shellState";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { isActive } from "./status";
+import { humanError } from "@/services/humanError";
 
 const STAGE_LABEL: Record<string, string> = {
   resolving: "Recherche de la dernière version officielle…",
@@ -46,7 +47,7 @@ export function EmulatorPanel({ info, requirements, onRequirementsChange }: { in
             iBox n'installe pas d'émulateur pour cette console. Ajoutez celui que vous utilisez déjà : iBox le reconnaîtra et l'associera.
           </p>
           <div className="mt-4">
-            <Button icon="gear" onClick={() => go({ name: "settings", category: "pc" })}>
+            <Button icon="gear" onClick={() => go({ name: "settings", category: "consoles" })}>
               Ajouter un émulateur
             </Button>
           </div>
@@ -144,7 +145,7 @@ function PackageCard({ pkg, info, recommended, current, alternative }: { pkg: Em
       if (ok) setMessage({ tone: "ok", text: ok });
       await Promise.all([load(), loadLauncher()]);
     } catch (e) {
-      setMessage({ tone: "bad", text: e instanceof Error ? e.message : String(e) });
+      setMessage({ tone: "bad", text: humanError(e) });
     } finally {
       setBusy(null);
     }
@@ -497,7 +498,7 @@ function Requirements({ info, items, onChange }: { info: ConsoleInfo; items: Req
                           setMsg((m) => ({ ...m, [r.id]: { ok: true, text: "Fichier importé." } }));
                           onChange();
                         } catch (e) {
-                          setMsg((m) => ({ ...m, [r.id]: { ok: false, text: e instanceof Error ? e.message : String(e) } }));
+                          setMsg((m) => ({ ...m, [r.id]: { ok: false, text: humanError(e) } }));
                         }
                       }}
                     >

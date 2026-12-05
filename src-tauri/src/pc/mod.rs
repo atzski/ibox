@@ -224,6 +224,13 @@ pub fn set_preferred(conn: &Connection, install_id: i64) -> Result<()> {
 /// Le jeu disparaît de la collection s'il n'en a plus aucune. Renvoie `true` dans ce cas.
 pub fn remove_install(conn: &mut Connection, install_id: i64) -> Result<bool> {
     let tx = conn.transaction()?;
+    let gone = drop_install(&tx, install_id)?;
+    tx.commit()?;
+    Ok(gone)
+}
+
+/// Retire une installation ; la fiche part avec elle si c'était la dernière (`true`).
+fn drop_install(tx: &rusqlite::Transaction, install_id: i64) -> Result<bool> {
     let (game_id, target): (i64, Option<String>) = tx
         .query_row("SELECT game_id, launch_target FROM pc_installs WHERE id = ?1", [install_id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?
@@ -238,7 +245,6 @@ pub fn remove_install(conn: &mut Connection, install_id: i64) -> Result<bool> {
         tx.execute("DELETE FROM game_files WHERE game_id = ?1 AND path = ?2 AND role = 'main'
                     AND (SELECT count(*) FROM game_files WHERE game_id = ?1 AND role = 'main') > 1", params![game_id, t])?;
     }
-    tx.commit()?;
     Ok(gone)
 }
 
@@ -431,6 +437,9 @@ pub struct SyncSummary {
     pub updated: usize,
     /// Jeux connus qui ne sont plus installés (gardés, marqués « non installé »).
     pub uninstalled: usize,
+    /// Jeux retirés de la collection : la source ne les voit plus et leur dossier
+    /// d'installation a été supprimé du disque (`install_deleted`).
+    pub removed: usize,
     /// Jeux possédés mais non installés, parmi ceux lus.
     pub not_installed: usize,
     /// Jeux de la Famille Steam, parmi ceux lus.
@@ -464,9 +473,20 @@ fn time_from_unix(secs: i64) -> Option<String> {
     Some(format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, (rem % 3600) / 60, rem % 60))
 }
 
+/// Le dossier d'installation a vraiment été supprimé : il est introuvable alors que le dossier
+/// qui le contenait est lisible. Un disque débranché (parent absent, ou point de montage vide
+/// hors de Windows) ne compte pas : ses jeux restent, marqués non installés.
+fn install_deleted(dir: &str) -> bool {
+    let dir = Path::new(dir);
+    let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) else { return false };
+    let readable = parent.is_dir() && (cfg!(windows) || std::fs::read_dir(parent).is_ok_and(|mut d| d.next().is_some()));
+    readable && std::fs::symlink_metadata(dir).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// Range les jeux vus chez une source dans la collection : ajoute les nouveaux,
-/// met à jour les connus, marque « non installés » ceux qui ont disparu. Rien
-/// n'est jamais supprimé ; un jeu masqué le reste.
+/// met à jour les connus, marque « non installés » ceux qui ont disparu. Un jeu que la
+/// source ne voit plus et dont le dossier d'installation a été supprimé quitte la
+/// collection (comme un jeu de console supprimé, `library::scan`) ; un jeu masqué le reste.
 pub fn sync_source(conn: &mut Connection, source: &str, entries: &[SourceEntry]) -> Result<SyncSummary> {
     let now = now_iso();
     let mut sum = SyncSummary {
@@ -529,20 +549,26 @@ pub fn sync_source(conn: &mut Connection, source: &str, entries: &[SourceEntry])
             }
         }
     }
-    // jeux connus de cette source qui ne sont plus vus : gardés, marqués non installés
+    // jeux connus de cette source qui ne sont plus vus : retirés si leur dossier a été
+    // supprimé du disque, sinon gardés et marqués non installés
     let seen: Vec<&str> = entries.iter().map(|e| e.external_id.as_str()).collect();
-    let mut stmt = tx.prepare("SELECT id, external_id FROM pc_installs WHERE source = ?1 AND installed = 1")?;
-    let gone: Vec<i64> = stmt
-        .query_map([source], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+    let mut stmt = tx.prepare("SELECT id, external_id, installed, install_dir FROM pc_installs WHERE source = ?1")?;
+    let unseen: Vec<(i64, bool, Option<String>)> = stmt
+        .query_map([source], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, Option<String>>(3)?)))?
         .filter_map(|r| r.ok())
-        .filter(|(_, ext)| !seen.contains(&ext.as_str()))
-        .map(|(id, _)| id)
+        .filter(|(_, ext, _, _)| !seen.contains(&ext.as_str()))
+        .map(|(id, _, installed, dir)| (id, installed, dir))
         .collect();
     drop(stmt);
-    for id in &gone {
-        tx.execute("UPDATE pc_installs SET installed = 0 WHERE id = ?1", [id])?;
+    for (id, installed, dir) in &unseen {
+        if dir.as_deref().is_some_and(install_deleted) {
+            drop_install(&tx, *id)?;
+            sum.removed += 1;
+        } else if *installed {
+            tx.execute("UPDATE pc_installs SET installed = 0 WHERE id = ?1", [id])?;
+            sum.uninstalled += 1;
+        }
     }
-    sum.uninstalled = gone.len();
     let mut stmt = tx.prepare(
         "SELECT DISTINCT g.id FROM games g JOIN pc_installs i ON i.game_id = g.id
          WHERE i.source = ?1 AND g.meta_fetched_at IS NULL ORDER BY g.id",
@@ -808,6 +834,20 @@ pub mod commands {
     pub fn pc_set_steam_folder(app: AppHandle, folder: PathBuf) -> Res<()> {
         let file = app.path().app_data_dir().map_err(|e| e.to_string())?.join("steam-folder.txt");
         steam::set_manual_root(&file, folder)
+    }
+
+    /// Dossier choisi comme dossier de jeux : s'il s'agit de Steam (son dossier ou une
+    /// bibliothèque), il est rangé comme tel et `Some(« root » | « library »)` est rendu ;
+    /// `None` pour un dossier ordinaire, à analyser comme les autres.
+    #[tauri::command]
+    pub fn pc_add_steam_folder(app: AppHandle, path: PathBuf) -> Res<Option<&'static str>> {
+        let Some(kind) = steam::classify(&path) else { return Ok(None) };
+        let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        steam::add_folder(&kind, &dir.join("steam-libraries.txt"), &dir.join("steam-folder.txt"))?;
+        Ok(Some(match kind {
+            steam::SteamFolder::Root(_) => "root",
+            steam::SteamFolder::Library(_) => "library",
+        }))
     }
 
     #[tauri::command]
@@ -1129,7 +1169,8 @@ mod tests {
         SourceEntry {
             external_id: id.into(),
             title: title.into(),
-            install_dir: Some(format!("G:/SteamLibrary/steamapps/common/{title}")),
+            // bibliothèque sur un disque absent (un vrai G:\SteamLibrary existe parfois sur la machine de test)
+            install_dir: Some(std::env::temp_dir().join("ibox-disque-absent").join("steamapps").join("common").join(title).to_string_lossy().into()),
             installed,
             launch_target: format!("steam://rungameid/{id}"),
             shortcut_args: None,
@@ -1265,7 +1306,7 @@ mod tests {
         let again = sync_source(&mut conn, "steam", &[entry("1966720", "Lethal Company", true)]).unwrap();
         assert_eq!(again.new_game_ids, vec![first.new_game_ids[1]]);
         let games = repo::list_games(&conn).unwrap();
-        assert_eq!(games.iter().filter(|g| g.platform_id == "pc").count(), 2, "rien n'est supprimé");
+        assert_eq!(games.iter().filter(|g| g.platform_id == "pc").count(), 2, "dossier sur un disque absent : rien n'est supprimé");
 
         let lethal = games.iter().find(|g| g.title == "Lethal Company").unwrap();
         assert_eq!(lethal.last_played_at.as_deref(), Some("2026-10-09T13:12:37Z"));
@@ -1282,6 +1323,34 @@ mod tests {
         set_hidden(&conn, inst[0].id, true).unwrap();
         sync_source(&mut conn, "steam", &[entry("1966720", "Lethal Company", true)]).unwrap();
         assert!(installs(&conn, lethal.id).unwrap()[0].hidden);
+    }
+
+    #[test]
+    fn jeu_supprime_du_disque_retire_disque_debranche_garde() {
+        let lib = std::env::temp_dir().join(format!("ibox-pc-suppr-{}", std::process::id()));
+        let common = lib.join("steamapps").join("common");
+        std::fs::create_dir_all(common.join("Garde")).unwrap();
+        // un autre jeu reste dans le dossier : hors de Windows, un dossier vide peut être un
+        // point de montage d'un disque débranché, ses jeux ne sont alors pas retirés
+        std::fs::create_dir_all(common.join("Autre jeu")).unwrap();
+        let at = |id: &str, title: &str, dir: std::path::PathBuf| SourceEntry { install_dir: Some(dir.to_string_lossy().into()), ..entry(id, title, true) };
+        let mut conn = db::open_in_memory().unwrap();
+        let first = sync_source(&mut conn, "steam", &[
+            at("1", "Supprimé", common.join("Supprimé")),
+            at("2", "Garde", common.join("Garde")),
+            at("3", "Disque débranché", lib.join("absent").join("steamapps").join("common").join("X")),
+        ]).unwrap();
+        assert_eq!(first.added, 3);
+        // plus aucun ne vu : « Supprimé » n'a plus de dossier (son parent existe) ; « Garde » a
+        // encore le sien ; le troisième est sur un disque absent
+        let second = sync_source(&mut conn, "steam", &[]).unwrap();
+        assert_eq!((second.removed, second.uninstalled), (1, 2));
+        let titles: Vec<String> = repo::list_games(&conn).unwrap().into_iter().filter(|g| g.platform_id == "pc").map(|g| g.title).collect();
+        assert!(!titles.contains(&"Supprimé".to_string()) && titles.len() == 2, "{titles:?}");
+        // un jeu déjà marqué non installé, puis supprimé, part au passage suivant
+        std::fs::remove_dir_all(common.join("Garde")).unwrap();
+        assert_eq!(sync_source(&mut conn, "steam", &[]).unwrap().removed, 1);
+        std::fs::remove_dir_all(&lib).unwrap();
     }
 
     #[test]

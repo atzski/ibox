@@ -1,14 +1,17 @@
 import { useEffect, type RefObject } from "react";
 import { useReducedMotion } from "@/app/shellState";
 
-/** Largeur du fondu sur un bord (px). */
-const FADE = 48;
+/**
+ * Largeur du fondu sur un bord. 48 px fixes se voyaient comme une bande coupée sur la console du
+ * bord (case Consoles de l'accueil) : un fondu plus long, borné à un dixième de la rangée.
+ */
+const FADE = "min(5rem, 10%)";
 
 /** Masque d'une rangée : fondu seulement du côté où il reste du contenu caché. */
 export function rowMask(left: boolean, right: boolean): string {
   if (!left && !right) return "";
-  const a = left ? `transparent 0, black ${FADE}px` : "black 0";
-  const b = right ? `black calc(100% - ${FADE}px), transparent 100%` : "black 100%";
+  const a = left ? `transparent 0, black ${FADE}` : "black 0";
+  const b = right ? `black calc(100% - ${FADE}), transparent 100%` : "black 100%";
   return `linear-gradient(to right, ${a}, ${b})`;
 }
 
@@ -42,20 +45,30 @@ export function useScrollRow(ref: RefObject<HTMLElement | null>, enabled = true)
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
 
-    // défilement doux vers une cible, cumulée d'un cran de molette à l'autre
+    // défilement doux vers une cible, cumulée d'un cran de molette à l'autre. Le défilement se pose
+    // au pixel près : une cible à moins d'un pixel n'était jamais atteinte (119 pour 120), la boucle
+    // tournait sans fin et ramenait la rangée en arrière à chaque glissé au pavé tactile ou au doigt.
+    // Elle s'arrête donc dès que la rangée ne bouge plus, et tout geste de l'utilisateur l'interrompt.
     let target: number | null = null;
     let glide = 0;
+    const stop = () => {
+      target = null;
+      cancelAnimationFrame(glide);
+      glide = 0;
+    };
     const step = () => {
       glide = 0;
       if (target === null) return;
       const d = target - el.scrollLeft;
+      const before = el.scrollLeft;
       if (Math.abs(d) < 1) { el.scrollLeft = target; target = null; return; }
-      el.scrollLeft += d * 0.28;
+      el.scrollLeft += Math.sign(d) * Math.max(1, Math.abs(d) * 0.28);
+      if (el.scrollLeft === before) { target = null; return; }
       glide = requestAnimationFrame(step);
     };
     const onWheel = (e: WheelEvent) => {
       // geste déjà horizontal (pavé tactile) : le navigateur s'en charge
-      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) { stop(); return; }
       // seulement les crans de molette : un glissement vertical au pavé tactile (petits pas
       // continus) fait défiler la page, jamais la rangée sous le curseur
       if (!isWheelNotch(e)) return;
@@ -75,6 +88,7 @@ export function useScrollRow(ref: RefObject<HTMLElement | null>, enabled = true)
     paint();
     el.addEventListener("scroll", schedule, { passive: true });
     el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("pointerdown", stop);
     const ro = new ResizeObserver(schedule);
     ro.observe(el);
     // contenu qui change (consoles ajoutées, jaquettes chargées) : la largeur à défiler change aussi
@@ -83,6 +97,7 @@ export function useScrollRow(ref: RefObject<HTMLElement | null>, enabled = true)
     return () => {
       el.removeEventListener("scroll", schedule);
       el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("pointerdown", stop);
       ro.disconnect();
       mo.disconnect();
       cancelAnimationFrame(frame);

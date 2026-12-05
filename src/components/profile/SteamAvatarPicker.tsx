@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/Button";
 import { useGameSearch } from "./useGameSearch";
 import { CatalogHits } from "./BannerFromGame";
+import { humanError } from "@/services/humanError";
 
 type Hit = { id: number; name: string };
 type Artwork = { url: string; thumb: string };
@@ -36,7 +37,7 @@ export function SteamAvatarPicker({ games, onChoose, riotPortraits }: { games: G
     if (busy) return;
     setBusy(true);
     setStatus("");
-    try { await action(); } catch (e) { setStatus(String(e)); } finally { setBusy(false); }
+    try { await action(); } catch (e) { setStatus(humanError(e)); } finally { setBusy(false); }
   }
   return (
     <section className="mb-4 space-y-3 rounded-xl bg-cream-deep p-4">

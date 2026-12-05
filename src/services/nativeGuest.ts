@@ -234,6 +234,7 @@ export class H264Renderer {
   private totalMs: number[] = [];
   private paintMs: number[] = [];
   private gl: ((img: VideoFrame) => void) | null = null;
+  private ctx2d: CanvasRenderingContext2D | null = null;
   private stats: DecodeStats = { received: 0, decoded: 0, dropped: 0, errors: 0, keyframeRequests: 0, decodeMedianMs: null, decodeMaxMs: null, totalMedianMs: null, codec: null, paintMedianMs: null, lastError: null, decoder: "auto", width: 0, height: 0 };
   /** Correspondance horloge Rust (µs depuis le début) → `performance.now()`, fixée à la 1re image. */
   private clockOffset: number | null = null;
@@ -320,7 +321,10 @@ export class H264Renderer {
       if (this.paintMs.length > 600) this.paintMs.shift();
     };
     if (this.paint === "2d") {
-      this.canvas.getContext("2d")?.drawImage(img, 0, 0);
+      // contexte désynchronisé et opaque : l'image part à l'écran sans attendre la composition
+      // de la page (Chromium), au lieu d'une image d'écran plus tard
+      this.ctx2d ??= this.canvas.getContext("2d", { alpha: false, desynchronized: true });
+      this.ctx2d?.drawImage(img, 0, 0);
     } else if (this.paint === "webgl") {
       this.gl ??= webglPainter(this.canvas);
       this.gl?.(img);
@@ -403,7 +407,49 @@ export async function report(data: unknown) {
   await invoke("remote_play_webcodecs_report", { report: data }).catch(() => undefined);
 }
 
-// ——— Session d'invité native (Steam Deck), même interface que `GuestSession` ———
+// ——— Choix de l'invité ———
+
+export type GuestEngine = "native" | "webview";
+
+/** Forçage pour un essai : `localStorage["ibox.remotePlay.guestEngine"] = "webview" | "native"`. */
+const ENGINE_KEY = "ibox.remotePlay.guestEngine";
+let engineProbe: Promise<GuestEngine> | null = null;
+let engineKnown: GuestEngine | null = null;
+
+/**
+ * Invité à utiliser sur cet appareil. Natif (str0m dans `iBox.exe` + WebCodecs) dès que le
+ * WebView décode le H.264 par WebCodecs : le trafic passe alors par le même programme que l'hôte,
+ * déjà autorisé par le pare-feu, avec IPv6 et un diagnostic précis en cas d'échec. Sinon (éditions
+ * N de Windows sans Media Feature Pack, WebView trop ancien) : WebRTC du WebView.
+ */
+export function guestEngine(linux: boolean): Promise<GuestEngine> {
+  if (linux) return Promise.resolve("native"); // WebKitGTK n'a pas de WebRTC
+  engineProbe ??= (async (): Promise<GuestEngine> => {
+    try {
+      const forced = localStorage.getItem(ENGINE_KEY);
+      if (forced === "native" || forced === "webview") return forced;
+    } catch {
+      /* stockage indisponible */
+    }
+    if (typeof VideoDecoder === "undefined" || typeof EncodedVideoChunk === "undefined") return "webview";
+    for (const codec of [PROBE_CODECS.high51, PROBE_CODECS.high, PROBE_CODECS.main]) {
+      try {
+        if ((await VideoDecoder.isConfigSupported({ codec, optimizeForLatency: true })).supported) return "native";
+      } catch {
+        /* profil refusé : suivant */
+      }
+    }
+    return "webview";
+  })().then((e) => (engineKnown = e));
+  return engineProbe;
+}
+
+/** Résultat déjà connu (sondé plus tôt), sans attendre. */
+export function knownGuestEngine(linux: boolean): GuestEngine | null {
+  return linux ? "native" : engineKnown;
+}
+
+// ——— Session d'invité native (Steam Deck, puis Windows), même interface que `GuestSession` ———
 
 /**
  * Son de l'hôte : paquets Opus décodés par `AudioDecoder`, joués par un `AudioContext` avec une
@@ -414,8 +460,13 @@ export class OpusPlayer {
   private decoder: AudioDecoder | null = null;
   private next = 0;
   private timestamp = 0;
-  /** Avance de lecture (s) : assez pour absorber la gigue du réseau, assez peu pour rester réactif. */
-  static readonly LEAD = 0.06;
+  /** Avance de lecture de départ (s) : assez peu pour rester réactif. */
+  static readonly LEAD = 0.04;
+  /** Avance maximale (s) : atteinte seulement sur un réseau qui hoquette. */
+  static readonly MAX_LEAD = 0.12;
+  /** Avance courante : grandit à chaque trou (paquet arrivé trop tard), redescend doucement. */
+  private lead = OpusPlayer.LEAD;
+  private steady = 0;
 
   push(data: Uint8Array) {
     if (typeof AudioDecoder === "undefined") return;
@@ -446,8 +497,19 @@ export class OpusPlayer {
     src.buffer = buf;
     src.connect(ctx.destination);
     const now = ctx.currentTime;
-    // retard accumulé ou trou : on repart avec l'avance de base
-    if (this.next < now || this.next > now + 4 * OpusPlayer.LEAD) this.next = now + OpusPlayer.LEAD;
+    if (this.next < now) {
+      // trou (gigue) : un peu plus d'avance, pour ne pas craquer à nouveau
+      this.lead = Math.min(OpusPlayer.MAX_LEAD, this.lead + 0.02);
+      this.steady = 0;
+      this.next = now + this.lead;
+    } else if (this.next > now + 3 * OpusPlayer.MAX_LEAD) {
+      // retard accumulé (onglet en veille, horloges qui dérivent) : on rattrape d'un coup
+      this.next = now + this.lead;
+    } else if (++this.steady > 500 && this.lead > OpusPlayer.LEAD) {
+      // 10 s sans trou : on regagne 10 ms de réactivité
+      this.lead -= 0.01;
+      this.steady = 0;
+    }
     src.start(this.next);
     this.next += buf.duration;
   }
@@ -479,6 +541,24 @@ export interface NativeStats {
   loss: number | null;
   frames: number;
   gaps: number;
+  peerPackets?: number;
+  reconnects?: number;
+}
+
+export type NatKind = "noResponse" | "open" | "consistent" | "symmetric";
+
+/** Réseau de l'invité natif (`run::Network` côté Rust). */
+export interface GuestNetwork {
+  natV4: NatKind | null;
+  natV6: NatKind | null;
+  ipv6: boolean;
+  hostIpv6: boolean;
+}
+
+export interface GuestDiagnosis {
+  network: GuestNetwork | null;
+  /** Paquets reçus de l'hôte (0 : rien ne nous parvient). */
+  peerPackets: number | null;
 }
 
 /**
@@ -498,7 +578,11 @@ export class NativeGuestSession {
   private offer = "";
   private answer = "";
   private tracker: import("./remotePlayGuest").LatencyTracker | null = null;
+  private dropTimer = 0;
+  private core: typeof import("@tauri-apps/api/core") | null = null;
   connected = false;
+  /** Délai laissé au lien pour se rétablir après une coupure. */
+  static readonly RECONNECT_MS = 5000;
   onHostGone?: () => void;
   onConnection?: (connected: boolean) => void;
 
@@ -522,7 +606,9 @@ export class NativeGuestSession {
 
   /** Répond à l'offre : réponse SDP (candidats inclus) à transmettre par la signalisation. */
   async accept(offer: string): Promise<string> {
-    const { Channel } = await import("@tauri-apps/api/core");
+    const core = await import("@tauri-apps/api/core");
+    this.core = core;
+    const { Channel } = core;
     const { decodeHost, LatencyTracker } = await import("./remotePlayGuest");
     const tracker = new LatencyTracker();
     this.tracker = tracker;
@@ -546,13 +632,22 @@ export class NativeGuestSession {
         } else if (msg?.type === "rumble") this.onRumble?.(msg.pad, msg.large, msg.small);
         else if (msg?.type === "timing") tracker.timing(msg, performance.timeOrigin + performance.now());
       } else if (f.kind === Kind.Connected) {
+        window.clearTimeout(this.dropTimer);
+        this.dropTimer = 0;
         this.connected = true;
+        // reprise après une coupure : l'horloge des pongs repart de maintenant
+        this.lastPong = this.lastPong && performance.now();
         this.onConnection?.(true);
         this.startPings();
       } else if (f.kind === Kind.Disconnected) {
         this.connected = false;
         this.onConnection?.(false);
-        if (!this.closed) this.onHostGone?.();
+        // coupure passagère (Wi-Fi, changement de borne) : str0m peut rétablir le lien ; la session
+        // ne se termine que s'il reste coupé
+        window.clearTimeout(this.dropTimer);
+        this.dropTimer = window.setTimeout(() => {
+          if (!this.connected && !this.closed) this.onHostGone?.();
+        }, NativeGuestSession.RECONNECT_MS);
       }
     };
     this.offer = offer;
@@ -570,8 +665,20 @@ export class NativeGuestSession {
 
   send(channel: "input" | "control", data: Uint8Array<ArrayBuffer>): boolean {
     if (!this.connected) return false;
-    void this.invoke("remote_play_native_guest_send", { channel, bytes: Array.from(data) }).catch(() => undefined);
+    // corps binaire brut : pas de tableau JSON à construire et relire à chaque message
+    const send = (core: typeof import("@tauri-apps/api/core")) => core.invoke("remote_play_native_guest_input", data, { headers: { channel } }).catch(() => undefined);
+    if (this.core) void send(this.core);
+    else void import("@tauri-apps/api/core").then(send);
     return true;
+  }
+
+  /** Ce que l'invité sait de son réseau (NAT, IPv6) et paquets reçus de l'hôte. */
+  async diagnosis(): Promise<GuestDiagnosis> {
+    const [net, stats] = await Promise.all([
+      this.invoke<GuestNetwork | null>("remote_play_native_guest_network").catch(() => null),
+      this.invoke<NativeStats | null>("remote_play_native_guest_stats").catch(() => null),
+    ]);
+    return { network: net, peerPackets: stats?.peerPackets ?? null };
   }
 
   private startPings() {
@@ -628,6 +735,7 @@ export class NativeGuestSession {
   close() {
     this.closed = true;
     window.clearInterval(this.pingTimer);
+    window.clearTimeout(this.dropTimer);
     this.renderer.close();
     this.audio.close();
     void this.invoke("remote_play_native_guest_stop").catch(() => undefined);

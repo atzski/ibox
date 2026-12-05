@@ -1,7 +1,6 @@
 import { uiLocale } from "@/i18n";
-import { saved } from "@/services/saved";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { isLinux, usePlatform } from "@/services/platform";
+import { usePlatform } from "@/services/platform";
 import { useLibrary } from "@/services/library";
 import { useSettings } from "@/services/settings";
 import { formatBytes, metadataApi, type MetadataStatus, type ProviderId } from "@/services/metadata";
@@ -9,6 +8,8 @@ import { relativeDay } from "@/domain/text";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
+import { openLink } from "@/services/links";
+import { humanError } from "@/services/humanError";
 
 const SOURCES: { id: ProviderId; name: string; provides: string; credit: string }[] = [
   {
@@ -68,8 +69,6 @@ export function MetadataPanel() {
   const autoFetch = useSettings((s) => s.autoFetchMetadata);
   const set = useSettings((s) => s.set);
   const [status, setStatus] = useState<MetadataStatus | null>(null);
-  const [key, setKey] = useState("");
-  const [savingKey, setSavingKey] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -103,25 +102,9 @@ export function MetadataPanel() {
       return true;
     } catch (e) {
       sound.play("error");
-      setMessage({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+      setMessage({ tone: "error", text: humanError(e) });
       return false;
     }
-  };
-
-  const saveKey = async () => {
-    setSavingKey(true);
-    const ok = await run(async () => {
-      await metadataApi.setKey("steamgriddb", key);
-      setKey("");
-    }, isLinux() ? "Clé vérifiée et enregistrée sur cet appareil." : "Clé vérifiée et enregistrée dans le Gestionnaire d'identifiants Windows.");
-    setSavingKey(false);
-    if (ok) saved();
-    // les jeux encore sans jaquette sont relancés aussitôt (jaquette, fond, logo)
-    const missing = useLibrary
-      .getState()
-      .games.filter((g) => g.dbId !== undefined && !(g.media ?? []).some((m) => m.kind === "front" || m.kind === "full"))
-      .map((g) => g.dbId!);
-    if (missing.length) void fetchMetadata(missing);
   };
 
   const refs = (status?.sources ?? []).filter((s) => !s.id.startsWith("libretro-thumbs"));
@@ -146,33 +129,14 @@ export function MetadataPanel() {
             onToggle={(v) => set("metadataProviders", { ...providers, [s.id]: v })}
           >
             {s.id === "steamgriddb" && (
-              <div className="mt-3">
+              // la clé se règle avec les autres comptes : Vous › Services connectés
+              <div className="mt-3 flex flex-wrap items-center gap-3">
                 {status?.steamgriddbKey ? (
-                  <div className="flex items-center gap-3">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-mint-soft px-3 py-1 text-[0.8rem] font-bold text-mint-deep">
-                      <Icon name="key" size="1em" /> {isLinux() ? "Clé enregistrée sur cet appareil" : "Clé enregistrée (coffre Windows)"}
-                    </span>
-                    <Button cue="back" onClick={() => void run(() => metadataApi.deleteKey("steamgriddb"), "Clé supprimée.")}>
-                      Supprimer
-                    </Button>
-                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-mint-soft px-3 py-1 text-[0.8rem] font-bold text-mint-deep">
+                    <Icon name="key" size="1em" /> Clé enregistrée
+                  </span>
                 ) : (
-                  <div className="flex items-center gap-2">
-                    <input
-                      data-focusable
-                      type="password"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={key}
-                      onChange={(e) => setKey(e.target.value)}
-                      placeholder="Clé API SteamGridDB"
-                      aria-label="Clé API SteamGridDB"
-                      className="h-10 min-w-0 flex-1 rounded-full bg-white px-4 font-mono text-[0.85rem] text-ink outline-none focus:ring-2 focus:ring-[var(--accent)]"
-                    />
-                    <Button variant="primary" icon="key" disabled={!key.trim() || savingKey} onClick={() => void saveKey()}>
-                      {savingKey ? "Vérification…" : "Enregistrer"}
-                    </Button>
-                  </div>
+                  <Button icon="key" onClick={() => openLink({ kind: "settings", category: "services" })}>Ajouter la clé</Button>
                 )}
               </div>
             )}

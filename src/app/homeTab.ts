@@ -1,7 +1,10 @@
 import { create } from "zustand";
 
-/** Onglet de l'accueil : vos cases, ou toutes les consoles (LB / RB, icônes de la barre du haut). */
-export type HomeTab = "home" | "consoles";
+/** Onglet de l'accueil : vos cases, toutes les consoles, ou la Communauté (LB / RB, icônes de la barre du haut). */
+export type HomeTab = "home" | "consoles" | "community";
+
+/** Ordre des onglets, de gauche à droite (pastille de la barre du haut, LB / RB, sens du glissement). */
+export const HOME_TABS: readonly HomeTab[] = ["home", "consoles", "community"];
 
 export const useHomeTab = create<{
   tab: HomeTab;

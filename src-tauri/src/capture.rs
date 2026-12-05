@@ -448,6 +448,16 @@ pub fn captures_list(app: AppHandle) -> Result<Vec<Capture>, String> {
     Ok(list)
 }
 
+/// Dernière capture d'écran (PNG) prise pendant une partie de ce jeu (écran de conflit des
+/// sauvegardes).
+pub fn latest_for_game(app: &AppHandle, title: &str) -> Option<PathBuf> {
+    let d = dir(app).ok()?;
+    fs::read_dir(&d).ok()?.flatten().filter_map(|e| describe(&e.path()))
+        .filter(|c| c.kind == "screenshot" && c.name.ends_with(".png") && c.game.as_deref() == Some(title))
+        .max_by_key(|c| c.at)
+        .map(|c| d.join(c.name))
+}
+
 #[tauri::command]
 pub fn captures_read(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
     if !valid_name(&name) { return Err("Capture inconnue.".into()); }
@@ -815,21 +825,54 @@ pub async fn community_share(app: AppHandle, name: String, caption: Option<Strin
         return Err(bad("Les clips ne se partagent pas dans la Communauté pour le moment : seules les images sont acceptées."));
     }
     let bytes = read_bytes(&app, &name).map_err(|e| bad(&e))?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let bytes = if capture.kind == "screenshot" { shareable_png(&bytes).unwrap_or(bytes) } else { bytes };
-        let thumb = thumbnail(&bytes);
-        let clip = |s: &str, n: usize| s.chars().take(n).collect::<String>();
-        let mut meta = vec![("kind", capture.kind.clone())];
-        if let Some(g) = &capture.game { meta.push(("game", clip(g, 160))); }
-        if let Some(p) = &capture.platform_id { meta.push(("platform", clip(p, 40))); }
-        if let Some(c) = caption.as_deref().map(str::trim).filter(|c| !c.is_empty()) { meta.push(("caption", clip(c, 200))); }
-        // amis mentionnés dans la légende : identifiants seulement (36 caractères hexadécimaux et tirets)
-        let ids: Vec<String> = mentions.unwrap_or_default().into_iter()
-            .filter(|id| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
-            .take(10).collect();
-        if !ids.is_empty() { meta.push(("mentions", ids.join(","))); }
-        crate::inetbox::upload_share(&meta, bytes, thumb)
-    }).await.map_err(|_| bad("Partage interrompu."))?
+    let post = Post { game: capture.game, platform: capture.platform_id, caption, mentions };
+    tauri::async_runtime::spawn_blocking(move || upload_screenshot(bytes, post)).await.map_err(|_| bad("Partage interrompu."))?
+}
+
+/// Ce qui accompagne une image publiée : jeu, console, légende et amis mentionnés.
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct Post {
+    game: Option<String>,
+    platform: Option<String>,
+    caption: Option<String>,
+    mentions: Option<Vec<String>>,
+}
+
+/// Réduit, ajoute la miniature et envoie une image PNG à iNetbox (limites du serveur inchangées).
+fn upload_screenshot(bytes: Vec<u8>, post: Post) -> Result<Value, crate::inetbox::Error> {
+    let bytes = shareable_png(&bytes).unwrap_or(bytes);
+    let thumb = thumbnail(&bytes);
+    let clip = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    let mut meta = vec![("kind", "screenshot".to_string())];
+    if let Some(g) = post.game.as_deref().map(str::trim).filter(|g| !g.is_empty()) { meta.push(("game", clip(g, 160))); }
+    // console : même forme que le serveur (minuscules, chiffres, - et _), sinon ignorée
+    if let Some(p) = post.platform.filter(|p| !p.is_empty() && p.len() <= 40 && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')) {
+        meta.push(("platform", p));
+    }
+    if let Some(c) = post.caption.as_deref().map(str::trim).filter(|c| !c.is_empty()) { meta.push(("caption", clip(c, 200))); }
+    // amis mentionnés dans la légende : identifiants seulement (36 caractères hexadécimaux et tirets)
+    let ids: Vec<String> = post.mentions.unwrap_or_default().into_iter()
+        .filter(|id| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+        .take(10).collect();
+    if !ids.is_empty() { meta.push(("mentions", ids.join(","))); }
+    crate::inetbox::upload_share(&meta, bytes, thumb)
+}
+
+/// Publication composée dans la Communauté (capture annotée, dessins et GIF aplatis) :
+/// PNG brut dans le corps, le reste en JSON (ASCII) dans l'en-tête `x-post`.
+#[tauri::command]
+pub async fn community_share_image(request: tauri::ipc::Request<'_>) -> Result<Value, crate::inetbox::Error> {
+    let bad = |m: &str| crate::inetbox::Error::new("INVALID_INPUT", m);
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err(bad("Image manquante.")) };
+    // mêmes contrôles que le serveur : un PNG de 8 Mo au plus
+    if bytes.len() < 16 || bytes.len() > 8 * 1024 * 1024 { return Err(bad("Image trop lourde (8 Mo au plus).")); }
+    if !bytes.starts_with(&[0x89, b'P', b'N', b'G']) { return Err(bad("Format d'image invalide.")); }
+    let post: Post = request.headers().get("x-post").and_then(|v| v.to_str().ok())
+        .map(|v| serde_json::from_str(v).map_err(|_| bad("Publication invalide.")))
+        .transpose()?.unwrap_or_default();
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || upload_screenshot(bytes, post)).await.map_err(|_| bad("Partage interrompu."))?
 }
 
 /// Image d'un partage (ou sa miniature), lue d'abord dans le cache disque.
@@ -868,6 +911,18 @@ mod tests {
         let lit = rgb.iter().filter(|v| **v > 8).count();
         println!("WGC : {w}×{h}, {} % d'octets non noirs", lit * 100 / rgb.len());
         assert!(lit > 0, "image entièrement noire");
+    }
+
+    #[test]
+    fn publication_composee_lue_depuis_l_en_tete() {
+        // l'interface échappe tout caractère non ASCII (en-tête HTTP) : la légende revient intacte
+        let u = "\\u";
+        let json = format!(r#"{{"caption":"Quel moment {u}00e9pique {u}d83d{u}dd25","game":"Zelda","mentions":["x"]}}"#);
+        let post: Post = serde_json::from_str(&json).unwrap();
+        assert_eq!(post.caption.as_deref(), Some("Quel moment épique 🔥"));
+        assert_eq!(post.game.as_deref(), Some("Zelda"));
+        let empty: Post = serde_json::from_str("{}").unwrap();
+        assert!(empty.caption.is_none() && empty.platform.is_none());
     }
 
     #[test]

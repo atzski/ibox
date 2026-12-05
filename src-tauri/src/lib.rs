@@ -58,6 +58,7 @@ pub mod crash;
 pub mod toast;
 pub mod webview_memory;
 pub mod remote_play;
+pub mod saves;
 pub mod smartconfig;
 mod achievements;
 #[cfg(mobile)]
@@ -147,6 +148,7 @@ pub fn run() {
             let state = lib_cmd::LibraryState::open(app.handle())?;
             if let Ok(dir) = app.path().app_data_dir() {
                 pc::steam::load_manual_root(&dir.join("steam-folder.txt"));
+                pc::steam::load_extra_libraries(&dir.join("steam-libraries.txt"));
                 pc::epic::load_manual_dir(&dir.join("epic-folder.txt"));
             }
             app.manage(state);
@@ -255,7 +257,6 @@ pub fn run() {
             smartconfig::commands::smartconfig_restore,
             smartconfig::commands::smartconfig_history,
             smartconfig::commands::smartconfig_cache_clear,
-            smartconfig::commands::smartconfig_feedback,
             smartconfig::commands::smartconfig_sheet,
             smartconfig::commands::smartconfig_sheet_check,
             smartconfig::commands::smartconfig_sheet_withdraw,
@@ -271,6 +272,7 @@ pub fn run() {
             plugins::plugins_list,
             plugins::plugins_install,
             plugins::plugins_set_enabled,
+            plugins::plugins_grant,
             plugins::plugins_uninstall,
             plugins::plugins_open_screen,
             plugins::plugins_look,
@@ -292,6 +294,7 @@ pub fn run() {
             capture::captures_delete,
             capture::captures_folder,
             capture::community_share,
+            capture::community_share_image,
             capture::community_media,
             remote_play::remote_play_config,
             remote_play::remote_play_set_config,
@@ -304,6 +307,10 @@ pub fn run() {
             remote_play::remote_play_host_stats,
             remote_play::guest::remote_play_native_guest_start,
             remote_play::guest::remote_play_native_guest_send,
+            remote_play::guest::remote_play_native_guest_input,
+            remote_play::guest::remote_play_native_guest_network,
+            remote_play::firewall::remote_play_firewall_status,
+            remote_play::firewall::remote_play_firewall_allow,
             remote_play::guest::remote_play_native_guest_keyframe,
             remote_play::guest::remote_play_native_guest_candidate,
             remote_play::guest::remote_play_native_guest_stats,
@@ -388,6 +395,10 @@ pub fn run() {
             wallpaper::home_wallpaper_from_url,
             wallpaper::home_wallpaper_read,
             wallpaper::home_wallpaper_clear,
+            wallpaper::collection_wallpaper_set,
+            wallpaper::collection_wallpaper_from_url,
+            wallpaper::collection_wallpaper_read,
+            wallpaper::collection_wallpaper_clear,
             theme_pack::theme_pack_install,
             theme_pack::theme_pack_list,
             theme_pack::theme_pack_read,
@@ -397,9 +408,11 @@ pub fn run() {
             home_share::home_share_export,
             home_share::home_share_read,
             home_share::home_share_apply,
+            home_share::home_share_note_before,
             home_share::home_share_backups,
             home_share::home_share_before,
             home_share::home_share_restore,
+            home_share::home_share_restore_shelf,
             home_share::home_share_forget,
             home_share::home_share_reveal,
             menu_music::menu_music_set,
@@ -415,6 +428,7 @@ pub fn run() {
             pc::commands::pc_connectors,
             pc::commands::pc_running_game,
             pc::commands::pc_set_steam_folder,
+            pc::commands::pc_add_steam_folder,
             pc::commands::pc_set_epic_folder,
             pc::commands::pc_add_manual,
             pc::commands::pc_installs,
@@ -488,9 +502,25 @@ pub fn run() {
             library::extras::collection_delete,
             library::extras::collections_reorder,
             library::extras::collection_set_game,
-            library::extras::saves_list,
-            library::extras::saves_backup,
-            library::extras::saves_reveal,
+            saves::commands::saves_list,
+            saves::commands::saves_backup,
+            saves::commands::saves_restore,
+            saves::commands::saves_delete,
+            saves::commands::saves_add,
+            saves::commands::saves_candidate,
+            saves::commands::saves_forget,
+            saves::commands::saves_reveal,
+            saves::commands::saves_settings,
+            saves::commands::saves_sync_check,
+            saves::commands::saves_sync_apply,
+            saves::commands::saves_sync_keep,
+            saves::commands::saves_sync_keep_both,
+            saves::commands::saves_sync_status,
+            saves::commands::saves_drive_connect,
+            saves::commands::saves_drive_cancel,
+            saves::commands::saves_backup_all,
+            saves::commands::saves_drive_sync,
+            saves::commands::saves_drive_disconnect,
             lib_cmd::library_list,
             lib_cmd::library_scan,
             lib_cmd::library_scan_cancel,
@@ -501,6 +531,7 @@ pub fn run() {
             lib_cmd::game_probe,
             lib_cmd::game_add_file,
             lib_cmd::game_set_favorite,
+            lib_cmd::game_set_hidden,
             lib_cmd::game_update,
             lib_cmd::game_link_variant,
             lib_cmd::game_unlink_variant,

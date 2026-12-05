@@ -143,8 +143,6 @@ pub struct GameStatus {
     pub active: Option<Entry>,
     /// Version de l'émulateur différente de celle de l'optimisation active.
     pub emulator_changed: bool,
-    /// Questionnaire après session à proposer (identifiant de l'optimisation).
-    pub ask_feedback: Option<i64>,
     /// `noGameId` : pourquoi l'identifiant du jeu est introuvable.
     pub reason: Option<String>,
     /// Identifiant du jeu fourni par EmuReady (fichier qui ne le contient pas, XCI).
@@ -199,7 +197,7 @@ pub async fn smartconfig_status(app: AppHandle, game_id: i64) -> Res<GameStatus>
 fn status(app: &AppHandle, game_id: i64) -> Res<GameStatus> {
     let lib = app.state::<LibraryState>();
     let (game, install, from_source) = context_with_source(&lib, game_id)?;
-    let mut st = GameStatus { state: "unsupported", adapter: None, emulator_version: None, active: None, emulator_changed: false, ask_feedback: None, reason: None, game_id_from_source: from_source };
+    let mut st = GameStatus { state: "unsupported", adapter: None, emulator_version: None, active: None, emulator_changed: false, reason: None, game_id_from_source: from_source };
     let (install, adapter) = emulator_of(app, &game, install)?;
     let Some(install) = install else {
         st.state = "noEmulator";
@@ -213,7 +211,6 @@ fn status(app: &AppHandle, game_id: i64) -> Res<GameStatus> {
         st.state = "manual";
         let history = lib.with(|c| backup::history(c, Some(game_id), 20).map_err(err))?;
         st.active = history.into_iter().find(|e| e.status == "applied" && e.adapter == adapter.id() && backup::is_sheet(&e.target));
-        st.ask_feedback = lib.with(|c| Ok(storage::should_ask_feedback(c, game_id)?))?;
         return Ok(st);
     }
     let main = lib.with(|c| Ok(storage::main_file(c, game_id)?))?;
@@ -227,7 +224,6 @@ fn status(app: &AppHandle, game_id: i64) -> Res<GameStatus> {
     let history = lib.with(|c| backup::history(c, Some(game_id), 20).map_err(err))?;
     st.active = history.into_iter().find(|e| e.status == "applied" && e.adapter == adapter.id());
     st.emulator_changed = st.active.as_ref().is_some_and(|e| e.emulator_version.is_some() && e.emulator_version != install.version);
-    st.ask_feedback = lib.with(|c| Ok(storage::should_ask_feedback(c, game_id)?))?;
     Ok(st)
 }
 
@@ -418,11 +414,6 @@ pub fn smartconfig_history(app: AppHandle, game_id: Option<i64>) -> Res<Vec<Entr
 #[tauri::command]
 pub fn smartconfig_cache_clear(app: AppHandle) -> Res<usize> {
     app.state::<LibraryState>().with(|c| Ok(storage::cache_clear(c, None)?))
-}
-
-#[tauri::command]
-pub fn smartconfig_feedback(app: AppHandle, game_id: i64, application_id: Option<i64>, worked: Option<bool>, performance_ok: Option<bool>, graphics_issues: Option<bool>) -> Res<i64> {
-    app.state::<LibraryState>().with(|c| Ok(storage::feedback_add(c, game_id, application_id, worked, performance_ok, graphics_issues)?))
 }
 
 /// Au démarrage : reprise des optimisations interrompues. Renvoie le nombre de conflits.

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Button } from "@/components/ui/Button";
+import { Button, Segmented } from "@/components/ui/Button";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { useNav } from "@/app/navigation";
 import { isTauri } from "@/services/native";
@@ -22,6 +22,14 @@ export interface SettingsUi {
   Toggle: (p: { checked: boolean; onChange: (v: boolean) => void; label: string }) => ReactNode;
 }
 
+type ApplyChoice = "preview" | "direct" | "auto";
+// phrases entières (traduites telles quelles)
+const APPLY_NOTE: Record<ApplyChoice, string> = {
+  preview: "Montre l'aperçu exact des modifications avant d'écrire quoi que ce soit",
+  direct: "Applique dès que vous le demandez, sans aperçu",
+  auto: "Seules les configurations les plus sûres s'appliquent seules (machine très proche, jeu identifié par son numéro de série, réglages à faible risque) ; les autres vous sont proposées avec leur aperçu",
+};
+
 const DOCS_URL = "https://github.com/atzski/ibox/blob/main/docs/SMARTCONFIG.md";
 
 /** Paramètres › SmartConfig. */
@@ -33,6 +41,13 @@ export function SmartConfigSettings({ ui: { Group, Row, Toggle } }: { ui: Settin
   const [providersError, setProvidersError] = useState<string | null>(null);
   const [cache, setCache] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(false);
+  // un seul choix pour l'ancien couple « Confirmer avant d'appliquer » / « Appliquer automatiquement »
+  const apply: ApplyChoice = p.autoApply ? "auto" : p.confirmApply ? "preview" : "direct";
+  const chooseApply = (v: ApplyChoice) => {
+    setScPref("autoApply", v === "auto");
+    setScPref("confirmApply", v !== "direct");
+  };
 
   useEffect(() => {
     if (!isTauri()) return setProvidersError("Disponible uniquement dans l'application iBox.");
@@ -69,26 +84,17 @@ export function SmartConfigSettings({ ui: { Group, Row, Toggle } }: { ui: Settin
         <Row label="Rechercher dès l'ouverture d'une fiche" note="Sinon, seulement quand vous le demandez. Envoie le titre du jeu aux sources activées.">
           <Toggle checked={p.autoSearch} onChange={(v) => setScPref("autoSearch", v)} label="Recherche automatique" />
         </Row>
-        <Row label="Confirmer avant d'appliquer" note="Montre l'aperçu exact des modifications avant d'écrire quoi que ce soit">
-          <Toggle checked={p.confirmApply} onChange={(v) => setScPref("confirmApply", v)} label="Confirmer avant d'appliquer" />
-        </Row>
-        <Row label="Appliquer automatiquement" note="Seulement les configurations les plus sûres : machine très proche, jeu identifié par son numéro de série, réglages à faible risque, très bonnes performances. Les jeux reconnus par leur seul titre ne sont jamais concernés.">
-          <Toggle checked={p.autoApply} onChange={(v) => setScPref("autoApply", v)} label="Application automatique" />
-        </Row>
-      </Group>
-
-      <Group title="Notifications" icon="sparkle" note="Une seule fois par événement, jamais de rappel répété.">
-        <Row label="Optimisation appliquée">
-          <Toggle checked={p.notifyApplied} onChange={(v) => setScPref("notifyApplied", v)} label="Notification : optimisation appliquée" />
-        </Row>
-        <Row label="Réglages d'origine restaurés">
-          <Toggle checked={p.notifyRestored} onChange={(v) => setScPref("notifyRestored", v)} label="Notification : réglages restaurés" />
-        </Row>
-        <Row label="Recommandation disponible" note="Après une recherche automatique, si vous avez quitté la fiche ; une fois par jeu et par configuration">
-          <Toggle checked={p.notifyAvailable} onChange={(v) => setScPref("notifyAvailable", v)} label="Notification : recommandation disponible" />
-        </Row>
-        <Row label="Petit questionnaire après une partie" note={w.android ? "Une question, au plus une fois par optimisation et par semaine ; les réponses restent sur cet appareil" : "Une question, au plus une fois par optimisation et par semaine ; les réponses restent sur ce PC"}>
-          <Toggle checked={p.askFeedback} onChange={(v) => setScPref("askFeedback", v)} label="Questionnaire après une partie" />
+        <Row label="Application" note={APPLY_NOTE[apply]}>
+          <Segmented<ApplyChoice>
+            label="Application"
+            value={apply}
+            onChange={chooseApply}
+            options={[
+              { value: "preview", label: "Aperçu d'abord" },
+              { value: "direct", label: "Directement" },
+              { value: "auto", label: "Automatique" },
+            ]}
+          />
         </Row>
       </Group>
 
@@ -107,7 +113,11 @@ export function SmartConfigSettings({ ui: { Group, Row, Toggle } }: { ui: Settin
         </Row>
       </Group>
 
-      <Group title="Confidentialité" icon="lock">
+      <Group title="Confidentialité et à propos" icon="lock" note="Aucune télémétrie ; seul le titre du jeu consulté part vers une source.">
+        <Row label="Détails" note="Ce qui est envoyé, ce qui est modifié, d'où viennent les données">
+          <Button icon={more ? "minus" : "plus"} onClick={() => setMore(!more)}>{more ? "Masquer" : "En savoir plus"}</Button>
+        </Row>
+        {more && <>
         <ul className="flex flex-col gap-2 py-2 text-[0.88rem] font-semibold text-ink">
           <Bullet>{w.android ? "Aucune télémétrie. Votre matériel est détecté sur cet appareil et n'est jamais envoyé." : "Aucune télémétrie. Votre matériel est détecté sur ce PC et n'est jamais envoyé."}</Bullet>
           <Bullet>Seul le titre du jeu consulté part vers une source, quand une recherche a lieu.</Bullet>
@@ -118,9 +128,6 @@ export function SmartConfigSettings({ ui: { Group, Row, Toggle } }: { ui: Settin
             ? <Bullet>Sur Android, SmartConfig n'écrit qu'un fichier de réglages RetroArch par jeu, dans le dossier iBox/SmartConfig ; les autres émulateurs reçoivent une fiche à reporter à la main.</Bullet>
             : <Bullet>SmartConfig ne modifie que le fichier de réglages propre au jeu, jamais vos manettes, sauvegardes, BIOS ou chemins.</Bullet>}
         </ul>
-      </Group>
-
-      <Group title="À propos" icon="sparkle">
         <div className="flex flex-col gap-2 py-2 text-[0.88rem] font-semibold text-ink-soft">
           <p><span className="font-extrabold text-ink" data-no-i18n>iBox SmartConfig</span> · <span data-no-i18n>Less configuration. More gaming.</span></p>
           <p>
@@ -134,6 +141,7 @@ export function SmartConfigSettings({ ui: { Group, Row, Toggle } }: { ui: Settin
             <Button tone="blue" variant="ghost" icon="open" onClick={() => go({ name: "smartconfig" })}>Univers SmartConfig</Button>
           </div>
         </div>
+        </>}
       </Group>
     </>
   );

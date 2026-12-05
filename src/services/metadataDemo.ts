@@ -80,7 +80,7 @@ export async function demoCandidates(kind: MediaKind, format: string, query?: st
     specs = hasDisc(format) ? [lb("Europe", 1), lb("North America", 1), lb("World", 1, { variant: "fanart", hue: 330 })] : [];
   } else if (kind === "full") {
     const full = expectedAspects(format, "full")[0] ?? 1.5;
-    specs = ["gamecube", "wii", "3ds", "switch"].includes(format) ? [{ provider: "gametdb", ratio: full, label: "GameTDB · FR · HD", console: format, hue: 20 }, { provider: "gametdb", ratio: full, label: "GameTDB · EN", console: format, hue: 40 }] : [];
+    specs = ["gamecube", "wii", "3ds", "switch"].includes(format) ? [{ provider: "gametdb", ratio: full, label: "Scan · FR · HD", console: format, hue: 20 }, { provider: "gametdb", ratio: full, label: "Scan · EN", console: format, hue: 40 }] : [];
   } else if (kind === "logo") {
     specs = [{ ...grid, known: [800, 310], hue: 220 }, { ...grid, known: [640, 360], hue: 240 }];
   } else if (kind === "hero") {

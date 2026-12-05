@@ -8,6 +8,8 @@ import { sound } from "./sound";
  */
 let lastRect: DOMRect | null = null;
 let lastAt = 0;
+/** Le bouton était dans une fenêtre par-dessus (qui se ferme souvent aussitôt enregistré). */
+let lastInDialog = false;
 
 /** Retient où l'on vient de cliquer (à appeler une fois par fenêtre). */
 export function attachSaved(): () => void {
@@ -16,6 +18,7 @@ export function attachSaved(): () => void {
     if (!el) return;
     lastRect = el.getBoundingClientRect();
     lastAt = performance.now();
+    lastInDialog = !!el.closest('[role="dialog"]');
   };
   window.addEventListener("click", onClick, true);
   return () => window.removeEventListener("click", onClick, true);
@@ -30,7 +33,10 @@ export function saved(label = "Enregistré"): void {
   // le bouton cliqué à l'instant, sinon l'élément qui a le focus (validation au clavier)
   const recent = lastRect && performance.now() - lastAt < 20000 ? lastRect : null;
   const focused = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement.getBoundingClientRect() : null;
-  const rect = recent ?? focused;
+  // dans une fenêtre (personnalisation du profil…) : la pastille se pose au-dessus de la barre d'aide,
+  // hors du contenu ; sinon elle retombait sur l'écran dessous (« Changer l'ordre » des Favoris)
+  const inDialog = recent ? lastInDialog : !!document.activeElement?.closest('[role="dialog"]');
+  const rect = inDialog ? null : (recent ?? focused);
   const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
   const above = !rect || rect.top > 70;
   const y = rect ? (above ? rect.top - 10 : rect.bottom + 10) : window.innerHeight - 90;

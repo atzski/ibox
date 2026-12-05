@@ -36,7 +36,7 @@ export function ScreenFallback({ onRetry, onHome }: { onRetry: () => void; onHom
   return (
     <div role="alert" className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center text-ink">
       <p className="font-display text-2xl font-bold">Cet écran a rencontré un problème.</p>
-      <p className="max-w-lg text-ink-soft">Le reste d’iBox fonctionne. L’incident est noté dans le rapport de problème (Paramètres › Système).</p>
+      <p className="max-w-lg text-ink-soft">Le reste d’iBox fonctionne. L’incident est noté dans le rapport de problème (Paramètres › Système › Aide et à propos).</p>
       <div className="flex gap-3">
         <button data-focusable className="ibox-focusable rounded-lg bg-white px-5 py-2 font-bold" onClick={onRetry}>
           Réessayer

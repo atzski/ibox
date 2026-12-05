@@ -11,7 +11,8 @@
 import type { Game } from "@/domain/types";
 import type { Collection, CollectionStyle, SmartRule } from "./extras";
 import { MAX_IMAGE, TILE_SIZES, type GameVisual, type HomeLayout, type ImageScale, type Tile, type TileConfig, type TileSize, type TileType } from "./homeTiles";
-import type { HomeBackground, HomeBlur } from "./settings";
+import type { CollectionBackground, HomeBackground, HomeBlur, SettingsState } from "./settings";
+import { PALETTES } from "@/theme/appThemes";
 
 export const HOME_SHARE_EXT = "ibxhome";
 export const HOME_SHARE_FORMAT = 1;
@@ -70,6 +71,30 @@ export type ShareBackground =
   /** image du fichier (`wallpaper`) */
   | { type: "file"; label?: string };
 
+/** Apparence d'iBox qui part avec l'accueil (Paramètres › Apparence), sans ce qui tient à l'appareil. */
+export interface ShareLook {
+  theme?: "light" | "dark" | "system";
+  /** palette à soi (celle d'avant le pack s'il y en a un) */
+  palette?: string;
+  uiScale?: number;
+  backgroundStyle?: "ambient" | "calm";
+  backdropVisibility?: number;
+  clearSheet?: boolean;
+  consoleFrames?: boolean;
+  classicCases?: boolean;
+  animatedBackground?: boolean;
+  /** bibliothèque : vue, recul de la grille, tri */
+  libraryView?: "grid" | "shelf";
+  coverZoom?: number;
+  librarySort?: "alpha" | "added" | "played";
+}
+
+/** Pack de thème actif à l'export : son nom seulement, le pack lui-même ne voyage pas. */
+export interface SharePack {
+  id: string;
+  name: string;
+}
+
 export interface HomeShare {
   format: 1;
   name: string;
@@ -83,6 +108,14 @@ export interface HomeShare {
   blur?: HomeBlur;
   /** case « Ma collection » : vitrine ou étagères */
   showcase?: "vitrine" | "shelves";
+  /** image derrière les étagères de Ma collection (`shelf` dans l'archive pour une image du PC) ; absente : au hasard */
+  shelf?: Exclude<ShareBackground, { type: "preset" }>;
+  /** apparence (absente des fichiers d'avant la 1.0.60) */
+  look?: ShareLook;
+  /** pack de thème ; `null` : thème par défaut ; absent : non précisé */
+  pack?: SharePack | null;
+  /** musique des menus jointe au fichier (`music.<ext>`), avec le nom de son fichier d'origine */
+  music?: { name?: string };
 }
 
 // ——— reconnaître un jeu d'un PC à l'autre ———
@@ -159,6 +192,24 @@ export interface ShareSource {
   background?: HomeBackground | null;
   blur?: HomeBlur;
   showcase?: "vitrine" | "shelves";
+  look?: ShareLook;
+  pack?: SharePack | null;
+  music?: { name?: string } | null;
+  shelf?: CollectionBackground;
+}
+
+/** Apparence de ce PC telle qu'elle part dans un accueil exporté. */
+export function lookOf(s: Pick<SettingsState, "theme" | "appTheme" | "themePack" | "paletteBeforePack" | "uiScale" | "backgroundStyle" | "backdropVisibility" | "clearSheet" | "consoleFrames" | "classicCases" | "animatedBackground" | "libraryView" | "coverZoom" | "librarySort">): ShareLook {
+  const look: ShareLook = { theme: s.theme, uiScale: s.uiScale, consoleFrames: s.consoleFrames, animatedBackground: s.animatedBackground, libraryView: s.libraryView, librarySort: s.librarySort };
+  if (s.coverZoom !== undefined) look.coverZoom = s.coverZoom;
+  const palette = s.themePack ? s.paletteBeforePack : s.appTheme;
+  if (palette && PALETTES.some((t) => t.id === palette)) look.palette = palette;
+  // un fond « image » tient à une image de ce PC : il ne part pas
+  if (s.backgroundStyle !== "image") look.backgroundStyle = s.backgroundStyle;
+  if (s.backdropVisibility !== undefined) look.backdropVisibility = s.backdropVisibility;
+  if (s.clearSheet !== undefined) look.clearSheet = s.clearSheet;
+  if (s.classicCases !== undefined) look.classicCases = s.classicCases;
+  return look;
 }
 
 function shareStyle(s: CollectionStyle): ShareStyle {
@@ -260,6 +311,17 @@ export function buildShare(src: ShareSource): HomeShare {
   else if (bg) share.background = bg;
   if (src.blur) share.blur = src.blur;
   if (src.showcase) share.showcase = src.showcase;
+  const shelf = src.shelf;
+  if (shelf && shelf.type !== "random") {
+    if (shelf.type === "game") {
+      const game = gameRef(shelf.gameId);
+      if (game) share.shelf = { type: "game", game };
+    } else if (shelf.type === "file") share.shelf = shelf.label ? { type: "file", label: shelf.label } : { type: "file" };
+    else share.shelf = shelf;
+  }
+  if (src.look) share.look = src.look;
+  if (src.pack !== undefined) share.pack = src.pack ? { id: src.pack.id.slice(0, 80), name: src.pack.name.trim().slice(0, 60) || src.pack.id.slice(0, 60) } : null;
+  if (src.music) share.music = src.music.name ? { name: src.music.name.slice(0, 120) } : {};
   return share;
 }
 
@@ -390,6 +452,33 @@ function parseBackground(v: unknown): ShareBackground | null | undefined {
   return undefined;
 }
 
+const flag = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
+const within = (v: unknown, min: number, max: number): number | undefined => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : undefined);
+
+function parseLook(v: unknown): ShareLook | undefined {
+  if (!isObject(v)) return undefined;
+  const look: ShareLook = {};
+  const theme = oneOf(v.theme, ["light", "dark", "system"] as const);
+  if (theme) look.theme = theme;
+  if (typeof v.palette === "string" && PALETTES.some((t) => t.id === v.palette)) look.palette = v.palette;
+  const scale = within(v.uiScale, 0.9, 1.25);
+  if (scale !== undefined) look.uiScale = scale;
+  const bg = oneOf(v.backgroundStyle, ["ambient", "calm"] as const);
+  if (bg) look.backgroundStyle = bg;
+  const veil = within(v.backdropVisibility, 0, 1);
+  if (veil !== undefined) look.backdropVisibility = veil;
+  for (const key of ["clearSheet", "consoleFrames", "classicCases", "animatedBackground"] as const) {
+    const b = flag(v[key]);
+    if (b !== undefined) look[key] = b;
+  }
+  const view = oneOf(v.libraryView, ["grid", "shelf"] as const);
+  if (view) look.libraryView = view;
+  if (typeof v.coverZoom === "number" && Number.isFinite(v.coverZoom)) look.coverZoom = Math.round(Math.min(4, Math.max(0, v.coverZoom)));
+  const sort = oneOf(v.librarySort, ["alpha", "added", "played"] as const);
+  if (sort) look.librarySort = sort;
+  return Object.keys(look).length ? look : undefined;
+}
+
 /**
  * Contenu d'un fichier reçu → description sûre. Tout champ est relu un par un : ce qui est inconnu
  * ou mal formé est ignoré, et le fichier entier est refusé s'il n'est pas un accueil iBox.
@@ -430,6 +519,19 @@ export function parseShare(source: string): HomeShare {
   if (blur) share.blur = blur;
   const showcase = oneOf(raw.showcase, ["vitrine", "shelves"] as const);
   if (showcase) share.showcase = showcase;
+  const shelf = parseBackground(raw.shelf);
+  if (shelf && shelf.type !== "preset" && shelf.type !== "random") share.shelf = shelf;
+  const look = parseLook(raw.look);
+  if (look) share.look = look;
+  if (raw.pack === null) share.pack = null;
+  else if (isObject(raw.pack)) {
+    const id = text(raw.pack.id, 80);
+    if (id && !/[\\/:]/.test(id)) share.pack = { id, name: text(raw.pack.name, 60) ?? id };
+  }
+  if (isObject(raw.music)) {
+    const name = text(raw.music.name, 120);
+    share.music = name ? { name } : {};
+  }
   return share;
 }
 
@@ -439,6 +541,8 @@ export interface ImportTarget {
   games: readonly Game[];
   collections: Collection[];
   styles: Record<number, CollectionStyle>;
+  /** packs de thème installés ici */
+  packs?: readonly SharePack[];
 }
 
 export interface PlannedCollection {
@@ -463,6 +567,14 @@ export interface ImportSummary {
   /** titres des jeux absents (cases qui resteront vides) */
   missing: string[];
   background: boolean;
+  /** image des étagères de Ma collection */
+  shelf: boolean;
+  /** l'apparence d'iBox est dans le fichier */
+  look: boolean;
+  /** pack de l'accueil : son nom et, s'il est installé ici, son identifiant d'ici ; `null` : thème par défaut */
+  pack?: { name: string; installed?: string } | null;
+  /** musique des menus jointe (nom de son fichier d'origine, ou chaîne vide) ; absente : pas de musique */
+  music?: string;
 }
 
 export interface ImportPlan {
@@ -504,8 +616,18 @@ export function planImport(share: HomeShare, target: ImportTarget): ImportPlan {
       gamesFound: gameTiles.length - missing.length,
       missing: [...new Set(missing)],
       background: share.background !== undefined && share.background !== null,
+      shelf: !!share.shelf,
+      look: !!share.look,
+      ...(share.pack === undefined ? {} : { pack: share.pack === null ? null : { name: share.pack.name, ...installedPack(share.pack, target.packs ?? []) } }),
+      ...(share.music ? { music: share.music.name ?? "" } : {}),
     },
   };
+}
+
+/** Le même pack, installé ici : même identifiant, sinon même nom. */
+function installedPack(pack: SharePack, here: readonly SharePack[]): { installed?: string } {
+  const hit = here.find((p) => p.id === pack.id) ?? here.find((p) => fold(p.name).trim() === fold(pack.name).trim());
+  return hit ? { installed: hit.id } : {};
 }
 
 /** Style d'une collection créée depuis un accueil reçu ; `art` : ses images réellement présentes dans le fichier. */
@@ -577,6 +699,21 @@ export function importedBackground(share: HomeShare, games: readonly Game[], sta
   return bg;
 }
 
+/** Image des étagères de Ma collection d'un accueil reçu, pour ce PC ; `shelf` : l'image du fichier a été copiée. */
+export function importedShelf(share: HomeShare, games: readonly Game[], stamp: number, shelf: boolean): CollectionBackground | undefined {
+  const bg = share.shelf;
+  if (!bg) return undefined;
+  if (bg.type === "game") {
+    const game = findGame(games, bg.game);
+    return game ? { type: "game", gameId: game.id } : { type: "random" };
+  }
+  if (bg.type === "file") {
+    if (!shelf) return { type: "random" };
+    return bg.label ? { type: "file", stamp, label: bg.label } : { type: "file", stamp };
+  }
+  return bg;
+}
+
 /** Ce qu'il faut pour revenir à l'accueil d'avant un import (gardé côté natif, `homeShareIO.ts`). */
 export interface HomeBefore {
   at: number;
@@ -586,6 +723,14 @@ export interface HomeBefore {
   background?: HomeBackground | null;
   blur?: HomeBlur;
   showcase?: "vitrine" | "shelves";
+  /** image des étagères de Ma collection d'avant (absente : elle n'a pas été remplacée) */
+  shelf?: CollectionBackground | null;
+  /** apparence, pack et musique d'avant, quand l'import les a remplacés */
+  look?: ShareLook;
+  pack?: string | null;
+  menuMusic?: { file: string | null; name: string | null };
+  /** musique copiée par l'import : oubliée au retour */
+  importedMusic?: string;
   /** collections et médias créés par l'import : retirés au retour */
   created: number[];
 }

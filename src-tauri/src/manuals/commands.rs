@@ -180,13 +180,13 @@ fn search_all(http: &Http, game: &super::GameInfo, opts: &ManualOptions, stop_at
         return (found, errors);
     }
     if opts.uses(screenscraper::PROVIDER) && screenscraper::available() {
-        run("ScreenScraper", screenscraper::find(http, game, opts), &mut found);
+        run("Scans de manuels", screenscraper::find(http, game, opts), &mut found);
     }
     if stop_at_exact && found.iter().any(|f| f.score >= archive::AUTO_SCORE) {
         return (found, errors);
     }
     if opts.uses(archive::PROVIDER) {
-        run("Internet Archive", archive::find(http, game, opts), &mut found);
+        run("Archives de manuels", archive::find(http, game, opts), &mut found);
     }
     (found, errors)
 }

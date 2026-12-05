@@ -12,11 +12,11 @@ export function riotImage(avatar: RiotAvatar): string | undefined {
 
 export function parseRiotCatalog(version: string, raw: unknown): RiotCatalog {
   const data = (raw as { data?: Record<string, { id?: number; image?: { full?: string } }> } | null)?.data;
-  if (!versionPattern.test(version) || !data || typeof data !== "object") throw new Error("Catalogue Riot invalide.");
+  if (!versionPattern.test(version) || !data || typeof data !== "object") throw new Error("Catalogue des portraits invalide.");
   const ids = Object.entries(data).flatMap(([key, row]) =>
     row && Number.isSafeInteger(row.id) && Number(key) === row.id && row.id! >= 0 && row.image?.full === `${row.id}.png`
       ? [row.id!] : []);
-  if (!ids.length) throw new Error("Le catalogue Riot ne contient aucune icône lisible.");
+  if (!ids.length) throw new Error("Le catalogue des portraits ne contient aucune icône lisible.");
   return { version, ids: ids.sort((a, b) => a - b) };
 }
 
@@ -30,13 +30,13 @@ export async function riotCatalog(signal: AbortSignal, refresh = false): Promise
   if (!refresh && cached && Date.now() - cached.savedAt < 86_400_000) return cached;
   const request = async (url: string) => {
     const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
-    if (!response.ok) throw new Error(`Data Dragon · HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`Portraits · HTTP ${response.status}`);
     return response.json();
   };
   try {
     const versions: unknown = await request(`${root}/api/versions.json`);
     const version = Array.isArray(versions) && versions.find((v) => typeof v === "string" && versionPattern.test(v));
-    if (!version) throw new Error("Aucune version Data Dragon disponible.");
+    if (!version) throw new Error("Aucune version des portraits disponible.");
     const url = `${root}/cdn/${version}/data`;
     const raw = await request(`${url}/fr_FR/profileicon.json`).catch((error) => {
       if (signal.aborted) throw error;

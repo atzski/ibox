@@ -12,6 +12,7 @@ import { Modal } from "@/components/ui/Modal";
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { PlatformPicker } from "@/components/platform/PlatformPicker";
 import { sound } from "@/services/sound";
+import { humanError } from "@/services/humanError";
 
 /**
  * Gestion des dossiers de jeux : ajout (sélecteur Windows), console associée,
@@ -50,14 +51,15 @@ export function FoldersPanel() {
       await fn();
     } catch (e) {
       sound.play("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     }
   };
 
   const add = async (path: string) => {
     const folder = await addFolder(path);
     sound.play("select");
-    await startScan([folder.id]);
+    // dossier Steam : ses jeux arrivent par la boutique (notification), rien à analyser
+    if (folder) await startScan([folder.id]);
   };
   const pickAndAdd = () =>
     run(async () => {

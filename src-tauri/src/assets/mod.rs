@@ -393,7 +393,7 @@ pub mod commands {
     static SYNCING: AtomicBool = AtomicBool::new(false);
 
     fn client() -> Result<iidb::Client> {
-        let key = keys::get(iidb::KEY).map_err(|e| e.to_string())?.ok_or("Connectez d'abord iiDB (Paramètres › Sources graphiques).")?;
+        let key = keys::get(iidb::KEY).map_err(|e| e.to_string())?.ok_or("Ajoutez d'abord la clé des illustrations (Paramètres › Vous › Services connectés).")?;
         iidb::Client::new(&key).map_err(|e| e.to_string())
     }
 
@@ -506,7 +506,7 @@ pub mod commands {
                 .state::<LibraryState>()
                 .with(|c| Ok(remote_id_of(c, &platform_id)))
                 .map_err(|e| e.to_string())?
-                .ok_or("Cette console n'est pas encore associée à iiDB.")?;
+                .ok_or("Cette console n'est pas encore associée au catalogue.")?;
             let mut page = client()?.platform_gallery(remote, &slot, cursor.as_deref()).map_err(|e| e.to_string())?;
             page.items.retain(|a| !a.is_animated);
             Ok(page)
@@ -684,10 +684,10 @@ pub mod commands {
         let http = app.state::<MetadataState>().http.clone();
         run(move || {
             let url = format!("https://iidb.iisu.network/api/v1/assets/browse/enriched?asset_type=collection_icon&limit=30&skip={offset}");
-            let body = http.bytes(&url, 512 * 1024, "le catalogue iiDB").map_err(|e| e.to_string())?;
+            let body = http.bytes(&url, 512 * 1024, "le catalogue d'illustrations").map_err(|e| e.to_string())?;
             let page: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
-            let items = page["items"].as_array().ok_or("Catalogue iiDB illisible.")?;
-            let total = page["total"].as_u64().ok_or("Catalogue iiDB illisible.")?;
+            let items = page["items"].as_array().ok_or("Catalogue d'illustrations illisible.")?;
+            let total = page["total"].as_u64().ok_or("Catalogue d'illustrations illisible.")?;
             let icons: Vec<_> = items.iter().map(|item| serde_json::json!({
                 "url": item["raw_url"],
                 "thumb": item["preview_url"].as_str().or_else(|| item["raw_url"].as_str()),
@@ -755,11 +755,14 @@ pub mod commands {
         std::fs::write(&path, bytes).map_err(|e| e.to_string())
     }
 
-    /// Image iiDB / SteamGridDB téléchargée côté natif (redirections et formats gérés).
+    /// Image d'une source de métadonnées (iiDB, SteamGridDB, libretro, Steam…) téléchargée côté natif (redirections et formats gérés).
     #[tauri::command]
     pub async fn image_fetch(app: AppHandle, url: String) -> Result<tauri::ipc::Response> {
         let host_ok = reqwest::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase))
-            .is_some_and(|h| h.ends_with(".iisu.network") || h.ends_with(".steamgriddb.com"));
+            .is_some_and(|h| h.ends_with(".iisu.network") || h.ends_with(".steamgriddb.com"))
+            || crate::metadata::steamgriddb::allowed_image_host(&url)
+            // GIF animés posés sur une publication de la Communauté (mêmes stickers que l'accueil)
+            || crate::metadata::giphy::giphy_host(&url);
         if !host_ok { return Err("Adresse d'image refusée.".into()); }
         let http = app.state::<MetadataState>().http.clone();
         run(move || {

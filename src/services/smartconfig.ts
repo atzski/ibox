@@ -116,7 +116,6 @@ export interface GameStatus {
   emulatorVersion: string | null;
   active: Entry | null;
   emulatorChanged: boolean;
-  askFeedback: number | null;
   /** `noGameId` : pourquoi l'identifiant du jeu est introuvable. */
   reason?: string | null;
   /** Identifiant de titre fourni par EmuReady (fichier XCI qui ne le contient pas). */
@@ -184,14 +183,6 @@ export const smartConfigApi = {
   sheet: (gameId: number, profile: Profile, mode: ScMode | null) => call<number>("smartconfig_sheet", { gameId, profile, mode }),
   sheetCheck: (applicationId: number, done: string[]) => call<void>("smartconfig_sheet_check", { applicationId, done }),
   sheetWithdraw: (applicationId: number) => call<void>("smartconfig_sheet_withdraw", { applicationId }),
-  feedback: (gameId: number, applicationId: number | null, answer: { worked?: boolean; performanceOk?: boolean; graphicsIssues?: boolean }) =>
-    call<number>("smartconfig_feedback", {
-      gameId,
-      applicationId,
-      worked: answer.worked ?? null,
-      performanceOk: answer.performanceOk ?? null,
-      graphicsIssues: answer.graphicsIssues ?? null,
-    }),
 };
 
 /** Le fichier a été modifié à la main depuis la dernière optimisation : confirmation (`force`) nécessaire. */
@@ -211,8 +202,6 @@ export interface SmartConfigPrefs {
   notifyApplied: boolean;
   notifyRestored: boolean;
   notifyAvailable: boolean;
-  /** Petit questionnaire après une partie optimisée. */
-  askFeedback: boolean;
   sources: Partial<Record<SourceId, boolean>>;
 }
 
@@ -225,7 +214,6 @@ export const DEFAULT_PREFS: SmartConfigPrefs = {
   notifyApplied: true,
   notifyRestored: true,
   notifyAvailable: true,
-  askFeedback: true,
   // profils vérifiés : livrés avec iBox, aucun envoi réseau
   sources: { verified: true, emuReady: true },
 };
@@ -473,12 +461,6 @@ export function notifyAvailable(gameId: number, title: string, rec: Recommendati
   addToSet(NOTIFIED_KEY, id);
   notify({ icon: "tune", tone: "info", title: "Recommandation SmartConfig disponible", body: title, link: { kind: "game", gameId: `lib-${gameId}` } });
 }
-
-// ——— Questionnaire après session : « plus tard » retenu, jamais redemandé ———
-
-const DISMISSED_KEY = "ibox.smartconfig.feedbackDismissed";
-export const feedbackDismissed = (applicationId: number) => readSet(DISMISSED_KEY).includes(String(applicationId));
-export const dismissFeedback = (applicationId: number) => addToSet(DISMISSED_KEY, String(applicationId));
 
 /**
  * État affiché sur la fiche d'un jeu. `null` : rien à montrer (pas d'émulateur,

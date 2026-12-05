@@ -17,10 +17,11 @@ import { sound } from "@/services/sound";
 import type { Game } from "@/domain/types";
 import { platformOnDevice } from "@/services/capabilities";
 import { useAppTheme } from "@/theme/useAppTheme";
+import { humanError } from "@/services/humanError";
 
 type Tab = "presets" | "games" | "online" | "file";
 const RANDOM: HomeBackground = { type: "random" };
-interface Pic { url: string; thumb: string }
+export interface Pic { url: string; thumb: string }
 
 /**
  * Galerie des fonds de l'accueil : motifs iBox, illustrations de vos jeux et consoles,
@@ -89,7 +90,7 @@ export function HomeBackgroundPicker({ onClose }: { onClose: () => void }) {
   );
 }
 
-function Tile({ active, label, title, onClick, children }: { active: boolean; label?: string; title?: string; onClick: () => void; children: ReactNode }) {
+export function Tile({ active, label, title, onClick, children }: { active: boolean; label?: string; title?: string; onClick: () => void; children: ReactNode }) {
   return (
     <button
       data-focusable
@@ -106,7 +107,7 @@ function Tile({ active, label, title, onClick, children }: { active: boolean; la
   );
 }
 
-const GRID = "grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3";
+export const GRID = "grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3";
 
 export function PresetSwatch({ preset }: { preset: HomePreset }) {
   return (
@@ -138,15 +139,18 @@ function PresetsTab({ current, choose }: { current: HomeBackground | null; choos
   );
 }
 
-function GameHero({ game }: { game: Game }) {
+export function GameHero({ game }: { game: Game }) {
   const url = useMediaUrl(game, "hero");
   return url ? <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" /> : null;
 }
 
-function PlatformHero({ platformId }: { platformId: string }) {
+export function PlatformHero({ platformId }: { platformId: string }) {
   const url = usePlatformArt(platformId, "platform_hero");
   return url ? <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" /> : null;
 }
+
+/** Où ranger l'image choisie : fond de l'accueil ou case Ma collection. */
+type WallpaperTarget = Pick<typeof homeWallpaperApi, "chooseFile" | "fromUrl" | "clear">;
 
 function GamesTab({ current, choose }: { current: HomeBackground | null; choose: (bg: HomeBackground) => void }) {
   const games = useLibrary((s) => s.realGames);
@@ -237,7 +241,7 @@ function OnlineTab({ choose }: { choose: (bg: HomeBackground) => void }) {
     setGame(null);
     setPics(undefined);
     try { setHits(await invoke<{ id: number; name: string }[]>("avatar_steam_search", { query: q })); }
-    catch (e) { setError(String(e)); }
+    catch (e) { setError(humanError(e)); }
     finally { setBusy(null); }
   };
   const open = async (hit: { id: number; name: string }) => {
@@ -245,7 +249,7 @@ function OnlineTab({ choose }: { choose: (bg: HomeBackground) => void }) {
     setBusy("images");
     setError("");
     try { setPics(await invoke<Pic[]>("collection_sgdb_images", { id: hit.id, kind: "hero" })); }
-    catch (e) { setError(String(e)); }
+    catch (e) { setError(humanError(e)); }
     finally { setBusy(null); }
   };
   const pick = async (pic: Pic) => {
@@ -256,7 +260,7 @@ function OnlineTab({ choose }: { choose: (bg: HomeBackground) => void }) {
       choose({ type: "file", stamp: Date.now(), label: game?.name });
     } catch (e) {
       sound.play("error");
-      setError(String(e));
+      setError(humanError(e));
     } finally {
       setBusy(null);
     }
@@ -266,8 +270,8 @@ function OnlineTab({ choose }: { choose: (bg: HomeBackground) => void }) {
     <>
       <p className="mb-3 text-[0.88rem] text-ink-soft">
         {android
-          ? "Des milliers d’illustrations de jeux, issues de la communauté SteamGridDB. L’image choisie est téléchargée une fois puis gardée sur cet appareil."
-          : "Des milliers d’illustrations de jeux, issues de la communauté SteamGridDB. L’image choisie est téléchargée une fois puis gardée sur ce PC."}
+          ? "Des milliers d’illustrations de jeux, partagées par une communauté de fans. L’image choisie est téléchargée une fois puis gardée sur cet appareil."
+          : "Des milliers d’illustrations de jeux, partagées par une communauté de fans. L’image choisie est téléchargée une fois puis gardée sur ce PC."}
       </p>
       <form className="mb-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void search(); }}>
         <input data-focusable data-autofocus aria-label="Chercher un jeu" placeholder="Chercher un jeu : Zelda, Mario Kart, Pokémon…" value={query} maxLength={100}
@@ -279,7 +283,7 @@ function OnlineTab({ choose }: { choose: (bg: HomeBackground) => void }) {
           {suggestions.map((s) => <Button key={s} size="md" onClick={() => void search(s)}>{s}</Button>)}
         </div>
       )}
-      {error && <p role="alert" className="mb-3 text-peach-deep">{/clé|key/i.test(error) ? "Ajoutez votre clé SteamGridDB (gratuite) dans Paramètres › Images et données pour utiliser la galerie en ligne." : error}</p>}
+      {error && <p role="alert" className="mb-3 text-peach-deep">{/clé|key/i.test(error) ? "Ajoutez la clé gratuite de la galerie en ligne dans Paramètres › Vous › Services connectés pour l'utiliser." : error}</p>}
       {busy === "search" && <p className="text-ink-soft">Recherche…</p>}
       {hits && !game && (
         <div className="flex flex-wrap gap-2">
@@ -308,7 +312,7 @@ function OnlineTab({ choose }: { choose: (bg: HomeBackground) => void }) {
   );
 }
 
-function FileTab({ current, choose }: { current: HomeBackground | null; choose: (bg: HomeBackground | null) => void }) {
+export function FileTab({ current, choose, target = homeWallpaperApi }: { current: HomeBackground | null; choose: (bg: HomeBackground | null) => void; target?: WallpaperTarget }) {
   const android = usePlatform((p) => !!p.android);
   const [error, setError] = useState("");
   return (
@@ -317,11 +321,11 @@ function FileTab({ current, choose }: { current: HomeBackground | null; choose: 
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" icon="folder" onClick={async () => {
           setError("");
-          try { if (await homeWallpaperApi.chooseFile()) choose({ type: "file", stamp: Date.now() }); }
-          catch (e) { setError(String(e)); }
+          try { if (await target.chooseFile()) choose({ type: "file", stamp: Date.now() }); }
+          catch (e) { setError(humanError(e)); }
         }}>Choisir une image…</Button>
         {current?.type === "file" && (
-          <Button icon="x" onClick={async () => { await homeWallpaperApi.clear().catch(() => undefined); choose(null); }}>Retirer l’image</Button>
+          <Button icon="x" onClick={async () => { await target.clear().catch(() => undefined); choose(null); }}>Retirer l’image</Button>
         )}
       </div>
       {current?.type === "file" && <p className="text-[0.85rem] font-bold text-ink-soft">Image actuelle{current.label ? ` : ${current.label}` : ""}.</p>}

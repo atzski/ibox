@@ -3,10 +3,10 @@ import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { tr } from "@/i18n";
 import { useSettings } from "@/services/settings";
 import { Button } from "@/components/ui/Button";
-import { RemotePlaySession } from "@/components/remoteplay/RemotePlaySession";
 import { ExperimentalBadge } from "@/components/remoteplay/RemotePlayOnline";
 import { onlineApi } from "@/services/remotePlayOnline";
 import { diagnoseGuest, remotePlayApi, testNetwork, type GuestReport, type HostReport, type NetworkReport, type RemotePlayConfig } from "@/services/remotePlay";
+import { RemotePlaySession } from "@/components/remoteplay/RemotePlaySession";
 import { Group, Row, Toggle } from "./ui";
 
 // ——— Remote Play ———
@@ -207,17 +207,13 @@ function RemotePlayHostPage() {
             />
           </Row>
         )}
-        <Row label="Connexions directes" note="En pair à pair, vos participants voient votre adresse IP (avertissement avant la première session). Aucun relais n'est utilisé. Verrouiller Windows coupe le partage.">
-          <span />
-        </Row>
+        <p className="pt-3 text-[0.8rem] font-semibold text-ink-soft">En pair à pair, vos participants voient votre adresse IP (avertissement avant la première session). Aucun relais n'est utilisé. Verrouiller Windows coupe le partage.</p>
       </Group>
 
-      {config?.enabled && (
-        <Group
-          title="Session d'essai"
-          icon="play"
-          note="Sans serveur iNetbox : sur ce PC (boucle locale, vous êtes spectateur de votre propre écran) ou entre deux PC du même réseau en échangeant l'offre et la réponse à la main. Arrêt d'urgence de l'hôte : son raccourci (Ctrl+Alt+Shift+F12 par défaut)."
-        >
+      {/* session d'essai sans serveur (boucle locale, échange manuel) : outil de développement
+          seulement, pour les procédures de docs/REMOTE-PLAY.md ; absente des versions publiées */}
+      {import.meta.env.DEV && config?.enabled && (
+        <Group title="Session d'essai" icon="play">
           <RemotePlaySession />
         </Group>
       )}

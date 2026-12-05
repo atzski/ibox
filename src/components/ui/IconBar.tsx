@@ -20,14 +20,26 @@ export function IconBar({ children, className = "" }: { children: ReactNode; cla
  * Bulle de nom des boutons en icône seule : au survol de la souris ou quand la manette ou le
  * clavier y amène le focus. Posée par-dessus toute la page (portail), retirée au défilement.
  */
-export function useIconTip<E extends HTMLElement>(label: string) {
+export function useIconTip<E extends HTMLElement>(label: ReactNode) {
   const ref = useRef<E>(null);
+  const tipRef = useRef<HTMLSpanElement>(null);
   const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
   const show = () => {
     const r = ref.current?.getBoundingClientRect();
     if (r) setTip({ x: r.left + r.width / 2, y: r.bottom + 8 });
   };
   const hide = () => setTip(null);
+  // bulle centrée sous la touche, mais jamais coupée par le bord de la fenêtre (touche au bord)
+  useLayoutEffect(() => {
+    const el = tipRef.current;
+    if (!tip || !el) return;
+    // largeur sans les transformations de l'animation d'apparition ; la bulle est centrée sur tip.x
+    const half = el.offsetWidth / 2;
+    const left = tip.x - half;
+    const right = tip.x + half;
+    const shift = left < 8 ? 8 - left : right > window.innerWidth - 8 ? window.innerWidth - 8 - right : 0;
+    if (shift) el.style.left = `${tip.x + shift}px`;
+  }, [tip]);
   useLayoutEffect(() => {
     if (!tip) return;
     window.addEventListener("scroll", hide, true);
@@ -42,6 +54,7 @@ export function useIconTip<E extends HTMLElement>(label: string) {
   const bubble = tip
     ? createPortal(
         <span
+          ref={tipRef}
           aria-hidden
           className="ibox-icon-tip pointer-events-none fixed z-[200] -translate-x-1/2 rounded-full bg-ink px-2.5 py-1 text-[0.72rem] font-bold whitespace-nowrap text-white shadow-md"
           style={{ left: tip.x, top: tip.y }}

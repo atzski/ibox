@@ -5,7 +5,22 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { call } from "@/services/inetbox";
 import { PLUGINS_CHANGED } from "@/services/nowPlaying";
-import { formatSize, installPlugin, listPlugins, openPluginScreen, permissionLabel, pluginText, setPluginEnabled, uninstallPlugin, type PluginAuthor, type PluginList, type PluginView } from "@/services/plugins";
+import {
+  formatSize,
+  grantPlugin,
+  installPlugin,
+  listPlugins,
+  openPluginScreen,
+  pendingPermissions,
+  permissionChanges,
+  permissionLabel,
+  pluginText,
+  setPluginEnabled,
+  uninstallPlugin,
+  type PluginAuthor,
+  type PluginList,
+  type PluginView,
+} from "@/services/plugins";
 import { useSettings, type AvatarChoice } from "@/services/settings";
 import { sound } from "@/services/sound";
 import { Group, Toggle } from "./ui";
@@ -20,7 +35,9 @@ const PLUGIN_SETTINGS: Record<string, LazyExoticComponent<ComponentType>> = {
 
 /**
  * Paramètres › Plugins : extensions publiées à part d'iBox, signées par leur éditeur.
- * Les permissions sont affichées avant l'installation ; le créateur est un profil iBox.
+ * Les permissions sont affichées avant l'installation ; celles qu'une mise à jour ajoute sont
+ * montrées à part et ne sont accordées qu'avec l'accord de l'utilisateur. Le créateur est un
+ * profil iBox.
  */
 export function PluginsPage() {
   const [list, setList] = useState<PluginList | null>(null);
@@ -74,8 +91,13 @@ export function PluginsPage() {
         ) : (
           installed.map((p) => (
             <PluginCard key={p.id} plugin={p} busy={busy === p.id} confirm={confirm?.id === p.id ? confirm.action : null}>
+              {p.installed?.revoked && (
+                <p role="status" className="text-[0.86rem] font-bold text-[#9B2C2C]">Cette version a été retirée par son éditeur : le plugin est désactivé.</p>
+              )}
               <div className="flex flex-wrap items-center gap-2">
-                <Toggle label={`Activer ${pluginText(p, "name", lang)}`} checked={!!p.installed?.enabled} onChange={(v) => void run(p.id, () => setPluginEnabled(p.id, v), v ? "on" : "off")} />
+                {!p.installed?.revoked && (
+                  <Toggle label={`Activer ${pluginText(p, "name", lang)}`} checked={!!p.installed?.enabled} onChange={(v) => void run(p.id, () => setPluginEnabled(p.id, v), v ? "on" : "off")} />
+                )}
                 {p.screen && p.installed?.enabled && (
                   <Button variant="primary" icon="open" disabled={!!busy} onClick={() => void openPluginScreen(p.id, lang).catch(() => undefined)}>
                     Ouvrir <span data-no-i18n>{pluginText(p, "screen", lang)}</span>
@@ -93,13 +115,16 @@ export function PluginsPage() {
                 )}
                 <Button icon="trash" disabled={!!busy} onClick={() => setConfirm({ id: p.id, action: "uninstall" })}>Désinstaller</Button>
               </div>
+              {confirm?.id !== p.id && pendingPermissions(p).length > 0 && (
+                <NewPermissions permissions={pendingPermissions(p)} busy={busy === p.id} onGrant={() => void run(p.id, () => grantPlugin(p.id, pendingPermissions(p)))} />
+              )}
               {confirm?.id === p.id && (
                 <Confirm
                   plugin={p}
                   action={confirm.action}
                   busy={busy === p.id}
                   onCancel={() => setConfirm(null)}
-                  onConfirm={() => void run(p.id, () => (confirm.action === "install" ? installPlugin(p.id) : uninstallPlugin(p.id)), confirm.action === "install" ? "confirm" : "delete")}
+                  onConfirm={(accepted) => void run(p.id, () => (confirm.action === "install" ? installPlugin(p.id, accepted) : uninstallPlugin(p.id)), confirm.action === "install" ? "confirm" : "delete")}
                 />
               )}
             </PluginCard>
@@ -124,7 +149,7 @@ export function PluginsPage() {
         {available.map((p) => (
           <PluginCard key={p.id} plugin={p} busy={busy === p.id} confirm={confirm?.id === p.id ? confirm.action : null}>
             {confirm?.id === p.id ? (
-              <Confirm plugin={p} action="install" busy={busy === p.id} onCancel={() => setConfirm(null)} onConfirm={() => void run(p.id, () => installPlugin(p.id))} />
+              <Confirm plugin={p} action="install" busy={busy === p.id} onCancel={() => setConfirm(null)} onConfirm={(accepted) => void run(p.id, () => installPlugin(p.id, accepted))} />
             ) : (
               <Button
                 variant="primary"
@@ -212,25 +237,57 @@ function Creator({ author }: { author: PluginAuthor }) {
   );
 }
 
-function Confirm({ plugin: p, action, busy, onCancel, onConfirm }: { plugin: PluginView; action: "install" | "uninstall"; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
+function PermissionList({ permissions, fresh }: { permissions: string[]; fresh?: boolean }) {
+  return (
+    <ul className="mt-2 flex flex-col gap-1.5">
+      {permissions.map((perm) => (
+        <li key={perm} className="flex items-center gap-2 text-[0.86rem] font-semibold text-ink-soft">
+          <Icon name={fresh ? "sparkle" : "check"} size="0.95em" className="text-[var(--accent-deep)]" />
+          {permissionLabel(perm)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Permissions demandées par la version installée et pas encore accordées. */
+function NewPermissions({ permissions, busy, onGrant }: { permissions: string[]; busy: boolean; onGrant: () => void }) {
+  return (
+    <div className="rounded-2xl bg-cream/70 p-4 ring-1 ring-ink/6">
+      <div className="text-[0.92rem] font-bold text-ink">Nouvelles permissions</div>
+      <p className="mt-1 text-[0.84rem] font-semibold text-ink-soft">Le plugin fonctionne sans elles, avec moins de possibilités.</p>
+      <PermissionList permissions={permissions} fresh />
+      <div className="mt-3 flex gap-2">
+        <Button variant="primary" icon="check" disabled={busy} onClick={onGrant}>Autoriser</Button>
+      </div>
+    </div>
+  );
+}
+
+function Confirm({ plugin: p, action, busy, onCancel, onConfirm }: { plugin: PluginView; action: "install" | "uninstall"; busy: boolean; onCancel: () => void; onConfirm: (accepted: string[]) => void }) {
   const size = formatSize(p.available?.size ?? 0);
   const lang = useLang();
   const notes = pluginText(p, "notes", lang);
   const name = pluginText(p, "name", lang);
+  // mise à jour : les permissions déjà accordées, puis les nouvelles à part (accordées seulement si on accepte)
+  const { kept, added } = permissionChanges(p);
   return (
     <div className="rounded-2xl bg-cream/70 p-4 ring-1 ring-ink/6">
       {action === "install" ? (
         <>
           <div className="text-[0.92rem] font-bold text-ink">{p.installed ? `Mettre à jour vers ${p.available?.version}` : "Ce plugin pourra :"}</div>
-          {p.permissions.length > 0 && (
-            <ul className="mt-2 flex flex-col gap-1.5">
-              {p.permissions.map((perm) => (
-                <li key={perm} className="flex items-center gap-2 text-[0.86rem] font-semibold text-ink-soft">
-                  <Icon name="check" size="0.95em" className="text-[var(--accent-deep)]" />
-                  {permissionLabel(perm)}
-                </li>
-              ))}
-            </ul>
+          {p.installed ? (
+            <>
+              {kept.length > 0 && <PermissionList permissions={kept} />}
+              {added.length > 0 && (
+                <>
+                  <div className="mt-3 text-[0.88rem] font-bold text-ink">Nouvelles permissions</div>
+                  <PermissionList permissions={added} fresh />
+                </>
+              )}
+            </>
+          ) : (
+            added.length > 0 && <PermissionList permissions={added} />
           )}
           {notes && <p data-no-i18n className="mt-3 text-[0.84rem] font-semibold whitespace-pre-line text-ink-soft">{notes}</p>}
           {size && <p className="mt-2 text-[0.78rem] font-bold text-ink-faint">{size}</p>}
@@ -238,10 +295,13 @@ function Confirm({ plugin: p, action, busy, onCancel, onConfirm }: { plugin: Plu
       ) : (
         <div className="text-[0.92rem] font-bold text-ink">{`Désinstaller ${name} ? Ses fichiers sont supprimés de ce PC.`}</div>
       )}
-      <div className="mt-3 flex gap-2">
-        <Button variant="primary" icon={action === "install" ? "download" : "trash"} disabled={busy} onClick={onConfirm} autoFocus>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="primary" icon={action === "install" ? "download" : "trash"} disabled={busy} onClick={() => onConfirm(added)} autoFocus>
           {action === "install" ? (p.installed ? "Mettre à jour" : "Installer") : "Désinstaller"}
         </Button>
+        {action === "install" && p.installed && added.length > 0 && (
+          <Button disabled={busy} onClick={() => onConfirm([])}>Sans les nouvelles permissions</Button>
+        )}
         <Button variant="ghost" disabled={busy} onClick={onCancel}>Annuler</Button>
       </div>
     </div>

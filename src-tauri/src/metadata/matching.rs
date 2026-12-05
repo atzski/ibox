@@ -100,15 +100,21 @@ pub enum Decision {
 /// `stem` : nom du fichier du jeu (souvent un nom No-Intro / Redump) ;
 /// `title` : titre affiché (éventuellement corrigé par l'utilisateur).
 pub fn decide(stem: &str, title: &str, pref: Region, names: &[String]) -> Decision {
-    // 1. Nom identique (règle de nommage libretro appliquée)
+    // 1. Nom identique (règle de nommage libretro appliquée), sauf si le même jeu existe dans la
+    //    région choisie dans les réglages : sa jaquette l'emporte (un jeu américain en Europe)
     let sanitized = libretro_sanitize(stem);
+    let keys = [name_key(title), name_key(stem)];
+    let mut same: Vec<&String> = names.iter().filter(|n| keys.contains(&name_key(n))).collect();
     if let Some(n) = names.iter().find(|n| **n == sanitized || n.eq_ignore_ascii_case(&sanitized)) {
-        return Decision::Auto { name: n.clone(), confidence: 1.0 };
+        let mine = variant_rank(n, pref);
+        let better = same.iter().filter(|o| variant_rank(o, pref) >= 100 && variant_rank(o, pref) > mine).max_by_key(|o| (variant_rank(o, pref), std::cmp::Reverse(o.len())));
+        return match better {
+            Some(o) if mine < 100 => Decision::Auto { name: (*o).clone(), confidence: 0.95 },
+            _ => Decision::Auto { name: n.clone(), confidence: 1.0 },
+        };
     }
 
     // 2. Même titre, autre variante : la région préférée l'emporte
-    let keys = [name_key(title), name_key(stem)];
-    let mut same: Vec<&String> = names.iter().filter(|n| keys.contains(&name_key(n))).collect();
     if !same.is_empty() {
         same.sort_by_key(|n| (-variant_rank(n, pref), n.len()));
         return Decision::Auto { name: same[0].clone(), confidence: 0.9 };
@@ -217,5 +223,20 @@ mod tests {
             "Super Mario Sunshine (Europe) (En,Fr,De,Es,It)"
         );
         assert_eq!(best_variant("Super Mario Sunshine (Japan)", Region::NtscU, &idx).unwrap(), "Super Mario Sunshine (USA)");
+    }
+
+    #[test]
+    fn region_choisie_avant_le_nom_exact_du_fichier() {
+        let names = vec!["Pikmin (USA)".to_string(), "Pikmin (Europe) (En,Fr,De,Es,It)".to_string()];
+        // fichier américain, Europe choisie : jaquette européenne
+        match decide("Pikmin (USA)", "Pikmin", Region::Pal, &names) {
+            Decision::Auto { name, .. } => assert_eq!(name, "Pikmin (Europe) (En,Fr,De,Es,It)"),
+            _ => panic!("attendu : choix automatique"),
+        }
+        // États-Unis choisis : le nom exact
+        match decide("Pikmin (USA)", "Pikmin", Region::NtscU, &names) {
+            Decision::Auto { name, .. } => assert_eq!(name, "Pikmin (USA)"),
+            _ => panic!("attendu : choix automatique"),
+        }
     }
 }

@@ -10,6 +10,7 @@ import { journalApi, type Journal } from "@/services/extras";
 import { formatPlayTime } from "@/services/launcher";
 import { useSettings } from "@/services/settings";
 import { intlLocale } from "@/i18n/languages";
+import { humanError } from "@/services/humanError";
 
 /** Identifiants en base de la fiche et de ses autres versions : leurs parties forment un seul journal. */
 function journalIds(game: Game): number[] {
@@ -46,7 +47,7 @@ export function PlayJournalModal({ game, onClose }: { game: Game; onClose: () =>
     let alive = true;
     journalApi
       .get(ids.split(",").filter(Boolean).map(Number))
-      .then((j) => alive && setJournal(j), (e) => alive && setError(e instanceof Error ? e.message : String(e)));
+      .then((j) => alive && setJournal(j), (e) => alive && setError(humanError(e)));
     return () => { alive = false; };
   }, [ids]);
 

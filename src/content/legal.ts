@@ -27,7 +27,7 @@ export const LEGAL: LegalSection[] = [
       {
         heading: "iNetbox (facultatif)",
         items: [
-          "Si vous créez un compte, le serveur iNetbox conserve : votre identifiant, votre adresse e-mail, votre nom affiché, votre mot de passe sous forme d'empreinte irréversible (jamais lisible), votre code ami, vos amis, vos blocages, vos choix de confidentialité et les éléments de profil que vous choisissez d'afficher.",
+          "Si vous créez un compte, le serveur iNetbox conserve : votre identifiant, votre nom affiché, votre mot de passe sous forme d'empreinte irréversible (jamais lisible), votre code ami, vos amis, vos blocages, vos choix de confidentialité et les éléments de profil que vous choisissez d'afficher. Aucune adresse e-mail n'est demandée ni conservée.",
           "Votre statut en ligne et le jeu en cours ne sont partagés que si vous l'avez activé, avec vos amis seulement : le statut disparaît après 90 secondes sans nouvelles, l'historique des jeux lancés après 7 jours.",
           "Si vous partagez votre bibliothèque, la liste de vos jeux est envoyée pour montrer à vos amis vos jeux en commun ; désactiver ce partage l'efface du serveur.",
           "Les messages privés et de groupe sont conservés 90 jours, puis effacés. Une invitation à jouer contient le titre du jeu et sa console ; elle est supprimée après 30 minutes.",

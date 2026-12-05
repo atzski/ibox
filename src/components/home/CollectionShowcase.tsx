@@ -16,6 +16,9 @@ import { useReducedMotion } from "@/app/shellState";
 import { CoverImage } from "@/components/game/CoverImage";
 import { Icon } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
+import { useSettings } from "@/services/settings";
+import { usePlatformArt } from "@/services/platformArt";
+import { useWallpaperUrl } from "@/services/wallpaper";
 
 /**
  * Compteur qui monte jusqu'au total à l'arrivée sur l'accueil. Composant à part : ses cinquante
@@ -124,7 +127,15 @@ function useRandomFeatured(games: Game[]): Game | null {
 export function CollectionShowcase({ games, paused = false, onOpen }: { games: Game[]; /** Case hors écran : plus de jaquette qui saute. */ paused?: boolean; onOpen: () => void }) {
   const reduced = useReducedMotion();
   const rows = useMarqueeRows(games);
-  const featured = useRandomFeatured(games);
+  const random = useRandomFeatured(games);
+  // image choisie (Personnaliser › Image, Réglages › Écran d'accueil) : un jeu, une console ou une
+  // image gardée par iBox ; sans choix, un de vos jeux au hasard
+  const bg = useSettings((s) => s.collectionBackground);
+  const chosenGame = useMemo(() => (bg?.type === "game" ? (games.find((g) => g.id === bg.gameId) ?? null) : null), [bg, games]);
+  const featured = bg?.type === "platform" || bg?.type === "file" ? null : (chosenGame ?? random);
+  const platformArt = usePlatformArt(bg?.type === "platform" ? bg.platformId : "", "platform_hero");
+  const fileArt = useWallpaperUrl(bg?.type === "file" ? bg.stamp : null, "collection_wallpaper_read");
+  const chosenArt = bg?.type === "platform" ? platformArt : bg?.type === "file" ? fileArt : null;
   const featuredHero = useMediaUrl(featured ?? undefined, "hero");
   // repli : la jaquette, si le jeu n'a pas (ou plus) de grande illustration lisible
   const [featuredCover, setFeaturedCover] = useState<string | null>(null);
@@ -138,7 +149,7 @@ export function CollectionShowcase({ games, paused = false, onOpen }: { games: G
   const lite = usePerformanceMode();
   const softFeatured = useSoftenedImage(lite && !featuredHero ? featuredCover : null, 10, 1, 900);
   // mode allégé : la jaquette de repli est adoucie une fois, sans filtre de flou
-  const featuredArt = featuredHero ?? (softFeatured === undefined ? null : (softFeatured ?? featuredCover));
+  const featuredArt = chosenArt ?? featuredHero ?? (softFeatured === undefined ? null : (softFeatured ?? featuredCover));
   const fx = useShelfFx(rows, reduced || paused);
   const count = games.filter((g) => !g.isDemo).length || games.length;
   return (
@@ -165,7 +176,7 @@ export function CollectionShowcase({ games, paused = false, onOpen }: { games: G
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 1.1, ease: EASE.out }}
-            className={`pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover object-[center_30%] saturate-[1.25] ${featuredHero ? "" : lite ? "scale-125" : "scale-125 blur-[10px]"} ${reduced || paused ? "" : "ibox-kenburns"}`}
+            className={`pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover object-[center_30%] saturate-[1.25] ${chosenArt || featuredHero ? "" : lite ? "scale-125" : "scale-125 blur-[10px]"} ${reduced || paused ? "" : "ibox-kenburns"}`}
           />
         )}
       </AnimatePresence>

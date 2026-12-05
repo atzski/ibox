@@ -1,5 +1,6 @@
 import { SPRING } from "@/motion/tokens";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Popover } from "@/components/ui/Popover";
 import { input } from "@/input/InputController";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/Button";
@@ -72,7 +73,7 @@ export function GameSmartConfig({ game }: { game: ScGame }) {
   const [confirmRestore, setConfirmRestore] = useState(false);
   // replié par défaut : une seule ligne sur la fiche, le détail s'ouvre au clic
   const [open, setOpen] = useState(false);
-  const panelId = useId();
+  const pill = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   // la confirmation remplace « Restaurer » : le focus va au choix sûr (Annuler)
   useEffect(() => {
@@ -168,13 +169,16 @@ export function GameSmartConfig({ game }: { game: ScGame }) {
   const inviting = badge === "available" || badge === "newRecommendation";
 
   return (
-    <section aria-label="SmartConfig" className="mb-3">
+    // pastille dans la rangée des versions ; le détail s'ouvre dans une petite fenêtre (plus de
+    // panneau qui se déplie et fait défiler la fiche)
+    <section aria-label="SmartConfig" className="min-w-0">
       <motion.button
+        ref={pill}
         data-focusable
         type="button"
         aria-expanded={shown}
-        aria-controls={panelId}
-        onClick={() => { sound.play(shown ? "back" : "open"); setOpen(!shown); if (shown) { setError(null); setConfirmRestore(false); } }}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         whileTap={{ scale: 0.97 }}
@@ -198,18 +202,9 @@ export function GameSmartConfig({ game }: { game: ScGame }) {
         </motion.span>
       </motion.button>
 
-      <AnimatePresence initial={false}>
-        {shown && (
-          <motion.div
-            id={panelId}
-            key="panel"
-            initial={{ opacity: 0, height: 0, y: -4 }}
-            animate={{ opacity: 1, height: "auto", y: 0 }}
-            exit={{ opacity: 0, height: 0, y: -4 }}
-            transition={SPRING.smooth}
-            className="overflow-hidden"
-          >
-          <div className={`tone-${b.tone} mt-2 rounded-[1.3rem] bg-[linear-gradient(150deg,color-mix(in_srgb,var(--tone)_10%,var(--ibox-white)),var(--ibox-white)_70%)] p-3.5 ring-1 ring-[var(--ibox-line)] backdrop-blur-sm`}>
+      {shown && (
+        <Popover anchor={pill} title="SmartConfig" width="28rem" onClose={() => { setOpen(false); setError(null); setConfirmRestore(false); }}>
+          <div className={`tone-${b.tone} rounded-[1.3rem] bg-[linear-gradient(150deg,color-mix(in_srgb,var(--tone)_10%,var(--ibox-white)),var(--ibox-white)_70%)] p-3.5 ring-1 ring-[var(--ibox-line)] backdrop-blur-sm`}>
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           {/* l'état est déjà sur la pastille : ici, seulement l'explication */}
@@ -280,9 +275,8 @@ export function GameSmartConfig({ game }: { game: ScGame }) {
         </div>
       )}
           </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </Popover>
+      )}
       {sheetOpen && active && <SheetModal gameId={game.dbId} title={game.title} platformName={game.platformName} entry={active} emulator={emulator} onClose={() => setSheetOpen(false)} />}
       {modal && <ConfigsModal game={game} open={modal.open} playAfter={modal.playAfter} onClose={() => setModal(null)} />}
     </section>

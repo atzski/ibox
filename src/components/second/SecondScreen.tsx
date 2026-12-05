@@ -297,7 +297,7 @@ function PlayView({ state, panels }: { state: SecondState; panels: PlayPanel[] }
 
 function AchievementsPanel({ data }: { data: SecondAchievements | null }) {
   if (!data) return <p className="ibx2-empty">Lecture des succès…</p>;
-  if (!data.linked) return <p className="ibx2-empty">Reliez votre compte RetroAchievements dans Paramètres › Profil pour suivre vos succès en direct.</p>;
+  if (!data.linked) return <p className="ibx2-empty">Reliez votre compte RetroAchievements dans Paramètres › Vous › Services connectés pour suivre vos succès en direct.</p>;
   if (!data.total) return <p className="ibx2-empty">Aucun succès RetroAchievements trouvé pour ce jeu.</p>;
   const pct = Math.round((data.earned / data.total) * 100);
   return (

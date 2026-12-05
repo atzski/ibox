@@ -34,6 +34,7 @@ import { requirePlatform } from "@/domain/platforms";
 import type { Game } from "@/domain/types";
 import { CollectionTile, ImagePicker, editCollection, editDecor, type DecorPick } from "@/components/extras/CollectionsRow";
 import { HomeBackgroundPicker } from "./HomeBackgroundPicker";
+import { CollectionBackgroundPicker } from "./CollectionBackgroundPicker";
 import { HomeShareKey } from "./HomeShareDialog";
 import { absentRef, tileGame } from "@/services/homeShare";
 import { usePlatform } from "@/services/platform";
@@ -126,11 +127,12 @@ export function RowTile({ icon, label, games, empty, fill, action }: { icon: Ico
       <div ref={area} className="min-h-0 flex-1">
         {games.length ? (
           // la rangée défile en largeur, donc rogne : marges assez larges pour l'anneau de focus et
-          // l'ombre des jaquettes (coupés net à gauche et en bas), compensées pour ne rien déplacer
+          // l'ombre des jaquettes (coupés net à gauche et en bas), compensées pour ne rien déplacer ;
+          // jaquettes à leur taille maximale dans une case plus haute (4K) : collées sous le titre
           <div
             ref={row}
             data-nav-group={`row-${label}`}
-            className={`-mx-2 -mb-2 h-[calc(100%+0.5rem)] gap-4 overflow-x-auto overflow-y-hidden px-3 pt-2 pb-3 [scrollbar-width:none] ${lines > 1 ? "grid auto-cols-max grid-flow-col content-center items-end" : "flex items-end"}`}
+            className={`-mx-2 -mb-2 h-[calc(100%+0.5rem)] gap-4 overflow-x-auto overflow-y-hidden px-3 pt-2 pb-3 [scrollbar-width:none] grid auto-cols-max grid-flow-col content-start items-end`}
             style={lines > 1 ? { gridTemplateRows: `repeat(${lines}, auto)` } : undefined}
           >
             {shown.map((g) => <GameCard key={g.id} game={g} width={`${Math.round(width)}px`} showMeta={false} />)}
@@ -1216,7 +1218,22 @@ function CollectionStyleKeys() {
     <>
       <button data-focusable aria-pressed={style === "vitrine"} onClick={() => pick("vitrine")} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">Vitrine 3D</button>
       <button data-focusable aria-pressed={style === "shelves"} onClick={() => pick("shelves")} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">Étagères</button>
+      {style === "shelves" && <CollectionImageKey />}
       <span aria-hidden className="mx-0.5 w-px self-stretch bg-[color-mix(in_srgb,var(--key-line)_25%,transparent)]" />
+    </>
+  );
+}
+
+/** « Image » de la case Ma collection (style Étagères) : ouvre sa galerie ; état gardé ici, comme `HomeBackgroundKey`. */
+function CollectionImageKey() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button data-focusable onClick={() => { sound.play("open"); setOpen(true); }} className="ibox-focusable ibox-key flex h-9 items-center gap-1.5 px-3 text-[0.85rem]">
+        <Icon name="image" size="1.05em" />
+        Image
+      </button>
+      {open && <CollectionBackgroundPicker onClose={() => setOpen(false)} />}
     </>
   );
 }

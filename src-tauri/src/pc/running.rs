@@ -75,6 +75,15 @@ fn scan(dirs: Vec<(i64, String, String)>) -> Option<(i64, String, u32)> {
     sys.processes().iter().find_map(|(pid, p)| pick(p.exe()?.to_str()?, &dirs).map(|(id, t)| (id, t, pid.as_u32())))
 }
 
+/// Un programme (émulateur) tourne-t-il, d'après son chemin ?
+pub fn exe_running(exe: &std::path::Path) -> bool {
+    let Ok(mut guard) = SYS.lock() else { return false };
+    let sys = guard.get_or_insert_with(System::new);
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet));
+    let same = |p: &std::path::Path| if cfg!(windows) { p.to_string_lossy().eq_ignore_ascii_case(&exe.to_string_lossy()) } else { p == exe };
+    sys.processes().values().any(|p| p.exe().is_some_and(same))
+}
+
 /// Le processus tourne-t-il encore ?
 pub fn alive(pid: u32) -> bool {
     let Ok(mut guard) = SYS.lock() else { return false };

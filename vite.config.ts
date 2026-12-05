@@ -3,11 +3,22 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { join, extname } from "node:path";
+import { join, extname, dirname } from "node:path";
 import type { Plugin } from "vite";
 import { addCssFallbacks } from "./src/build/cssFallbacks.ts";
 
 const host = process.env.TAURI_DEV_HOST;
+
+/**
+ * `node_modules` réellement utilisé, même hors du projet : un worktree (`.claude/worktrees/…`)
+ * lit celui du dépôt principal, que Vite refusait de servir (police japonaise en 403).
+ */
+function nodeModulesRoot(): string[] {
+  for (let dir = process.cwd(); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, "node_modules", "vite"))) return [join(dir, "node_modules")];
+    if (dirname(dir) === dir) return [];
+  }
+}
 
 /**
  * Ressources de pdf.js (lecteur de manuels) servies sous /pdfjs/ : polices
@@ -71,6 +82,7 @@ export default defineConfig({
     host: host || false,
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
     watch: { ignored: ["**/src-tauri/**"] },
+    fs: { allow: [process.cwd(), ...nodeModulesRoot()] },
   },
   build: {
     target: "es2022",

@@ -8,6 +8,7 @@ import { useLauncher } from "@/services/launcher";
 import { saved } from "@/services/saved";
 import { sound } from "@/services/sound";
 import { tr } from "@/i18n";
+import { humanError } from "@/services/humanError";
 
 /** Monté une fois (App.tsx) : tout lancement passe par `useLauncher.play`, qui demande l'avertissement. */
 export function NextgenWarningHost() {
@@ -79,7 +80,7 @@ export function XboxDeviceChoice({ gameId }: { gameId: number }) {
       },
       (e) => {
         sound.play("error");
-        setError(e instanceof Error ? e.message : String(e));
+        setError(humanError(e));
       },
     );
   };

@@ -256,7 +256,7 @@ impl Host {
         let (tx, rx) = mpsc::channel::<Msg>();
 
         // permissions + injection ; la garde (arrêt d'urgence) est obligatoire dès qu'une entrée est permise
-        let mut session = Session::new(opts.mode, opts.blocked.clone());
+        let mut session = Session::new(opts.mode, opts.blocked.clone()).with_host_keys(crate::remote_play::input::win::held_modifiers);
         session.join(GUEST, &opts.guest_account).map_err(|e| format!("invité refusé : {e:?}"))?;
         session.set_profile(GUEST, opts.profile, personal).map_err(|e| format!("profil refusé : {e:?}"))?;
         let grants = session.effective(GUEST);

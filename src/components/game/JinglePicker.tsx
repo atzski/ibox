@@ -6,6 +6,7 @@ import { isTauri } from "@/services/native";
 import { previewJingle } from "@/services/jingles";
 import { notify } from "@/services/notifications";
 import { sound } from "@/services/sound";
+import { humanError } from "@/services/humanError";
 
 /** Fiche d'un jeu : importer son propre jingle (fichier audio), l'écouter, le retirer. */
 export function JinglePicker({ dbId, title }: { dbId?: number; title: string }) {
@@ -30,7 +31,7 @@ export function JinglePicker({ dbId, title }: { dbId?: number; title: string }) 
       refresh();
       previewJingle(dbId);
     } catch (e) {
-      notify({ icon: "sound", tone: "warn", title: "Jingle refusé", body: String(e), link: { kind: "game", gameId: `lib-${dbId}` } });
+      notify({ icon: "sound", tone: "warn", title: "Jingle refusé", body: humanError(e), link: { kind: "game", gameId: `lib-${dbId}` } });
     } finally { setBusy(false); }
   };
   const remove = async () => {

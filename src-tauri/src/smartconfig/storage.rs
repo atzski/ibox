@@ -87,6 +87,9 @@ pub fn cache_clear(conn: &Connection, prefix: Option<&str>) -> rusqlite::Result<
     }
 }
 
+/// Retour enregistré (le questionnaire après une partie a été retiré ; les anciens retours
+/// servent encore au moteur de recommandation via `local_feedback`).
+#[cfg(test)]
 pub fn feedback_add(conn: &Connection, game_id: i64, application_id: Option<i64>, worked: Option<bool>, performance_ok: Option<bool>, graphics_issues: Option<bool>) -> rusqlite::Result<i64> {
     conn.execute(
         "INSERT INTO sc_feedback (application_id, game_id, worked, performance_ok, graphics_issues, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -119,21 +122,6 @@ pub fn local_feedback(conn: &Connection, game_id: i64, adapter: &str) -> rusqlit
     Ok(out)
 }
 
-/// Questionnaire après session : au plus une fois par optimisation, jamais
-/// deux fois en une semaine pour un même jeu.
-pub fn should_ask_feedback(conn: &Connection, game_id: i64) -> rusqlite::Result<Option<i64>> {
-    let app: Option<i64> = conn
-        .query_row("SELECT id FROM sc_applications WHERE game_id = ?1 AND status = 'applied' ORDER BY id DESC LIMIT 1", [game_id], |r| r.get(0))
-        .optional()?;
-    let Some(app) = app else { return Ok(None) };
-    let already: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sc_feedback WHERE game_id = ?1 AND (application_id = ?2 OR created_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days')))",
-        params![game_id, app],
-        |r| r.get(0),
-    )?;
-    Ok((!already).then_some(app))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,11 +146,8 @@ mod tests {
         assert!(!cache_get(&conn, "emuready:b").unwrap().unwrap().fresh);
         assert_eq!(cache_clear(&conn, Some("emuready:")).unwrap(), 2);
 
-        assert_eq!(should_ask_feedback(&conn, 1).unwrap(), None);
         conn.execute_batch("INSERT INTO sc_applications (id, game_id, adapter, target, source, source_ref, profile, changes, after_sha, status, created_at) VALUES (3, 1, 'dolphin', 't', 'emuready', 'r', '{}', '[]', 'h', 'applied', 'x')").unwrap();
-        assert_eq!(should_ask_feedback(&conn, 1).unwrap(), Some(3));
         feedback_add(&conn, 1, Some(3), Some(true), Some(true), Some(false)).unwrap();
-        assert_eq!(should_ask_feedback(&conn, 1).unwrap(), None);
 
         // retours locaux : le plus récent par profil ; sans réponse, sans optimisation ou autre adaptateur → ignorés
         conn.execute_batch(

@@ -44,6 +44,30 @@ export const homeWallpaperApi = {
   },
 };
 
+/** Image de la case Ma collection (copie locale, PC ou galerie en ligne). */
+export const collectionWallpaperApi = {
+  async chooseFile(): Promise<boolean> {
+    const path = await metadataApi.pickImage();
+    if (!path) return false;
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("collection_wallpaper_set", { path });
+    return true;
+  },
+  async fromUrl(url: string): Promise<void> {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("collection_wallpaper_from_url", { url });
+  },
+  async clear(): Promise<void> {
+    if (!isTauri()) return;
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("collection_wallpaper_clear");
+    forgetWallpaper("collection_wallpaper_read");
+  },
+};
+
+/** Commandes de lecture des images choisies (fond général, fond de l'accueil, case Ma collection). */
+export type WallpaperRead = "wallpaper_read" | "home_wallpaper_read" | "collection_wallpaper_read";
+
 /**
  * Images de fond déjà lues et décodées, par commande et par choix (`stamp`) : l'accueil et le fond
  * général. Le fond change de source à chaque passage entre l'accueil et un autre écran ; relire
@@ -55,7 +79,7 @@ const KEEP = 2;
 const keyOf = (command: string, stamp: number) => `${command}|${stamp}`;
 
 /** Adresse déjà prête pour ce fond, s'il a été lu (sans relecture). */
-export function cachedWallpaper(stamp: number | null, command: "wallpaper_read" | "home_wallpaper_read"): string | null {
+export function cachedWallpaper(stamp: number | null, command: WallpaperRead): string | null {
   return stamp === null ? null : (decoded.get(keyOf(command, stamp)) ?? null);
 }
 
@@ -89,7 +113,7 @@ export function forgetWallpaper(command: string): void {
 }
 
 /** Adresse locale du fond personnel ; `stamp` change à chaque nouveau choix. */
-export function useWallpaperUrl(stamp: number | null, command: "wallpaper_read" | "home_wallpaper_read" = "wallpaper_read"): string | null {
+export function useWallpaperUrl(stamp: number | null, command: WallpaperRead = "wallpaper_read"): string | null {
   const [url, setUrl] = useState<string | null>(() => cachedWallpaper(stamp, command));
   useEffect(() => {
     if (stamp === null || !isTauri()) {

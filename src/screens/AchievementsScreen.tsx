@@ -25,6 +25,7 @@ import { Avatar } from "@/components/profile/Avatar";
 import { AchievementTile, AwardRibbon, GOLD, ProgressRing, SKY, StripeBar, formatDate } from "@/components/achievements/RaParts";
 import type { Game } from "@/domain/types";
 import { useCapability } from "@/services/capabilities";
+import { humanError } from "@/services/humanError";
 
 type Source = "ra" | "steam";
 type View = { kind: "hub" } | { kind: "game"; source: Source; id: number } | { kind: "link"; game: Game };
@@ -136,8 +137,8 @@ function Onboarding() {
             : "Reliez RetroAchievements (gratuit) pour vos jeux rétro : succès, maîtrises, niveau de joueur et classement entre amis apparaîtront ici. Chaque succès débloqué s’affiche en direct pendant vos parties."}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <Button variant="primary" icon="key" autoFocusScreen onClick={() => openLink({ kind: "settings", category: "system" })}>Relier RetroAchievements</Button>
-          {pcGames && <Button icon="gamepad" onClick={() => openLink({ kind: "settings", category: "pc" })}>Clé Steam</Button>}
+          <Button variant="primary" icon="key" autoFocusScreen onClick={() => openLink({ kind: "settings", category: "services" })}>Relier RetroAchievements</Button>
+          {pcGames && <Button icon="gamepad" onClick={() => openLink({ kind: "settings", category: "services" })}>Clé Steam</Button>}
         </div>
       </div>
     </div>
@@ -164,7 +165,7 @@ function useAsync<T>(load: () => Promise<T>, deps: unknown[], enabled = true, ca
         if (cacheKey) writeCache(cacheKey, data);
         if (alive) setState({ data, loading: false });
       })
-      .catch((e) => alive && setState((s) => ({ data: s.data, error: s.data === undefined ? String(e) : undefined, loading: false })));
+      .catch((e) => alive && setState((s) => ({ data: s.data, error: s.data === undefined ? humanError(e) : undefined, loading: false })));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
@@ -487,7 +488,7 @@ function LinkRaCard() {
     <Section title="Classement entre amis" icon="user">
       <div className="flex flex-wrap items-center gap-4 rounded-[1.6rem] bg-white p-5 shadow-[var(--shadow-slab)]">
         <span className="min-w-0 flex-1 text-[0.92rem] font-semibold text-ink-soft">Reliez RetroAchievements pour vos jeux rétro, votre rang mondial et le classement avec les joueurs que vous suivez.</span>
-        <Button icon="key" onClick={() => openLink({ kind: "settings", category: "system" })}>Relier RetroAchievements</Button>
+        <Button icon="key" onClick={() => openLink({ kind: "settings", category: "services" })}>Relier RetroAchievements</Button>
       </div>
     </Section>
   );
@@ -700,7 +701,7 @@ function LinkGame({ game, onLinked, onBack }: { game: Game; onLinked: (raId: num
     setBusy(true);
     setError("");
     try { setMatches(await invoke("achievements_ra_search", { platform: game.platformId, title: query })); }
-    catch (e) { setError(String(e)); }
+    catch (e) { setError(humanError(e)); }
     finally { setBusy(false); }
   };
   useEffect(() => { void search(); }, []); // eslint-disable-line react-hooks/exhaustive-deps

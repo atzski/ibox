@@ -3,6 +3,7 @@ import { useSettings } from "@/services/settings";
 import { Segmented } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { padLabels, useGamepad, type ConfirmSide, type PadFamily } from "@/input/gamepad";
+import { useInteractionMode, type InteractionPreference } from "@/services/interactionMode";
 import { Group, Row } from "./ui";
 
 // ——— Manette ———
@@ -36,6 +37,7 @@ export function ControlsPage() {
           {pad.connected ? "Prête" : "En attente"}
         </span>
       </div>
+      <InteractionGroup />
       <Group title="Boutons" icon="motion">
         <Row label="Bouton de validation" note={`Valider : ${labels.confirm} · Retour : ${labels.back}`}>
           <Segmented<ConfirmSide>
@@ -56,6 +58,34 @@ export function ControlsPage() {
         </div>
       </Group>
     </>
+  );
+}
+
+/**
+ * Utilisation (services/interactionMode.ts) : Bureau (souris, fenêtre) ou Console (manette,
+ * télévision : interface agrandie, curseur masqué quand il ne bouge plus). Automatique choisit
+ * Console sur une console portable reconnue.
+ */
+function InteractionGroup() {
+  const pref = useSettings((s) => s.interactionMode ?? "auto");
+  const set = useSettings((s) => s.set);
+  const mode = useInteractionMode();
+  const note = pref === "console" ? "Interface agrandie pour la manette et la télévision, curseur masqué quand il ne bouge plus" : pref === "desktop" ? undefined : mode === "console" ? "Console sur cet appareil" : "Bureau sur cet appareil";
+  return (
+    <Group title="Utilisation" icon="gamepad">
+      <Row label="Mode d'interaction" note={note}>
+        <Segmented<InteractionPreference>
+          label="Mode d'interaction"
+          value={pref}
+          onChange={(v) => set("interactionMode", v)}
+          options={[
+            { value: "auto", label: "Automatique" },
+            { value: "desktop", label: "Bureau" },
+            { value: "console", label: "Console" },
+          ]}
+        />
+      </Row>
+    </Group>
   );
 }
 

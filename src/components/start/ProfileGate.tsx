@@ -72,10 +72,13 @@ export function ProfileGate() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, transition: TWEEN.exit }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ibox-gate-title"
       {...navRoot}
     >
       <motion.img src="/logo.svg" alt="iBox" width={64} height={64} initial={{ y: -12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.05 }} />
-      <h1 className="mt-6 font-display text-[2.4rem] font-semibold text-ink">Qui joue ?</h1>
+      <h1 id="ibox-gate-title" className="mt-6 font-display text-[2.4rem] font-semibold text-ink">Qui joue ?</h1>
 
       <div className="mt-10 flex max-w-[90vw] flex-wrap items-start justify-center gap-8" data-nav-group="profiles">
         {profiles.map((p, i) => (

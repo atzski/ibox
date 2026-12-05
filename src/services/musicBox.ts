@@ -411,6 +411,10 @@ const ytm = <T>(cmd: string, arg?: unknown) => invoke<T>("music_ytm_call", { cmd
 /** Jeton de page suivante d'une playlist (rendu tel quel par le pont). */
 export interface PageToken { token: string; legacy?: boolean }
 
+export interface PlaylistChoice extends Playlist {
+  containsTrack: boolean;
+}
+
 /** Pages lues au plus par playlist (comme le pont) : environ 1 000 titres. */
 const MAX_PAGES = 10;
 
@@ -505,6 +509,8 @@ export const music = {
   searchAlbums: (query: string) => ytm<Album[]>("search", { query, kind: "albums" }).then((l) => l.filter((a) => /^MPRE/.test(a.id ?? ""))),
   album: (id: string) => ytm<AlbumPage>("album", { id }),
   playlists: () => ytm<Playlist[]>("playlists"),
+  playlistChoices: (videoId: string, next?: PageToken) => ytm<{ items: PlaylistChoice[]; next: PageToken | null }>("playlistChoices", { videoId, next }),
+  addToPlaylist: (videoId: string, playlistId: string) => ytm<boolean>("addToPlaylist", { videoId, playlistId }),
   playlist: (id: string) => ytm<Track[]>("playlist", { id }),
   /** Une page de playlist (pont 1.0.1 et plus) : `next` à repasser pour la suivante. */
   playlistPage: (id: string, next?: PageToken | null) => ytm<{ tracks: Track[]; next: PageToken | null }>("playlistPage", next ? { next } : { id }),

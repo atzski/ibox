@@ -12,8 +12,8 @@ import { useReducedMotion } from "@/app/shellState";
 import { sound } from "@/services/sound";
 import { usePlatformArt } from "@/services/platformArt";
 import { useImageInfo, trimStyle } from "@/art/imageTone";
-import { consoleInfo } from "@/domain/platformCatalog";
-import { PLATFORMS } from "@/domain/platforms";
+import { CONSOLES, consoleInfo } from "@/domain/platformCatalog";
+import { PLATFORMS, platformsByBrand } from "@/domain/platforms";
 import type { Platform } from "@/domain/types";
 import { platformOnDevice } from "@/services/capabilities";
 import { usePerformanceMode } from "@/services/budget";
@@ -22,36 +22,16 @@ import { Icon } from "@/components/ui/Icon";
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { ArtworkPicker } from "@/components/assets/ArtworkPicker";
 import "./platformsKey.css";
+import { PlatformsLogo } from "./PlatformsLogo";
 
 const CARD_SPRING = { type: "spring" as const, stiffness: 320, damping: 30, mass: 0.9 };
-const BRAND_ORDER = ["Nintendo", "Sony", "Microsoft", "Sega", "Atari", "Windows", "Google"];
-/** Portable : à écran intégré (les hybrides comme la Switch restent avec les consoles de salon). */
-const isHandheld = (p: Platform) => p.glyph.startsWith("handheld") || p.glyph.startsWith("dual-screen");
-
 export function ConsolesView() {
   const games = useLibrary((s) => s.games);
   const go = useNav((s) => s.go);
   const reduced = useReducedMotion();
   const counts = useMemo(() => countByPlatform(games), [games]);
-  const brands = useMemo(() => {
-    const map = new Map<string, Platform[]>();
-    for (const p of PLATFORMS.filter((x) => platformOnDevice(x.id))) {
-      const key = p.manufacturer || "Autres";
-      map.set(key, [...(map.get(key) ?? []), p]);
-    }
-    // ordre fixe des marques (les grandes maisons de consoles, puis l'ordinateur et le téléphone) ;
-    // dans une marque, les consoles de salon par année de sortie, puis les portables par année
-    const rank = (name: string) => {
-      const i = BRAND_ORDER.indexOf(name);
-      return i < 0 ? BRAND_ORDER.length : i;
-    };
-    return [...map.entries()]
-      .sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]))
-      .map(([name, list]) => ({
-        name,
-        list: [...list].sort((a, b) => Number(isHandheld(a)) - Number(isHandheld(b)) || a.year - b.year),
-      }));
-  }, []);
+  // ordre fixe des marques ; dans une marque, les consoles de salon par année, puis les portables
+  const brands = useMemo(() => platformsByBrand(PLATFORMS.filter((x) => platformOnDevice(x.id))), []);
 
   // marque et console choisies : gardées hors du composant, pour revenir au même endroit après
   // une console ouverte (la marque est retenue par son nom : l'ordre change au chargement)
@@ -103,18 +83,61 @@ export function ConsolesView() {
   useEffect(() => {
     const el = rail.current;
     if (!el) return;
-    let last = 0;
+    // Un geste = des évènements à moins de 200 ms d'écart. Cran de molette (50 px et plus d'un coup) :
+    // une console par cran, 120 ms au moins entre deux. Geste fin (pavé tactile, molette libre) : une
+    // seule console par geste, après 60 px de course ; avant, un glissé et son inertie (une rafale
+    // d'une seconde) faisaient défiler huit consoles d'un coup.
+    let lastEvent = 0;
+    let lastStep = 0;
+    let acc = 0;
+    let fine = false;
+    let spent = false;
     const onWheel = (e: WheelEvent) => {
-      const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1;
+      const d = (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * unit;
       if (!d) return;
       e.preventDefault();
       const now = performance.now();
-      if (now - last < 160) return;
-      last = now;
-      pickRef.current(indexRef.current + Math.sign(d));
+      if (now - lastEvent > 200) { acc = 0; fine = false; spent = false; }
+      lastEvent = now;
+      if (Math.abs(d) < 50) fine = true;
+      if (fine) {
+        if (spent) return;
+        acc += d;
+        if (Math.abs(acc) < 60) return;
+        spent = true;
+      } else if (now - lastStep < 120) return;
+      lastStep = now;
+      pickRef.current(indexRef.current + Math.sign(fine ? acc : d));
+    };
+    // glisser au doigt (écran du Deck, d'une console portable) : le rail défile librement ; à l'arrêt,
+    // la console la plus proche du centre est choisie et s'y pose (sinon le carrousel restait décentré)
+    let touched = false;
+    const onPointerDown = (e: PointerEvent) => { if (e.pointerType !== "mouse") touched = true; };
+    const onScrollEnd = () => {
+      if (!touched) return;
+      touched = false;
+      const mid = el.scrollLeft + el.clientWidth / 2;
+      let best = -1;
+      let gap = Infinity;
+      el.querySelectorAll<HTMLElement>("[data-console]").forEach((c, i) => {
+        let left = 0;
+        for (let n: HTMLElement | null = c; n && n !== el; n = n.offsetParent as HTMLElement | null) left += n.offsetLeft;
+        const g = Math.abs(left + c.offsetWidth / 2 - mid);
+        if (g < gap) { gap = g; best = i; }
+      });
+      if (best < 0) return;
+      if (best !== indexRef.current) pickRef.current(best);
+      else centreRef.current(selectedRef.current, "smooth");
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    el.addEventListener("pointerdown", onPointerDown);
+    el.addEventListener("scrollend", onScrollEnd);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("pointerdown", onPointerDown);
+      el.removeEventListener("scrollend", onScrollEnd);
+    };
   }, []);
   const centre = (id: string | undefined, behavior: ScrollBehavior) => {
     const box = rail.current;
@@ -145,7 +168,7 @@ export function ConsolesView() {
 
   if (!current) return null;
   return (
-    <div className="relative isolate px-[3rem] pt-6 pb-6">
+    <div className="relative isolate px-[3rem] pt-6 pb-6 [--console-card-h:min(16.5rem,26vh)]">
       <Ambience platform={selected} />
 
       {/* au changement de marque, son nom passe en grand derrière les consoles et s'efface */}
@@ -179,7 +202,8 @@ export function ConsolesView() {
         </AnimatePresence>
       </div>
 
-      {/* les marques (la pastille fraise glisse de l'une à l'autre), iBox Platforms, et la touche des logos */}
+      {/* les marques (la pastille fraise glisse de l'une à l'autre) et, juste à côté, la touche des logos ;
+          iBox Platforms a sa grande bannière sous la console choisie */}
       <div className="flex items-center gap-3">
         <div role="tablist" aria-label="Marques" data-nav-group="console-brands" className="flex flex-wrap gap-1.5 rounded-full bg-white/70 p-1.5">
           {brands.map((b, i) => (
@@ -203,8 +227,6 @@ export function ConsolesView() {
             </button>
           ))}
         </div>
-        <span className="flex-1" />
-        <PlatformsKey onOpen={() => go({ name: "platforms" })} />
         <button
           data-focusable
           aria-pressed={logos}
@@ -220,7 +242,7 @@ export function ConsolesView() {
       {/* le carrousel : la console choisie en avant, les autres en retrait. Un conteneur qui défile
           rogne tout ce qui dépasse : la marge du bas laisse place à l'ombre de la console choisie
           (sinon une bande droite et claire restait sous elle), rendue à la mise en page (`-mb-12`) */}
-      <div ref={rail} data-nav-group="console-rail" className="relative -mx-[3rem] mt-6 -mb-12 overflow-x-auto overflow-y-visible pt-8 pb-20 no-scrollbar">
+      <div ref={rail} data-nav-group="console-rail" className="relative -mx-[calc(3rem+var(--stage-inset))] mt-6 -mb-12 overflow-x-auto overflow-y-visible pt-8 pb-20 no-scrollbar ibox-stage-bleed">
         {/* les consoles de l'ancienne marque partent d'abord (vite), puis les nouvelles entrent déjà
             centrées : les deux rangées ne se croisent jamais dans le même défilement */}
         <AnimatePresence mode="wait" initial={false} custom={dir}>
@@ -235,7 +257,7 @@ export function ConsolesView() {
             initial="enter"
             animate="show"
             exit="leave"
-            className="flex w-max items-center gap-7 px-[calc(50%-11rem)]"
+            className="flex w-max items-center gap-7 px-[calc(50%-var(--console-card-h)*2/3)]"
           >
             <RailMounted onMount={onRailMounted} />
             {current.list.map((p, i) => (
@@ -291,6 +313,8 @@ export function ConsolesView() {
       </AnimatePresence>
       </div>
 
+      {!logos && <PlatformsBanner onOpen={() => go({ name: "platforms" })} />}
+
       {picking && <ArtworkPicker platform={picking} slot="platform_logo" onClose={() => setPicking(null)} />}
     </div>
   );
@@ -332,7 +356,7 @@ function ConsoleCard({ platform, count, active, editing, onFocus, onOpen }: {
       // en retrait : plus petites et ternies (jamais transparentes, le fond ne doit pas passer au travers)
       animate={{ scale: active ? 1.12 : 0.92, y: active ? -10 : 0, filter: active || editing ? "saturate(1) brightness(1)" : count ? "saturate(0.75) brightness(0.9)" : "saturate(0.3) brightness(0.8)" }}
       transition={{ ...CARD_SPRING, filter: lite ? { duration: 0 } : { duration: 0.28, ease: [0.22, 1, 0.36, 1] } }}
-      className="ibox-focusable relative grid h-[16.5rem] w-[22rem] shrink-0 grid-rows-[minmax(0,1fr)] overflow-hidden place-items-center rounded-[2rem] p-8 [--ring-radius:2rem]"
+      className="ibox-focusable relative grid h-[var(--console-card-h)] w-[calc(var(--console-card-h)*4/3)] shrink-0 grid-rows-[minmax(0,1fr)] overflow-hidden place-items-center rounded-[2rem] p-8 [--ring-radius:2rem]"
       style={{
         background,
         boxShadow: active
@@ -374,7 +398,7 @@ function Ambience({ platform }: { platform?: Platform }) {
   // principal quand on fait défiler les consoles, processeur bridé) : d'un coup en mode allégé
   const lite = usePerformanceMode();
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-x-0 -top-24 -z-10 h-[40rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_50%,transparent)]">
+    <div aria-hidden className="pointer-events-none absolute inset-x-0 -top-24 -z-10 h-[40rem] overflow-hidden ibox-stage-fade-down">
       <AnimatePresence initial={false}>
         <motion.div
           key={platform?.id ?? "none"}
@@ -393,29 +417,53 @@ function Ambience({ platform }: { platform?: Platform }) {
   );
 }
 
+/** Consoles montrées en éventail sur la bannière iBox Platforms : une par grande époque. */
+const BANNER_CONSOLES = ["nes", "megadrive", "ps1", "n64", "gamecube", "ps2", "switch"];
+
 /**
- * iBox Platforms, en touche claire : son logo et ce qu'on y trouve (les consoles en vitrine et
- * leurs émulateurs), une flèche qui invite à entrer.
+ * iBox Platforms, en grande bannière sous le carrousel : son logo, son nom et le nombre de consoles, un éventail
+ * de consoles de toutes les époques et une touche « Explorer ». Elle garde le reflet de l'ancienne
+ * touche (`usePlatformsJiggle`, sans secousse : une bannière large ne doit pas bouger).
  */
-function PlatformsKey({ onOpen }: { onOpen: () => void }) {
+function PlatformsBanner({ onOpen }: { onOpen: () => void }) {
   const ref = useRef<HTMLButtonElement>(null);
-  usePlatformsJiggle(ref);
+  usePlatformsJiggle(ref, false);
+  const fan = useMemo(() => BANNER_CONSOLES.map((id) => CONSOLES.find((c) => c.id === id)).filter((c) => !!c), []);
   return (
     <button
       ref={ref}
       data-focusable
       data-focus-id="all-platforms"
       onClick={() => { sound.play("enter"); onOpen(); }}
-      className="ibox-focusable ibox-platforms-key group flex h-14 shrink-0 items-center gap-3 rounded-full bg-[var(--brand)] py-1.5 pr-5 pl-2 text-left text-[var(--brand-on)] shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line),0_4px_0_var(--key-line)] transition-transform duration-200 ease-[var(--ease-spring)] hover:-translate-y-0.5 active:translate-y-0.5 [--ring-radius:999px]"
+      className="ibox-focusable ibox-platforms-key group relative mx-auto mt-8 flex w-full max-w-[56rem] items-center gap-5 rounded-[1.75rem] bg-[var(--brand)] py-3 pr-4 pl-3 text-left text-[var(--brand-on)] shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line),0_5px_0_var(--key-line)] transition-transform duration-200 ease-[var(--ease-spring)] hover:-translate-y-0.5 active:translate-y-0.5 [--ring-radius:1.75rem]"
     >
-      <span className="ibox-platforms-key-logo grid size-11 place-items-center rounded-full bg-white/90">
-        <img src="/logo.svg" alt="" draggable={false} className="size-8 transition-transform duration-500 ease-[var(--ease-spring)] group-hover:-rotate-12 group-hover:scale-110" />
+      <span className="ibox-platforms-key-logo grid size-16 shrink-0 place-items-center rounded-2xl bg-white/90">
+        <PlatformsLogo className="size-12 transition-transform duration-500 ease-[var(--ease-spring)] group-hover:scale-110" />
       </span>
-      <span className="flex flex-col leading-tight">
-        <span className="font-display text-[1.05rem] font-semibold">iBox Platforms</span>
-        <span className="text-[0.8rem] font-bold opacity-80">Consoles et émulateurs</span>
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="font-display text-[1.45rem] font-semibold">iBox Platforms</span>
+        <span className="mt-0.5 text-[0.95rem] font-bold opacity-85">{`${CONSOLES.length} consoles`}</span>
       </span>
-      <span className="ibox-platforms-key-arrow grid"><Icon name="chevronRight" size="1.1em" className="transition-transform duration-200 group-hover:translate-x-0.5" /></span>
+      <span className="flex-1" />
+      {/* éventail de consoles : elles se resserrent au repos, s'écartent au survol */}
+      <span aria-hidden className="relative hidden h-14 w-[15rem] shrink-0 md:block">
+        {fan.map((c, i) => (
+          <img
+            key={c.id}
+            src={c.photo}
+            alt=""
+            draggable={false}
+            loading="lazy"
+            decoding="async"
+            style={{ left: `${(i / (fan.length - 1)) * 78}%`, zIndex: i === Math.floor(fan.length / 2) ? 10 : 10 - Math.abs(i - Math.floor(fan.length / 2)) }}
+            className="absolute top-1/2 h-12 w-16 -translate-y-1/2 object-contain drop-shadow-[0_3px_4px_rgba(0,0,0,0.25)] transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-translate-y-[60%]"
+          />
+        ))}
+      </span>
+      <span className="flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-white/90 px-4 font-display text-[1rem] font-semibold text-[var(--brand)]">
+        Explorer
+        <Icon name="chevronRight" size="1.05em" className="transition-transform duration-200 group-hover:translate-x-0.5" />
+      </span>
     </button>
   );
 }
@@ -426,7 +474,7 @@ function PlatformsKey({ onOpen }: { onOpen: () => void }) {
  * du logo et un reflet. Rien au survol, au focus, en mouvement réduit, en mode allégé, ni quand
  * iBox n'est pas regardé. Au repos, aucune transformation (la touche reste nette).
  */
-function usePlatformsJiggle(ref: React.RefObject<HTMLButtonElement | null>) {
+function usePlatformsJiggle(ref: React.RefObject<HTMLButtonElement | null>, shake = true) {
   const reduced = useReducedMotion();
   const lite = usePerformanceMode();
   useEffect(() => {
@@ -437,7 +485,14 @@ function usePlatformsJiggle(ref: React.RefObject<HTMLButtonElement | null>) {
     const rand = (a: number, b: number) => a + Math.random() * (b - a);
     const quiet = () => document.hidden || interfaceAsleep() || el.matches(":hover, :focus-visible");
     const jiggle = () => {
-      if (!quiet()) {
+      if (!quiet() && !shake) {
+        // sans secousse : le reflet seul, de temps en temps
+        if (++count % 3 === 0) {
+          el.removeAttribute("data-shine");
+          void el.offsetWidth;
+          el.setAttribute("data-shine", "");
+        }
+      } else if (!quiet()) {
         const a = rand(1.6, 2.8) * (Math.random() < 0.5 ? -1 : 1);
         const lift = rand(1, 2.5);
         el.animate(
@@ -461,5 +516,5 @@ function usePlatformsJiggle(ref: React.RefObject<HTMLButtonElement | null>) {
     };
     timer = window.setTimeout(jiggle, rand(900, 1800));
     return () => window.clearTimeout(timer);
-  }, [ref, reduced, lite]);
+  }, [ref, reduced, lite, shake]);
 }

@@ -10,12 +10,14 @@ import { useEffect, useState } from "react";
 import { tr } from "@/i18n";
 import { Button } from "@/components/ui/Button";
 import { Modal, MODAL_ACTIONS } from "@/components/ui/Modal";
+import { Switch } from "@/components/ui/Switch";
 import { applyHome, chooseShareFolder, exportHome, homeBackups, homeBefore, openHome, restoreHome, revealExport, shareFolder, type OpenedHome } from "@/services/homeShareIO";
 import type { HomeBefore } from "@/services/homeShare";
 import type { HomeLayout } from "@/services/homeTiles";
 import { saved } from "@/services/saved";
 import { useSettings } from "@/services/settings";
 import { sound } from "@/services/sound";
+import { humanError } from "@/services/humanError";
 
 const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
@@ -43,6 +45,9 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
   const [before, setBefore] = useState<HomeBefore | null>(null);
   const [backups, setBackups] = useState<{ folder: string; count: number }>({ folder: "", count: 0 });
   const [confirmBack, setConfirmBack] = useState(false);
+  // ce que l'import remplace en plus de l'accueil
+  const [takeLook, setTakeLook] = useState(true);
+  const [takeMusic, setTakeMusic] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -60,7 +65,7 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
     setBusy(true);
     setError("");
     try { await work(); }
-    catch (e) { sound.play("error"); setError(e instanceof Error ? e.message : String(e)); }
+    catch (e) { sound.play("error"); setError(humanError(e)); }
     finally { setBusy(false); }
   };
 
@@ -77,7 +82,32 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
           {summary.collections > 0 && <li>{`Collections : ${summary.collections}`}</li>}
           {summary.games > 0 && <li>{`Cases Jeu : ${summary.gamesFound} sur ${summary.games} dans votre bibliothèque`}</li>}
           {summary.background && <li>Fond de l'accueil : inclus</li>}
+          {summary.shelf && <li>Image des étagères de Ma collection : incluse</li>}
+          {summary.look && <li>Apparence d'iBox : incluse</li>}
+          {summary.pack === null && <li>Thème : par défaut</li>}
+          {summary.pack && (summary.pack.installed
+            ? <li>{`Pack de thème : ${summary.pack.name}`}</li>
+            : <li>{`Pack de thème : ${summary.pack.name} (absent de votre iBox : votre thème reste)`}</li>)}
+          {summary.music !== undefined && (summary.music
+            ? <li>{`Musique des menus : ${summary.music}`}</li>
+            : <li>Musique des menus : incluse</li>)}
         </ul>
+        {(summary.look || summary.music !== undefined) && (
+          <div className="mt-3 flex flex-col gap-2 rounded-2xl bg-cream-deep px-4 py-3">
+            {summary.look && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[0.92rem] font-bold text-ink">Prendre aussi son apparence et son thème</span>
+                <Switch checked={takeLook} onChange={setTakeLook} label="Prendre aussi son apparence et son thème" disabled={busy} />
+              </div>
+            )}
+            {summary.music !== undefined && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[0.92rem] font-bold text-ink">Prendre aussi sa musique des menus</span>
+                <Switch checked={takeMusic} onChange={setTakeMusic} label="Prendre aussi sa musique des menus" disabled={busy} />
+              </div>
+            )}
+          </div>
+        )}
         {summary.missing.length > 0 && (
           <p className="mt-3 text-[0.88rem] font-semibold text-ink-soft">
             {"Les cases des jeux que vous n'avez pas restent vides, à leur place. Elles se remplissent si vous ajoutez le jeu : "}
@@ -95,7 +125,7 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
         {error && <p role="alert" className="mt-2 text-[0.9rem] font-bold text-peach-deep">{error}</p>}
         <div className={MODAL_ACTIONS}>
           <Button variant="ghost" autoFocusScreen disabled={busy} onClick={() => setOpened(null)}>Annuler</Button>
-          <Button variant="primary" icon="check" disabled={busy} cue={null} onClick={() => void run(async () => { await applyHome(opened, layout); saved("Accueil importé"); onReplaced(); })}>
+          <Button variant="primary" icon="check" disabled={busy} cue={null} onClick={() => void run(async () => { await applyHome(opened, layout, { look: takeLook, music: takeMusic }); saved("Accueil importé"); onReplaced(); })}>
             {busy ? "Import en cours…" : "Remplacer mon accueil"}
           </Button>
         </div>
@@ -122,7 +152,7 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
     <Modal title="Partager l'accueil" onClose={onClose} width="36rem" locked={busy}>
       <h3 className="font-display text-[1.05rem] font-semibold text-ink">Exporter mon accueil</h3>
       <p className="mt-1 text-[0.88rem] font-semibold text-ink-soft">
-        Un fichier .ibxhome reprend vos cases avec leurs places et leurs tailles, vos collections, vos médias (images et GIF) et le fond de l'accueil. Vos jeux n'y sont pas : seulement leurs titres, pour les retrouver chez la personne qui le reçoit.
+        Un fichier .ibxhome reprend vos cases avec leurs places et leurs tailles, vos collections, vos médias (images et GIF), le fond de l'accueil et l’image des étagères de Ma collection, l'apparence d'iBox (palette, mode clair ou sombre, nom du pack de thème, affichage de la bibliothèque) et votre musique des menus. Vos jeux n'y sont pas : seulement leurs titres, pour les retrouver chez la personne qui le reçoit.
       </p>
       <div className="mt-3 flex flex-col gap-2">
         <input data-focusable aria-label="Nom de l'accueil" value={name} maxLength={60} onChange={(e) => { setName(e.target.value); setExported(null); }} placeholder={`Accueil de ${profile}`}

@@ -152,9 +152,93 @@ fn registered_roots() -> impl Iterator<Item = PathBuf> {
     })
 }
 
-/// Bibliothèques Steam (dossier principal compris).
+/// Bibliothèques ajoutées par l'utilisateur comme un dossier de jeux (`add_folder`), en plus de
+/// celles que Steam déclare : un disque qu'il ne connaît pas encore, par exemple.
+static EXTRA_LIBRARIES: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Relit les bibliothèques ajoutées (`steam-libraries.txt`, un chemin par ligne).
+pub fn load_extra_libraries(file: &Path) {
+    let Ok(text) = std::fs::read_to_string(file) else { return };
+    if let Ok(mut extra) = EXTRA_LIBRARIES.lock() {
+        *extra = text.lines().map(str::trim).filter(|l| !l.is_empty()).map(PathBuf::from).collect();
+    }
+}
+
+/// Ce qu'est un dossier du point de vue de Steam.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SteamFolder {
+    /// Le dossier de Steam lui-même (steam.exe ; sous Linux, celui qui contient `steamapps`
+    /// et `libraryfolders.vdf`).
+    Root(PathBuf),
+    /// Une bibliothèque Steam (un disque) : `steamapps` et ses fichiers `appmanifest_*.acf`.
+    Library(PathBuf),
+}
+
+/// Reconnaît un dossier Steam choisi par l'utilisateur, qu'il ait pris le dossier de Steam, une
+/// bibliothèque, son `steamapps` ou son `steamapps\common`. `None` : un dossier ordinaire.
+pub fn classify(path: &Path) -> Option<SteamFolder> {
+    let named = |p: &Path, n: &str| p.file_name().is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(n));
+    let mut lib = path.to_path_buf();
+    if named(&lib, "common") && lib.parent().is_some_and(|p| named(p, "steamapps")) {
+        lib = lib.parent()?.to_path_buf();
+    }
+    if named(&lib, "steamapps") {
+        lib = lib.parent()?.to_path_buf();
+    }
+    let steamapps = lib.join("steamapps");
+    if cfg!(windows) && lib.join("steam.exe").is_file() {
+        return Some(SteamFolder::Root(lib));
+    }
+    if !cfg!(windows) && steamapps.join("libraryfolders.vdf").is_file() && valid_root(&lib) {
+        return Some(SteamFolder::Root(lib));
+    }
+    let manifests = std::fs::read_dir(&steamapps).ok()?.flatten().any(|e| {
+        let n = e.file_name().to_string_lossy().to_lowercase();
+        n.starts_with("appmanifest_") && n.ends_with(".acf")
+    });
+    (manifests || lib.join("libraryfolder.vdf").is_file() || steamapps.join("libraryfolder.vdf").is_file())
+        .then_some(SteamFolder::Library(lib))
+}
+
+/// Range un dossier Steam choisi comme dossier de jeux : le dossier de Steam devient celui
+/// qu'iBox lit, une bibliothèque inconnue de Steam est ajoutée à la liste (`file`). Rien à faire
+/// si iBox la lisait déjà.
+pub fn add_folder(kind: &SteamFolder, file: &Path, root_file: &Path) -> Result<(), String> {
+    match kind {
+        SteamFolder::Root(path) => {
+            if root().is_some_and(|r| same_dir(&r, path)) {
+                return Ok(());
+            }
+            set_manual_root(root_file, path.clone())
+        }
+        SteamFolder::Library(path) => {
+            let Some(r) = root() else {
+                return Err("Steam est introuvable sur ce PC : installez-le (ou choisissez son dossier), puis ajoutez de nouveau cette bibliothèque.".into());
+            };
+            if libraries(&r).iter().any(|l| same_dir(l, path)) {
+                return Ok(());
+            }
+            let mut extra = EXTRA_LIBRARIES.lock().map_err(|e| e.to_string())?;
+            extra.push(path.clone());
+            let text: Vec<String> = extra.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            let temporary = file.with_extension("tmp");
+            std::fs::write(&temporary, text.join("\n")).map_err(|e| format!("Impossible d’enregistrer la bibliothèque Steam : {e}"))?;
+            std::fs::rename(&temporary, file).map_err(|e| format!("Impossible d’enregistrer la bibliothèque Steam : {e}"))?;
+            Ok(())
+        }
+    }
+}
+
+/// Bibliothèques Steam (dossier principal compris, et celles ajoutées dans iBox).
 pub fn libraries(root: &Path) -> Vec<PathBuf> {
     let mut out = vec![root.to_path_buf()];
+    if let Ok(extra) = EXTRA_LIBRARIES.lock() {
+        for p in extra.iter() {
+            if !out.iter().any(|o| same_dir(o, p)) {
+                out.push(p.clone());
+            }
+        }
+    }
     for file in [root.join("steamapps").join("libraryfolders.vdf"), root.join("config").join("libraryfolders.vdf")] {
         let Ok(text) = std::fs::read_to_string(&file) else { continue };
         let doc = vdf::parse(&text);
@@ -430,6 +514,24 @@ pub fn parse_owned(body: &serde_json::Value) -> Result<Vec<OwnedGame>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dossier_steam_reconnu_quel_que_soit_le_niveau_choisi() {
+        let base = std::env::temp_dir().join(format!("ibox-steam-dossier-{}", std::process::id()));
+        let lib = base.join("SteamLibrary");
+        std::fs::create_dir_all(lib.join("steamapps").join("common").join("Jeu")).unwrap();
+        std::fs::write(lib.join("steamapps").join("appmanifest_10.acf"), "\"AppState\" { \"appid\" \"10\" }").unwrap();
+        let want = Some(SteamFolder::Library(lib.clone()));
+        assert_eq!(classify(&lib), want);
+        assert_eq!(classify(&lib.join("steamapps")), want);
+        assert_eq!(classify(&lib.join("steamapps").join("common")), want);
+        // un dossier de jeux ordinaire, ou un dossier « common » ailleurs
+        assert_eq!(classify(&lib.join("steamapps").join("common").join("Jeu")), None);
+        std::fs::create_dir_all(base.join("Roms").join("common")).unwrap();
+        assert_eq!(classify(&base.join("Roms").join("common")), None);
+        assert_eq!(classify(&base.join("Roms")), None);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn jeux_possedes_api_web() {

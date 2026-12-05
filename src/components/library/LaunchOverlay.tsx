@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { input } from "@/input/InputController";
 import { consoleInfo } from "@/domain/platformCatalog";
-import { capabilities } from "@/services/capabilities";
 import { usePlatform } from "@/services/platform";
 import { useSettings } from "@/services/settings";
 import { effectiveTheme } from "@/theme/appThemes";
@@ -180,7 +179,7 @@ export function LaunchOverlay() {
                   dismiss();
                   // Android : les émulateurs se règlent sur la fiche de la console (iBox Platforms)
                   if (usePlatform.getState().android && game && consoleInfo(game.platformId)) go({ name: "platform", platformId: game.platformId });
-                  else go({ name: "settings", category: capabilities().pcEmulators ? "pc" : "consoles" });
+                  else go({ name: "settings", category: "consoles" });
                 }}
               >
                 Paramètres des émulateurs

@@ -8,7 +8,7 @@ import { attachSocial } from "@/services/social";
 import { attachRemotePlayOnline } from "@/services/remotePlayOnline";
 import { RemotePlayLayer } from "@/components/remoteplay/RemotePlayOnline";
 import { MyPcLayer } from "@/components/mypc/MyPcLayer";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ErrorBoundary, ScreenFallback } from "@/components/shell/ErrorBoundary";
 import { ProfileGate } from "@/components/start/ProfileGate";
 import { SetupWizard } from "@/components/start/SetupWizard";
@@ -23,6 +23,7 @@ import { IsoConsoleHost } from "@/components/library/IsoConsoleModal";
 import { PlayerJoinedOverlay } from "@/components/shell/Players";
 import { attachInetbox } from "@/services/inetbox";
 import { InetboxModal } from "@/components/social/InetboxPanel";
+import { CardSyncQuestion } from "@/components/social/CardSyncQuestion";
 import { AnimatePresence, MotionConfig, motion, useIsPresent } from "motion/react";
 import { EASE, SPRING, TWEEN } from "@/motion/tokens";
 import { attachDiscord } from "@/services/discord";
@@ -56,6 +57,7 @@ import { Backdrop } from "@/components/shell/Backdrop";
 import { TopBar } from "@/components/shell/TopBar";
 import { HintBar } from "@/components/shell/HintBar";
 import { CommandsHost } from "@/components/shell/QuickMenu";
+import { SaveSyncHost } from "@/components/extras/SaveSyncPrompt";
 import { ControlCenterHost } from "@/components/shell/ControlCenter";
 import { PlayerSheetHost } from "@/components/social/PlayerProfile";
 import { BackgroundJobs } from "@/components/library/MetaStatus";
@@ -65,7 +67,6 @@ import { HomeScreen } from "@/screens/HomeScreen";
 import { useEmulators } from "@/services/emulators";
 import { LibraryScreen } from "@/screens/LibraryScreen";
 import { GameScreen } from "@/screens/GameScreen";
-import { SmartConfigFeedback } from "@/components/smartconfig/SmartConfigFeedback";
 import { captures } from "@/services/community";
 import { applyShortcuts, DEFAULT_KEYS } from "@/services/shortcuts";
 import { isTauri } from "@/services/native";
@@ -111,7 +112,7 @@ function Screen({ route }: { route: Route }) {
     case "platform":
       return <PlatformSheet platformId={route.platformId} />;
     case "library":
-      return <LibraryScreen platformId={route.platformId} shelfGameId={route.shelfGameId} />;
+      return <LibraryScreen platformId={route.platformId} shelfGameId={route.shelfGameId} favorites={route.favorites} />;
     case "game":
       return <GameScreen gameId={route.gameId} siblings={route.siblings} />;
     case "settings":
@@ -437,7 +438,8 @@ export function App() {
   const theme = useSettings((s) => s.theme);
   const dark = useIsDark();
   const alwaysDark = useForcedDark();
-  useEffect(() => {
+  // avant le premier affichage (useLayoutEffect) : pas d'image aux couleurs par défaut au chargement
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     // barre de titre de Windows : le mode réellement affiché (un thème peut imposer le clair)
     void syncWindowTheme(alwaysDark ? "dark" : dark ? theme : theme === "dark" || theme === "system" ? "light" : theme);
@@ -488,7 +490,7 @@ export function App() {
   const appTheme = useSettings(effectiveTheme);
   const uiScale = useSettings((s) => s.uiScale ?? 1);
   // `dark` : sur une WebView ancienne, les light-dark() du thème sont résolus à l'application
-  useEffect(() => applyAppTheme(appTheme), [appTheme, dark]);
+  useLayoutEffect(() => applyAppTheme(appTheme), [appTheme, dark]);
   // pack de thème local (services/themePack.ts) : appliqué seulement avec le thème qu'il déclare
   const themePack = useSettings((s) => s.themePack ?? null);
   useEffect(() => void loadThemePack(), [appTheme, themePack]);
@@ -555,7 +557,7 @@ export function App() {
               <p className="max-h-20 overflow-auto text-sm">{libraryError}</p>
             </div>
             <button data-focusable className="ibox-focusable shrink-0 rounded-lg bg-white px-4 py-2 font-bold"
-              onClick={() => useNav.getState().go({ name: "settings", category: "system" })}>Paramètres</button>
+              onClick={() => useNav.getState().go({ name: "settings", category: "storage" })}>Paramètres</button>
           </div>
         )}
         <main className="relative min-h-0 flex-1">
@@ -582,6 +584,7 @@ export function App() {
         {!setupDone ? <SetupWizard key="setup" /> : (askProfile || gateForced) && !profileChosen ? <ProfileGate key="gate" /> : null}
       </AnimatePresence>
       <InetboxModal />
+      <CardSyncQuestion />
       <DuplicatesHost />
       <IsoConsoleHost />
       <CommandsHost />
@@ -593,7 +596,7 @@ export function App() {
       <PlayerJoinedOverlay />
       <LaunchOverlay />
       <NextgenWarningHost />
-      <SmartConfigFeedback />
+      <SaveSyncHost />
       {remotePlay && <RemotePlayLayer />}
       {remotePlay && <MyPcLayer />}
       <FlightLayer />

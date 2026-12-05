@@ -6,6 +6,7 @@ import { Modal } from "@/components/ui/Modal";
 import { useLibrary } from "@/services/library";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { portableSettings } from "@/services/portableBackup";
+import { humanError } from "@/services/humanError";
 
 type Backup = { name: string; games: number };
 
@@ -42,12 +43,12 @@ export function BackupsPanel() {
         await invoke("portable_stage", { path: portablePath });
         await invoke("app_quit");
       }
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(humanError(e)); }
     finally { setBusy(false); }
   }
 
   useEffect(() => {
-    if (native) void invoke<Backup[]>("library_backups").then(setBackups).catch((e) => setError(String(e)));
+    if (native) void invoke<Backup[]>("library_backups").then(setBackups).catch((e) => setError(humanError(e)));
   }, [native]);
 
   async function restore(backup: Backup) {
@@ -57,7 +58,7 @@ export function BackupsPanel() {
       await invoke("library_restore", { name: backup.name });
       await invoke("app_quit");
     } catch (e) {
-      setError(String(e));
+      setError(humanError(e));
       setBusy(false);
     }
   }
@@ -70,7 +71,7 @@ export function BackupsPanel() {
       setBackups((items) => items?.filter((item) => item.name !== backup.name));
       setSelected(undefined);
     } catch (e) {
-      setError(String(e));
+      setError(humanError(e));
     } finally {
       setBusy(false);
     }

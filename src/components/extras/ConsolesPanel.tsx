@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
 import { Icon } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
+import { humanError } from "@/services/humanError";
 
 /** Où l'émulateur range les sauvegardes (affiché pour information). */
 const SAVE_HINT: Record<string, string> = {
@@ -56,7 +57,7 @@ export function ConsolesPanel() {
       await load();
     } catch (e) {
       sound.play("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     }
   };
 

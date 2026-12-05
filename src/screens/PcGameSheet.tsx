@@ -3,9 +3,10 @@ import { interfaceAsleep } from "@/services/attention";
 import { Achievements } from "@/components/game/Achievements";
 import { JinglePicker } from "@/components/game/JinglePicker";
 import { PlayJournalChip } from "@/components/game/PlayJournal";
+import { SavesPanel } from "@/components/extras/SavesPanel";
 import { playJingle, stopJingle } from "@/services/jingles";
 import { FriendsWithGame } from "@/components/social/FriendViews";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import type { Game, PcInstall } from "@/domain/types";
 import { requirePlatform } from "@/domain/platforms";
@@ -22,6 +23,7 @@ import { InspectController, type CaseView, type ShownSide } from "@/three/inspec
 import { InspectViewer, use3D } from "@/three/lazy";
 import { useGameManual } from "@/components/manual/useGameManual";
 import { flightPending } from "@/three/handoff";
+import { CoverFlight } from "@/components/game/CoverFlight";
 import { useGamepad } from "@/input/gamepad";
 import { useBack } from "@/input/useInput";
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
@@ -32,7 +34,10 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
-import { CorrectionModal, Dock, DockButton, DockDivider, FavoriteKey, FileDetails, GameTitle, HINT_PILL, Notice, SHEET_SURFACE, formatSize } from "./GameScreen";
+import { ClearSheetKey, CorrectionModal, Dock, DockButton, DockDivider, FavoriteKey, FileDetails, GameTitle, HINT_PILL, Notice, SHEET_SURFACE, SheetTools, Studio, VersionKey, formatSize } from "./GameScreen";
+import { CollectionsModal } from "@/components/extras/CollectionsModal";
+import { useSettings } from "@/services/settings";
+import { humanError } from "@/services/humanError";
 
 /**
  * Fiche d'un jeu PC. La grande illustration du jeu remplit le fond (net, par
@@ -47,14 +52,19 @@ export function PcGameSheet({ game }: { game: Game }) {
   const reduced = useReducedMotion();
   // boîtier en vol depuis l'étagère 3D : il se pose dans la visionneuse
   const [arriving] = useState(() => flightPending(game.id));
+  // zone du boîtier : la jaquette cliquée y vole à l'ouverture de la fiche (même vol que les consoles)
+  const caseZone = useRef<HTMLDivElement>(null);
   const favorite = useIsFavorite(game);
   const toggleFavorite = useLibrary((s) => s.toggleFavorite);
   const [, soft, accent] = useArtPalette(game);
   const [editingMedia, setEditingMedia] = useState(false);
-  const [details, setDetails] = useState(false);
   const [merging, setMerging] = useState(false);
   const [correcting, setCorrecting] = useState(false);
   const [uninstalling, setUninstalling] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [collecting, setCollecting] = useState(false);
+  // zone des touches en verre clair (même réglage que la fiche console)
+  const clearSheet = useSettings((s) => s.clearSheet === true);
   const installs = pcInstallsOf(game);
   const canUninstall = installs.some((i) => i.installed || i.source === "manual");
   const installed = isInstalled(game);
@@ -102,48 +112,38 @@ export function PcGameSheet({ game }: { game: Game }) {
   });
 
   return (
-    <div className="relative grid h-full grid-cols-[minmax(19rem,27rem)_minmax(0,1fr)] gap-10 px-[3rem] pb-4" style={themeVars(platform)}>
-      {/* Boîtier DVD PC en 3D, puis les succès */}
-      <motion.div
-        // arrivée en vol depuis l'étagère : la visionneuse ne bouge pas, le boîtier s'y pose
-        initial={{ opacity: 0, scale: reduced || arriving ? 1 : 0.97 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={SPRING.gentle}
-        className="flex min-h-0 flex-col gap-4 pt-2 pb-3"
+    // même disposition que la fiche d'un jeu de console : le panneau à gauche, le boîtier à droite
+    <div className="ibox-game relative grid h-full grid-cols-[minmax(24rem,31rem)_minmax(0,1fr)] gap-8 px-[3rem] pb-4" style={themeVars(platform)}>
+      {/* ——— Informations ——— */}
+      <motion.aside
+        initial={{ opacity: 0, x: reduced ? 0 : -24 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ ...SPRING.smooth, delay: 0.05 }}
+        className={`${SHEET_SURFACE} mt-2 mb-3 flex min-h-0 flex-col overflow-y-auto px-6 pt-5 pb-5`}
+        data-clear={clearSheet || undefined}
       >
-        <PcCase game={game} spec={spec} controller={controller} open={open} setOpen={setOpen} discOut={discOut} setDiscOut={setDiscOut} accent={accent} reduced={reduced} />
-        <div className="max-h-[38%] shrink-0 overflow-y-auto empty:hidden">
-          <Achievements key={game.id} game={game} inline />
-        </div>
-      </motion.div>
-
-      {/* Informations */}
-      <section className={`${SHEET_SURFACE} mt-2 mb-3 flex min-h-0 flex-col overflow-y-auto px-6 pt-5 pb-5`}>
-        <motion.div {...enter(0.05)} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.88rem] font-bold text-ink-soft">
-          <span className="inline-flex items-center gap-1.5">
+        <div className="flex items-center justify-between gap-3">
+          <span className="inline-flex flex-wrap items-center gap-x-1.5 text-[0.88rem] font-bold text-ink-soft">
             <PlatformGlyph glyph={platform.glyph} size={16} strokeWidth={3} />
             PC
+            <span aria-hidden>·</span>
+            <span className={installed ? "text-ink" : undefined}>{installed ? "Installé" : "Non installé"}</span>
+            {game.isDemo && <span className="font-semibold">· démo</span>}
           </span>
-          <span aria-hidden>·</span>
-          <span className={installed ? "text-ink" : undefined}>{installed ? "Installé" : "Non installé"}</span>
-          {game.isDemo && (
-            <>
-              <span aria-hidden>·</span>
-              <span>Jeu de démonstration</span>
-            </>
-          )}
-        </motion.div>
+          <ClearSheetKey />
+        </div>
+
+        {game.missing && (
+          <Notice icon="lock" tone="warn">
+            Exécutable introuvable : le jeu a peut-être été désinstallé ou déplacé.
+          </Notice>
+        )}
 
         <motion.div {...enter(0.1)}>
           <GameTitle game={game} />
           <FriendsWithGame title={game.title} platformId={game.platformId} />
           <JinglePicker dbId={game.dbId} title={game.title} />
-          {(game.developer || game.publisher) && (
-            <p className="mt-1 text-[1rem] font-bold text-ink-soft">{[game.developer, game.publisher].filter((v, i, a) => v && a.indexOf(v) === i).join(" · ")}</p>
-          )}
-        </motion.div>
-
-        <motion.div {...enter(0.15)}>
+          <Studio game={game} />
           <FactStrip
             facts={[
               { icon: "clock", label: "Temps de jeu", value: playtimeLabel(game) },
@@ -152,35 +152,32 @@ export function PcGameSheet({ game }: { game: Game }) {
               { icon: "grid", label: "Genre", value: game.genre },
               { icon: "user", label: "Joueurs", value: game.players },
             ]}
+            // le détail des parties lancées depuis iBox, au bout des repères
+            extra={<PlayJournalChip game={game} />}
           />
-          {/* le détail des parties lancées depuis iBox */}
-          <PlayJournalChip game={game} className="mt-3" />
         </motion.div>
 
-
-        {installs.length > 0 && (
-          <motion.div {...enter(0.25)} className="mt-5">
-            <h2 className="font-display text-[1.05rem] font-semibold text-ink">
-              {installs.length > 1 ? "Disponible sur" : "Version"}
-            </h2>
-            <div className="mt-1 flex flex-col divide-y divide-[var(--ibox-line)]">
-              {installs.map((inst) => (
-                <InstallRow key={inst.id} game={game} inst={inst} several={installs.length > 1} />
-              ))}
+        {/* actions : jouer d'abord, le reste en petit (mêmes rangées que la fiche console) */}
+        <motion.div {...enter(0.2)} className="mt-auto pt-5">
+          {/* les versions (Steam, GOG, ajout manuel…) : même pastille et même place que le choix de version des consoles */}
+          {installs.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+            <VersionKey
+              label={installs.length > 1
+                ? `Disponible sur ${installs.map((i) => sourceInfo(badgeSource(i)).name).join(" · ")}`
+                : `Version : ${sourceInfo(badgeSource(installs[0])).name}`}
+              dots={installs.map((i) => sourceInfo(badgeSource(i)).color)}
+            >
+              <div className="flex flex-col divide-y divide-[var(--ibox-line)]">
+                {installs.map((inst) => (
+                  <InstallRow key={inst.id} game={game} inst={inst} several={installs.length > 1} />
+                ))}
+              </div>
+            </VersionKey>
             </div>
-          </motion.div>
-        )}
-
-        {game.missing && (
-          <Notice icon="lock" tone="warn">
-            Exécutable introuvable : le jeu a peut-être été désinstallé ou déplacé.
-          </Notice>
-        )}
-
-        {/* Actions : jouer d'abord (grand), le reste rangé dessous en petit, la désinstallation à part */}
-        <motion.div {...enter(0.3)} className="mt-auto flex flex-col gap-4 pt-6">
+          )}
           {/* Jouer, et le favori toujours juste à côté (même place que sur la fiche console) */}
-          <div className="flex max-w-[34rem] items-start gap-3">
+          <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <PlayControls
                 game={game}
@@ -195,29 +192,17 @@ export function PcGameSheet({ game }: { game: Game }) {
             <FavoriteKey favorite={favorite} onToggle={() => void toggleFavorite(game)} />
           </div>
           {game.dbId !== undefined && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button icon="front" onClick={() => setEditingMedia(true)}>
-                Illustrations
-              </Button>
-              <Button icon="gear" onClick={() => setCorrecting(true)}>
-                Modifier
-              </Button>
-              <Button icon="copy" onClick={() => setMerging(true)}>
-                Regrouper une version
-              </Button>
-              <Button icon="database" cue="toggle" aria-expanded={details} onClick={() => setDetails((d) => !d)}>
-                Détails
-              </Button>
-              {/* action destructive à part, en rouge, loin de « Jouer » */}
-              {canUninstall && (
-                <Button variant="ghost" tone="red" icon="trash" className="ml-auto !h-10 !px-4" onClick={() => setUninstalling(true)}>
-                  Désinstaller
-                </Button>
-              )}
-            </div>
-          )}
-          {details && game.dbId !== undefined && (
+            <SheetTools
+              game={game}
+              onUninstall={canUninstall ? () => setUninstalling(true) : undefined}
+              onCollections={() => setCollecting(true)}
+              onSaves={() => setSaving(true)}
+              onImages={() => setEditingMedia(true)}
+              onVersions={() => setMerging(true)}
+              onEdit={() => setCorrecting(true)}
+              details={
             <FileDetails
+              bare
               rows={[
                 ["Développeur", game.developer],
                 ["Éditeur", game.publisher],
@@ -225,14 +210,34 @@ export function PcGameSheet({ game }: { game: Game }) {
               ]}
               file={game.filePath || undefined}
             />
+              }
+            />
           )}
         </motion.div>
-      </section>
+      </motion.aside>
+
+      {/* ——— Boîtier DVD PC en 3D, les succès posés dessus comme pour les consoles ——— */}
+      {/* jaquette cliquée dans une grille ou une rangée : elle vole jusqu'au boîtier, et y retourne au départ */}
+      <CoverFlight gameId={game.id} target={caseZone} />
+      <motion.div
+        ref={caseZone}
+        initial={{ opacity: 0, scale: reduced || arriving ? 1 : 0.97 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={SPRING.gentle}
+        className="relative flex min-h-0 flex-col"
+      >
+        <PcCase wide game={game} spec={spec} controller={controller} open={open} setOpen={setOpen} discOut={discOut} setDiscOut={setDiscOut} accent={accent} reduced={reduced} />
+        <div className="absolute top-4 left-5 z-20">
+          <Achievements key={game.id} game={game} compact />
+        </div>
+      </motion.div>
 
       {editingMedia && game.dbId !== undefined && <MediaModal game={game} onClose={() => setEditingMedia(false)} />}
       {merging && <MergeVersions game={game} onClose={() => setMerging(false)} />}
       {correcting && <CorrectionModal game={game} onClose={() => setCorrecting(false)} />}
+      {collecting && game.dbId !== undefined && <CollectionsModal game={game} onClose={() => setCollecting(false)} />}
       {uninstalling && <UninstallModal game={game} onClose={() => setUninstalling(false)} />}
+      {saving && game.dbId !== undefined && <SavesPanel gameId={game.dbId} title={game.title} pc onClose={() => setSaving(false)} />}
     </div>
   );
 }
@@ -254,7 +259,7 @@ function MergeVersions({ game, onClose }: { game: Game; onClose: () => void }) {
       await reload();
       onClose();
     } catch (e) {
-      setError(String(e));
+      setError(humanError(e));
     } finally {
       setBusy(false);
     }
@@ -290,7 +295,7 @@ function MergeVersions({ game, onClose }: { game: Game; onClose: () => void }) {
  * pour tourner, ouvrir, voir le dos, la tranche et le disque), dans la colonne
  * de gauche ; la barre d'outils est réduite aux icônes pour tenir dans la largeur.
  */
-export function PcCase({ game, spec, controller, open, setOpen, discOut, setDiscOut, accent, reduced }: {
+export function PcCase({ game, spec, controller, open, setOpen, discOut, setDiscOut, accent, reduced, wide = false }: {
   game: Game;
   spec: ReturnType<typeof caseFor>;
   controller: InspectController;
@@ -300,8 +305,12 @@ export function PcCase({ game, spec, controller, open, setOpen, discOut, setDisc
   setDiscOut: (v: boolean) => void;
   accent: string;
   reduced: boolean;
+  /** Grande colonne (fiche PC) : libellés de la barre des faces et aide à droite, comme les consoles. */
+  wide?: boolean;
 }) {
   const dark = useIsDark();
+  // colonne étroite (fiche Android) : icônes seules ; grande colonne : la barre se resserre d'elle-même
+  const compact = wide ? undefined : true;
   const padActive = useGamepad((g) => g.active);
   // vue sans 3D (jaquette à plat) : rien à faire tourner
   const threeD = use3D();
@@ -368,7 +377,7 @@ export function PcCase({ game, spec, controller, open, setOpen, discOut, setDisc
 
   return (
     // le boîtier se pose directement sur l'illustration du jeu, sans voile
-    <section className="relative min-h-[22rem] flex-1 overflow-hidden rounded-xl">
+    <section className={`relative min-h-[22rem] flex-1 overflow-hidden rounded-xl ${wide ? "@container" : ""}`}>
       <InspectViewer
         game={game}
         spec={spec}
@@ -383,21 +392,21 @@ export function PcCase({ game, spec, controller, open, setOpen, discOut, setDisc
         onOpenManual={manual.open}
       />
       {threeD && (
-        <div className={`${HINT_PILL} top-3 left-1/2 -translate-x-1/2 !text-[0.74rem]`}>
+        <div className={wide ? `${HINT_PILL} top-5 right-6 @max-[36rem]:hidden` : `${HINT_PILL} top-3 left-1/2 -translate-x-1/2 !text-[0.74rem]`}>
           <Icon name="reset" size="1em" /> {padActive ? "Stick droit pour tourner" : "Glisser pour tourner"}
         </div>
       )}
       <Dock>
-        <DockButton compact primary icon={open ? "close" : "open"} label={open ? "Fermer" : "Ouvrir"} active={open} onClick={toggleOpen} />
+        <DockButton compact={compact} primary icon={open ? "close" : "open"} label={open ? "Fermer" : "Ouvrir"} active={open} onClick={toggleOpen} />
         <DockDivider />
-        <DockButton compact icon="front" label="Face" active={view === "front" && !open} onClick={() => show("front")} />
-        <DockButton compact icon="backFace" label="Dos" active={view === "back"} onClick={() => show("back")} />
-        <DockButton compact icon="spine" label="Tranche" active={view === "spine"} onClick={() => show("spine")} />
+        <DockButton compact={compact} icon="front" label="Face" active={view === "front" && !open} onClick={() => show("front")} />
+        <DockButton compact={compact} icon="backFace" label="Dos" active={view === "back"} onClick={() => show("back")} />
+        <DockButton compact={compact} icon="spine" label="Tranche" active={view === "spine"} onClick={() => show("spine")} />
         <DockDivider />
-        <DockButton compact icon="disc" label={discOut ? media.out : media.noun} active={discOut} onClick={toggleDisc} />
-        {manual.available && <DockButton compact icon="manual" label="Manuel" active={manual.reading} onClick={manual.open} />}
+        <DockButton compact={compact} icon="disc" label={discOut ? media.out : media.noun} active={discOut} onClick={toggleDisc} />
+        {manual.available && <DockButton compact={compact} icon="manual" label="Manuel" active={manual.reading} onClick={manual.open} />}
         <DockButton
-          compact
+          compact={compact}
           icon="reset"
           label="Recentrer"
           onClick={() => {
@@ -431,13 +440,15 @@ function InstallRow({ game, inst, several }: { game: Game; inst: PcInstall; seve
       sound.play("select");
     } catch (e) {
       sound.play("error");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     }
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-3 py-3">
-      <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: info.color }} />
+    // une version par bloc : nom et état sur une ligne, emplacement dessous, actions sur leur rangée
+    <div className="py-3">
+      <div className="flex min-w-0 items-start gap-2.5">
+      <span className="mt-1.5 h-3 w-3 shrink-0 rounded-full" style={{ background: info.color }} />
       <div className="min-w-0 flex-1">
         <div className="text-[0.95rem] font-bold text-ink">
           {info.name}
@@ -445,10 +456,13 @@ function InstallRow({ game, inst, several }: { game: Game; inst: PcInstall; seve
             {inst.installed ? "Installé" : "Non installé"}
           </span>
           {several && inst.preferred && <span className="ml-2 text-[0.78rem] font-bold text-ink-soft">· lancé par « Jouer »</span>}
+          {several && inst.hidden && <span className="ml-2 text-[0.78rem] font-bold text-ink-soft">· masquée</span>}
         </div>
         {where && <div className="truncate font-mono text-[0.74rem] text-ink-soft" title={where}>{where}</div>}
         {error && <div className="text-[0.78rem] font-bold text-peach-deep">{error}</div>}
       </div>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2 pl-[1.375rem] empty:hidden [&>.ibox-btn]:!h-9 [&>.ibox-btn]:!px-3.5 [&>.ibox-btn]:text-[0.85rem]">
       {real && several && canInstall(inst) && <InstallButton installId={inst.id} source={inst.source} size="md" variant="secondary" />}
       {real && several && !inst.preferred && inst.installed && (
         <Button cue="toggle" onClick={() => void run(() => pcApi.setPreferred(inst.id))}>
@@ -476,14 +490,20 @@ function InstallRow({ game, inst, several }: { game: Game; inst: PcInstall; seve
           {error && <p role="alert" className="mt-2 text-peach-deep">{error}</p>}
         </Modal>
       )}
-      {real && inst.source !== "manual" && (
+      {/* une version seule : « Masquer » en bas de fiche masque le jeu entier, pour tous les jeux */}
+      {real && several && inst.hidden && (
+        <Button cue="toggle" icon="reset" onClick={() => void run(() => pcApi.setHidden(inst.id, false))}>
+          Réafficher
+        </Button>
+      )}
+      {real && several && !inst.hidden && inst.source !== "manual" && (
         <Button
           cue={confirm ? "back" : "toggle"}
           icon="lock"
           onClick={() => (confirm ? void run(() => pcApi.setHidden(inst.id, true)) : setConfirm(true))}
-          title="Pour un outil ou un logiciel qui n'est pas un jeu : il quitte la bibliothèque (réaffichable dans Paramètres › PC)"
+          title="Cette version n'est plus lancée ni proposée ; le jeu reste dans la bibliothèque. « Réafficher » la rétablit."
         >
-          {confirm ? "Confirmer" : "Masquer"}
+          {confirm ? "Confirmer" : "Masquer cette version"}
         </Button>
       )}
       {real && inst.source === "manual" && (
@@ -496,17 +516,18 @@ function InstallRow({ game, inst, several }: { game: Game; inst: PcInstall; seve
           {confirm ? "Confirmer le retrait" : "Retirer"}
         </Button>
       )}
+      </div>
     </div>
   );
 }
 
 /** Temps de jeu : celui suivi par iBox, ou celui de la boutique s'il est plus grand. */
 /** Les informations connues du jeu, en pastilles ; rien n'est affiché pour ce qui manque. */
-export function FactStrip({ facts }: { facts: { icon: IconName; label: string; value?: string | number }[] }) {
+export function FactStrip({ facts, extra }: { facts: { icon: IconName; label: string; value?: string | number }[]; extra?: ReactNode }) {
   const known = facts.filter((f) => f.value !== undefined && f.value !== null && f.value !== "");
-  if (known.length === 0) return null;
+  if (known.length === 0 && !extra) return null;
   return (
-    <dl className="mt-5 flex flex-wrap gap-x-7 gap-y-3">
+    <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2.5">
       {known.map((f) => (
         <div key={f.label} className="flex items-center gap-2.5">
           <Icon name={f.icon} size={20} className="shrink-0 text-ink" />
@@ -516,6 +537,7 @@ export function FactStrip({ facts }: { facts: { icon: IconName; label: string; v
           </div>
         </div>
       ))}
+      {extra && <div className="flex items-center">{extra}</div>}
     </dl>
   );
 }

@@ -2,7 +2,7 @@ import { SPRING, TWEEN } from "@/motion/tokens";
 import { useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLibrary, compareGames, countByPlatform, isFavorite } from "@/services/library";
-import { useSettings, type LibraryView, type GridDensity } from "@/services/settings";
+import { useSettings, type LibraryView } from "@/services/settings";
 import { rememberedFocus, useNav } from "@/app/navigation";
 import { useIsDark, useReducedMotion, useScreenActive, useScreenChrome, useShell } from "@/app/shellState";
 import { getPlatform, PLATFORMS } from "@/domain/platforms";
@@ -33,7 +33,7 @@ import { sound } from "@/services/sound";
  * Bibliothèque : grille de jaquettes (mode A) ou étagère 3D (mode B).
  * Recherche, tri, favoris et filtre console partagent le même état.
  */
-export function LibraryScreen({ platformId, shelfGameId }: { platformId: string | "all"; shelfGameId?: string }) {
+export function LibraryScreen({ platformId, shelfGameId, favorites: favoritesOnly }: { platformId: string | "all"; shelfGameId?: string; favorites?: boolean }) {
   const games = useLibrary((s) => s.games);
   const { libraryView: view, librarySort: sort, favorites, set } = useSettings();
   const isPc = platformId === "pc";
@@ -45,7 +45,6 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
     if (!isPc && useNav.getState().direction === 1) useSettings.getState().set("libraryView", "shelf");
   }, [isPc]);
   const [pcCategory, setPcCategory] = useState<PcCategory>("all");
-  const density = useSettings((st) => st.gridDensity ?? "standard");
   // recul de la grille de jaquettes : 0 = affichage d'origine, puis de plus en plus de jeux à l'écran
   const zoom = clampZoom(useSettings((st) => st.coverZoom));
   const stepZoomBy = useCallback((delta: number) => {
@@ -68,7 +67,15 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
   const dark = useIsDark();
   const { go, replace } = useNav();
   const [query, setQuery] = useState("");
-  const [onlyFavs, setOnlyFavs] = useState(false);
+  // le filtre suit la frappe avec un court délai : l'étagère 3D ne se recalcule pas à chaque lettre
+  const [filterQuery, setFilterQuery] = useState("");
+  useEffect(() => {
+    if (!query.trim()) return setFilterQuery(query);
+    const id = window.setTimeout(() => setFilterQuery(query), 150);
+    return () => window.clearTimeout(id);
+  }, [query]);
+  // ouverte depuis une case Favoris de l'accueil (thèmes Wii, Wii U) : déjà filtrée
+  const [onlyFavs, setOnlyFavs] = useState(!!favoritesOnly);
   const [onlyReview, setOnlyReview] = useState(false);
   const native = useLibrary((s) => s.native);
   const hasFolders = useLibrary((s) => s.folders.length > 0);
@@ -96,16 +103,20 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
         (!isPc || inPcCategory(g, pcCategory, favorites)) &&
         (!onlyFavs || isFavorite(g, favorites)) &&
         (!onlyReview || g.needsReview || g.missing || g.mediaStatus === "ambiguous") &&
-        matchesQuery(`${g.title} ${g.publisher ?? ""} ${g.genre ?? ""}`, query),
+        matchesQuery(`${g.title} ${g.publisher ?? ""} ${g.genre ?? ""}`, filterQuery),
     );
     return list.sort(compareGames(sort));
-  }, [pool, platformId, onlyFavs, onlyReview, favorites, query, sort, isPc, pcCategory]);
+  }, [pool, platformId, onlyFavs, onlyReview, favorites, filterQuery, sort, isPc, pcCategory]);
+  const filtering = !!filterQuery.trim() || onlyFavs || onlyReview;
+  // étagère : la scène reste montée quand le filtre ne trouve rien (dernière liste gardée dessous)
+  const lastShelf = useRef(visible);
+  if (visible.length > 0) lastShelf.current = visible;
   const [restoreFocus] = useState(() => useNav.getState().direction === -1
     ? rememberedFocus({ name: "library", platformId })
     : undefined);
   // la grille repart du haut seulement si l'utilisateur change de console, de filtre, de recherche
   // ou de tri : une relecture des données (jaquettes trouvées, synchro Steam…) garde sa place
-  const gridResetKey = `${platformId}|${isPc ? pcCategory : ""}|${onlyFavs}|${onlyReview}|${query}|${sort}`;
+  const gridResetKey = `${platformId}|${isPc ? pcCategory : ""}|${onlyFavs}|${onlyReview}|${filterQuery}|${sort}`;
   const reviewCount = useMemo(
     () => games.filter((g) => (platformId === "all" || g.platformId === platformId) && (g.needsReview || g.missing || g.mediaStatus === "ambiguous")).length,
     [games, platformId],
@@ -130,7 +141,11 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
   useScreenChrome({
     title: platform ? platform.name : "Toute la collection",
     platform: platform ?? null,
-    hints: [
+    hints: visible.length === 0 ? [
+      ...(isPc ? [] : [{ keys: ["Q", "E"], label: "Changer de vue" }]),
+      { keys: ["Entrée"], label: "Valider" },
+      { keys: ["Échap"], label: "Retour" },
+    ] : [
       ...(isPc ? [] : [{ keys: ["Q", "E"], label: "Changer de vue" }]),
       ...(effView === "shelf"
         ? [
@@ -208,7 +223,7 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
         className={hidden ? "ibox-lib-head shrink-0 overflow-hidden" : "ibox-lib-head shrink-0"}
       >
       {/* En-tête */}
-      <ConsoleHeader platform={platform} total={total} compact={effView === "shelf" || scrolled}>
+      <ConsoleHeader platform={platform} total={total} shown={filtering ? visible.length : undefined} compact={effView === "shelf" || scrolled}>
         {!isPc && (
         <Segmented<LibraryView>
           label="Mode d'affichage"
@@ -323,7 +338,7 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
         <div role="note" className="mt-3 flex items-center gap-3 rounded-lg bg-[var(--accent-soft)] px-4 py-2.5 text-[0.86rem] font-semibold text-accent-text">
           <Icon name="sparkle" />
           Jeux de démonstration : votre bibliothèque PC est vide.
-          {native ? " Ajoutez un jeu avec « Ajouter un jeu PC », ou activez une boutique dans Paramètres › PC." : ""}
+          {native ? " Ajoutez un jeu avec « Ajouter un jeu PC », ou activez une boutique dans Paramètres › Jeux › Sources de jeux." : ""}
         </div>
       )}
       {addingPc && <AddPcGameModal onClose={() => setAddingPc(false)} />}
@@ -369,7 +384,7 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
               </Button>
             )}
           </EmptyState>
-        ) : visible.length === 0 ? (
+        ) : visible.length === 0 && !(effView === "shelf" && lastShelf.current.length > 0) ? (
           <EmptyState
             icon={<Icon name="search" size="3rem" />}
             title="Aucun résultat"
@@ -393,7 +408,7 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
               <CoverGrid
                 key={`grid-${platformId}`}
                 games={visible}
-                cardRem={(platform?.layout.gridCardWidth ?? 11.5) * DENSITY[density]}
+                cardRem={platform?.layout.gridCardWidth ?? 11.5}
                 pc={isPc}
                 level={zoom}
                 onStep={stepZoomBy}
@@ -411,7 +426,32 @@ export function LibraryScreen({ platformId, shelfGameId }: { platformId: string 
                 transition={TWEEN.base}
                 className="absolute inset-0 overflow-hidden rounded-[1.75rem] shadow-[var(--shadow-slab)]"
               >
-                <ShelfView key={query.trim() ? "search" : "all"} games={visible} mixed={!!query.trim()} returnGameId={shelfGameId} reduced={reduced} dark={dark} onOpen={(g) => go({ name: "game", gameId: g.id }, g.id)} />
+                {/* même scène pendant la recherche : seuls les boîtiers changent (avant, elle se remontait
+                    et restait vide une seconde à la première lettre) */}
+                <div className="absolute inset-0" inert={visible.length === 0 || undefined}>
+                  <ShelfView games={visible.length > 0 ? visible : lastShelf.current} mixed={!!filterQuery.trim()} returnGameId={shelfGameId} reduced={reduced} dark={dark} onOpen={(g) => go({ name: "game", gameId: g.id }, g.id)} />
+                </div>
+                {visible.length === 0 && (
+                  <div className="absolute inset-0 z-10 grid place-items-center bg-cream">
+                    <EmptyState
+                      icon={<Icon name="search" size="3rem" />}
+                      title="Aucun résultat"
+                      body={onlyFavs || onlyReview ? "Aucun jeu ne correspond à ces filtres." : "Essayez un autre titre, éditeur ou genre."}
+                    >
+                      <Button
+                        icon="reset"
+                        autoFocusScreen
+                        onClick={() => {
+                          setQuery("");
+                          setOnlyFavs(false);
+                          setOnlyReview(false);
+                        }}
+                      >
+                        Réinitialiser les filtres
+                      </Button>
+                    </EmptyState>
+                  </div>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
@@ -497,9 +537,6 @@ function useImmersiveChrome(enabled: boolean, resetKey: string, onTop: (top: num
   };
   return { hidden: active, onGridScroll };
 }
-
-/** Taille des jaquettes selon la densité choisie (Paramètres › Apparence). */
-const DENSITY: Record<GridDensity, number> = { compact: 0.8, standard: 1, comfortable: 1.25 };
 
 type PcCategory = "all" | "installed" | "notInstalled" | "played" | "added" | "favorites";
 

@@ -11,6 +11,7 @@ import { listSummary, useNextgen } from "@/services/nextgen";
 import { usePlatform } from "@/services/platform";
 import { sound } from "@/services/sound";
 import { tr } from "@/i18n";
+import { humanError } from "@/services/humanError";
 
 /**
  * PS5 et Xbox Series X|S : blocs « Depuis ma console » et « Dans le cloud » de la fiche, et
@@ -65,7 +66,7 @@ export function FromConsole({ info }: { info: ConsoleInfo }) {
             onClick={() => {
               setError(null);
               sound.play("open");
-              void emulatorsApi.openEmulator(registered.id).catch((e) => setError(e instanceof Error ? e.message : String(e)));
+              void emulatorsApi.openEmulator(registered.id).catch((e) => setError(humanError(e)));
             }}
           >
             {tr(`Ouvrir ${pkg?.name ?? c.pkg}`)}

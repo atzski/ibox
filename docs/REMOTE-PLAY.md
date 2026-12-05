@@ -322,7 +322,7 @@ PC, écrans de DPI différents, jeux réels, vibration avec ViGEmBus installé, 
 ## 11. Transport P2P (Phases 1c et 2)
 
 Module `src-tauri/src/remote_play/transport/`, invité `src/services/remotePlayGuest.ts`, écran
-`src/components/remoteplay/RemotePlaySession.tsx` (Paramètres › Remote Play › Session d'essai,
+`src/components/remoteplay/RemotePlaySession.tsx` (Paramètres › Système › Remote Play › Session d'essai, builds de développement seulement,
 visible seulement si Remote Play est activé).
 
 **str0m 0.25.0** (MIT/Apache-2.0, Rust ≥ 1.89 ; iBox compile avec 1.99). Fonctions :
@@ -596,6 +596,16 @@ comparée à l'offre, code de sécurité.
 2. *Raccourcis système en Game Share* : touche Windows (Win+R → « Exécuter »), Menu, Alt+Tab,
    Alt+Échap, Alt+F4, Ctrl+Échap, Ctrl+Alt+Suppr refusés (`Denied::SystemShortcut`, testé). En
    partage d'écran entier, le Collaborateur confirmé garde ces touches (choix de l'hôte).
+   Complété en 1.0.60 (bêta-test, C4) : Alt+Espace (menu système de la fenêtre du jeu, d'où
+   « Fermer ») ; Impr. écran (Outil Capture) ; touches multimédia, de navigateur, de lancement
+   d'applications (calculatrice, courrier, Mon PC…) et d'alimentation ou de veille, refusées seules
+   (`SYSTEM_KEYS`). Les modificateurs sont jugés sur l'**union** des touches tenues par tous les
+   participants de la session et de l'état réel du clavier de l'hôte (`Session::with_host_keys`,
+   lu par `input::win::held_modifiers` avec `GetAsyncKeyState` sur Alt, Ctrl et Windows) : Alt tenu
+   par un invité ou par l'hôte plus Tab d'un autre est refusé ; Windows tenu chez l'hôte bloque
+   toute touche de l'invité. Comme `SendInput` met à jour cet état, les touches injectées par un
+   invité d'une autre session sont vues de la même façon. Tests à côté de
+   `game_share_confines_keyboard_and_mouse` (un participant, deux participants, clavier de l'hôte).
 3. *Plusieurs invités* : chaque invité a sa propre `Session` (droits, manette, séquences isolés). Le
    raccourci d'arrêt d'urgence est désormais **partagé** : une garde le détient et relaie l'appui à
    toutes les autres sessions ; si elle s'arrête la première, une autre le reprend (sans quoi la
@@ -609,6 +619,16 @@ comparée à l'offre, code de sécurité.
 clavier et la souris du bureau (mêmes droits que l'utilisateur de la session Windows, sans
 élévation) ; un jeu peut lui-même offrir des actions sensibles (ouvrir un navigateur, un dossier) ;
 les manettes virtuelles restent visibles de tous les programmes de l'hôte.
+
+En **partage d'une fenêtre**, restent possibles par conception : tout ce que le jeu lui-même permet
+au clavier et à la souris (ses menus, y compris « Quitter », ses propres raccourcis, un lien qui
+ouvre le navigateur) ; Alt+Entrée et les autres combinaisons qui agissent sur la fenêtre sans la
+quitter ; les raccourcis d'autres programmes enregistrés en global (`RegisterHotKey`, par exemple
+d'une application de capture ou de discussion) déclenchés par une touche ordinaire, car iBox ne
+connaît pas leur liste ; une course très courte entre la lecture de l'état du clavier de l'hôte et
+l'injection (l'hôte appuie sur Alt dans la milliseconde qui précède). Les relâchements passent
+toujours, pour ne jamais laisser de touche bloquée. Le clavier n'est injecté que si la fenêtre
+partagée est au premier plan, ce qui coupe la suite d'un raccourci qui aurait changé le focus.
 
 ## 14. Faible latence (0.1.68)
 
@@ -750,3 +770,50 @@ cargo test --release --lib remote_play::transport::loopback_tests::phase1c_loopb
 ```
 Variables : en tête de `transport/loopback_tests.rs` (`IBOX_RP_LINK`, `IBOX_RP_OFF`,
 `IBOX_RP_RESPONSIVE`, `IBOX_RP_NOISE`).
+
+## 16. Invité natif sous Windows (1.0.60)
+
+**Constat (bêta 1.0.59).** Un joueur pouvait héberger mais pas rejoindre : « Connexion impossible :
+un pare-feu ou le routeur… ». L'hôte passe par `iBox.exe` (str0m), l'invité passait par le WebRTC
+du WebView, donc par `msedgewebview2.exe`, un autre programme pour le pare-feu (et pour les
+antivirus qui filtrent le navigateur). Autoriser iBox ne couvrait que l'hôte.
+
+**Changement.** L'invité natif du Steam Deck (`remote_play/guest`, WebCodecs dans un canvas) devient
+l'invité par défaut sous Windows aussi (`guestEngine` dans `nativeGuest.ts`) : tout le trafic passe
+par `iBox.exe`, dans les deux sens. Repli sur le WebView si WebCodecs ne décode pas le H.264
+(éditions N sans Media Feature Pack). Forçage pour un essai :
+`localStorage["ibox.remotePlay.guestEngine"] = "webview" | "native"`.
+
+Ce que l'invité natif a gagné au passage :
+- **IPv6** (socket et STUN en parallèle de l'IPv4) : l'invité du WebView l'avait, l'invité natif
+  non. Souvent sans NAT, c'est la voie qui passe quand l'IPv4 est en NAT symétrique ou CGNAT.
+- **Boucle réseau réactive** (`run.rs`) : un fil de lecture par socket pousse les paquets dans la
+  même file que les commandes ; une entrée de manette part aussitôt (avant : jusqu'à 5 ms
+  d'attente sur la socket).
+- **Entrées en corps binaire brut** (`remote_play_native_guest_input`, en-tête `channel`) au lieu
+  d'un tableau JSON par message.
+- **Coupure passagère** : `Disconnected` n'est plus remonté avant la connexion (str0m y passe
+  pendant les vérifications), un retour à `Connected` rouvre la session ; elle ne se termine
+  qu'après 5 s sans lien.
+- **Image** : contexte 2D opaque et désynchronisé (moins d'attente de la composition de la page).
+- **Son** : avance de 40 ms au lieu de 60, qui grandit à chaque trou (120 ms au plus) et redescend
+  après 10 s sans trou.
+
+**Échec expliqué.** Après 20 s sans lien, l'invité dit pourquoi (`explainFailure`,
+`remotePlayNetwork.ts`) : règle de blocage du pare-feu sur ce PC, aucun serveur STUN, NAT
+symétrique sans IPv6 commune, rien reçu de l'hôte (`peerPackets = 0`), ou l'hôte répond sans que
+le lien aboutisse.
+
+**Pare-feu Windows** (`remote_play/firewall.rs`). « Annuler » à la première demande de Windows crée
+une règle de **blocage** pour `iBox.exe`, qui l'emporte sur toute autorisation. iBox la détecte
+(PowerShell NetSecurity, sans droits d'administrateur, ~1,5 s) au début d'une session d'invité et
+après un échec d'hôte, et propose « Autoriser iBox » : une invite UAC retire les blocages visant
+iBox et ajoute la règle entrante « iBox (Remote Play) ». L'installeur est en `currentUser` (pas
+d'élévation) : il ne peut pas poser cette règle lui-même.
+
+Mesures (05/12/2026, ce PC) : boucle locale hôte → invité natif, 328 images sur 328, connexion
+23 ms, aucune interruption (debug). Vrai flux enregistré (3840×1080, High 5.1) décodé par WebCodecs
+dans Chromium : 280 images sur 280, décodage médian 0,4 ms, dessin 0,1 ms, aucune erreur.
+**À éprouver à deux PC** : session par Internet en invité natif (latence de bout en bout comparée
+à l'invité WebView par le forçage ci-dessus), et un PC avec une règle de blocage réelle.
+

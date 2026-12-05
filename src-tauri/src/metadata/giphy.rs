@@ -63,7 +63,7 @@ pub fn giphy_host(url: &str) -> bool {
 
 fn query(http: &Http, key: &str, q: &str, limit: u32, offset: u32) -> Result<Page> {
     let url = format!("{API}?api_key={key}&q={}&limit={limit}&offset={offset}&rating=g&lang=fr", encode_segment(q.trim()));
-    let env = match http.json::<Envelope>(&url, None, "GIPHY") {
+    let env = match http.json::<Envelope>(&url, None, "les stickers animés") {
         Ok(env) => env,
         Err(MetaError::Http { status: 401 | 403, .. }) => return Err(MetaError::BadKey("GIPHY")),
         Err(e) => return Err(e),

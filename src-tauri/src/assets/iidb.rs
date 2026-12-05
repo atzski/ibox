@@ -35,12 +35,12 @@ impl std::fmt::Display for IidbError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             IidbError::InvalidKey => write!(f, "Clé iiDB invalide : vérifiez-la dans votre profil iiSU."),
-            IidbError::Forbidden => write!(f, "iiDB refuse cette opération pour ce compte."),
-            IidbError::RateLimited(s) => write!(f, "Limite de requêtes iiDB atteinte : réessayez dans {s} s."),
-            IidbError::Unavailable => write!(f, "Service iiDB indisponible pour le moment."),
-            IidbError::Request(m) => write!(f, "Requête iiDB refusée : {m}"),
-            IidbError::Network => write!(f, "iiDB ne répond pas : vérifiez la connexion Internet."),
-            IidbError::Unexpected => write!(f, "Réponse iiDB inattendue."),
+            IidbError::Forbidden => write!(f, "Le catalogue d'illustrations refuse cette opération pour ce compte."),
+            IidbError::RateLimited(s) => write!(f, "Limite de requêtes du catalogue d'illustrations atteinte : réessayez dans {s} s."),
+            IidbError::Unavailable => write!(f, "Catalogue d'illustrations indisponible pour le moment."),
+            IidbError::Request(m) => write!(f, "Requête refusée par le catalogue d'illustrations : {m}"),
+            IidbError::Network => write!(f, "Le catalogue d'illustrations ne répond pas : vérifiez la connexion Internet."),
+            IidbError::Unexpected => write!(f, "Réponse inattendue du catalogue d'illustrations."),
         }
     }
 }

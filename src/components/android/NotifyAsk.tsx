@@ -20,7 +20,7 @@ export function NotifyAsk() {
           <li className="flex items-center gap-3"><Icon name="clock" className="shrink-0 text-[var(--accent-text)]" />Le temps de jeu, et le retour à iBox d'un toucher</li>
         </ul>
         <p className="text-[0.85rem] font-semibold text-ink-soft">
-          Android demande votre accord. Vous pourrez changer d'avis dans Paramètres › Système › Pendant les parties.
+          Android demande votre accord. Vous pourrez changer d'avis dans Paramètres › Système › En jeu.
         </p>
         <div className="flex justify-end gap-2">
           <Button cue="back" onClick={() => closeNotifyAsk(false)}>Plus tard</Button>

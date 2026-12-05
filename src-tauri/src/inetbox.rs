@@ -167,7 +167,6 @@ fn send(client: &Client, method: Method, path: &str, token: Option<&str>, body: 
     })?;
     let status = response.status();
     let retry: Option<u64> = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
-    if status.as_u16() == 429 { RETRY_AT.store(now().saturating_add(retry.unwrap_or(60)), Ordering::Relaxed); }
     if status.is_server_error() { RETRY_AT.store(now().saturating_add(retry.unwrap_or(25)), Ordering::Relaxed); }
     let tag = response.headers().get("etag").and_then(|v| v.to_str().ok()).filter(|v| v.len() <= 128).map(str::to_string);
     if status.as_u16() == 304 { return Ok((304, tag, Value::Null)); }
@@ -175,9 +174,16 @@ fn send(client: &Client, method: Method, path: &str, token: Option<&str>, body: 
     response.take(512 * 1024 + 1).read_to_end(&mut bytes).map_err(|_| err("NETWORK_ERROR", "Réponse iNetbox interrompue."))?;
     if bytes.len() > 512 * 1024 { return Err(err("INVALID_RESPONSE", "Réponse iNetbox trop volumineuse.")); }
     let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    let code = value["error"]["code"].as_str().unwrap_or_default();
+    // délai sur un identifiant après des échecs (iNetbox 0.23.0) : seule la connexion attend, pas le reste d'iNetbox
+    if status.as_u16() == 429 && code != "LOGIN_DELAYED" { RETRY_AT.store(now().saturating_add(retry.unwrap_or(60)), Ordering::Relaxed); }
     if !status.is_success() {
         // codes connus du serveur (comptes par e-mail) : messages fixes, jamais le texte reçu
-        let known = match value["error"]["code"].as_str().unwrap_or_default() {
+        let known = match code {
+            "LOGIN_DELAYED" => return Err(Error { retry_after_seconds: retry, ..err("LOGIN_DELAYED", "Plusieurs tentatives ont échoué sur ce compte. Patientez avant de réessayer.") }),
+            "INVALID_RECOVERY" => Some(("INVALID_RECOVERY", "Identifiant ou code de secours incorrect.")),
+            "INVALID_PASSWORD" => Some(("INVALID_PASSWORD", "Mot de passe incorrect.")),
+            "RECENT_SESSION" => Some(("RECENT_SESSION", "Session trop récente : indiquez votre mot de passe actuel.")),
             "INVALID_CODE" => Some(("INVALID_CODE", "Code incorrect ou expiré. Demandez-en un nouveau.")),
             "EMAIL_UNAVAILABLE" => Some(("EMAIL_UNAVAILABLE", "Cette adresse e-mail est déjà utilisée par un autre compte.")),
             "MAIL_UNAVAILABLE" => Some(("MAIL_UNAVAILABLE", "L’envoi d’e-mails n’est pas encore disponible sur iNetbox.")),
@@ -223,7 +229,17 @@ fn public_user(user: &Value) -> Result<Value> {
     if user["featuredGames"].is_array() { safe["featuredGames"] = user["featuredGames"].clone(); }
     safe["achievementHighlight"] = user["achievementHighlight"].clone();
     if user["email"].is_string() { safe["email"] = user["email"].clone(); }
+    // carte de joueur suivie par le compte (iNetbox 0.23.0) : null = jamais envoyée
+    if let Some(at) = user.get("profileUpdatedAt").filter(|v| v.is_null() || v.is_u64()) { safe["profileUpdatedAt"] = at.clone(); }
+    if user["card"].is_object() { safe["card"] = user["card"].clone(); }
     Ok(safe)
+}
+/// Codes de secours reçus du serveur : 12 au plus, de la forme « XXXX-XXXX-XXXX-XXXX ».
+fn recovery_codes(value: &Value) -> Option<Value> {
+    let codes = value.as_array()?;
+    let valid = codes.len() <= 12 && codes.iter().all(|c| c.as_str().is_some_and(|c| c.len() == 19
+        && c.bytes().enumerate().all(|(i, b)| if i % 5 == 4 { b == b'-' } else { b.is_ascii_uppercase() || b.is_ascii_digit() })));
+    valid.then(|| value.clone())
 }
 fn set_user(user: Value) -> Result<Value> {
     let user = public_user(&user)?;
@@ -238,7 +254,12 @@ fn route(action: &str, id: Option<&str>) -> Result<(Method, String)> {
     }
     Ok(match action {
         "profile" => (Method::PATCH, "/v1/me".into()),
+        "profileCard" => (Method::GET, "/v1/me/card".into()),
         "setEmail" => (Method::PUT, "/v1/me/email".into()),
+        // codes de secours et mot de passe depuis une session ouverte (iNetbox 0.23.0)
+        "recoveryStatus" => (Method::GET, "/v1/me/recovery-codes".into()),
+        "regenerateRecovery" => (Method::POST, "/v1/me/recovery-codes".into()),
+        "changePassword" => (Method::PUT, "/v1/me/password".into()),
         "invite" => (Method::POST, "/v1/friend-requests".into()),
         "accept" => (Method::POST, format!("/v1/friend-requests/{id}/accept")),
         "remove" => (Method::DELETE, format!("/v1/friends/{id}")),
@@ -372,12 +393,8 @@ fn perform(app: &AppHandle, action: &str, body: Value, id: Option<String>) -> Re
     }
     let client = CLIENT.get().unwrap();
     if action == "info" { return Ok(json!({ "url": SERVICE, "local": base_url(SERVICE)?.scheme() == "http" })); }
-    // mot de passe oublié : demande du code par e-mail (aucune session en jeu)
-    if action == "forgot" {
-        http(client, Method::POST, "/v1/auth/forgot", None, Some(&body))?;
-        return Ok(Value::Null);
-    }
-    if matches!(action, "login" | "register" | "reset") {
+    // connexion, création, ou mot de passe oublié avec un code de secours (iNetbox 0.23.0)
+    if matches!(action, "login" | "register" | "recover") {
         if keys::get(&credential()).map_err(|_| vault_error())?.is_some() { return Err(err("SESSION_EXISTS", "Déconnectez le compte actuel avant de changer de compte.")); }
         let value = http(client, Method::POST, &format!("/v1/auth/{action}"), None, Some(&body))?;
         let token = value["token"].as_str().filter(|t| t.len() == 43).ok_or_else(|| err("INVALID_RESPONSE", "Session invalide."))?;
@@ -386,7 +403,12 @@ fn perform(app: &AppHandle, action: &str, body: Value, id: Option<String>) -> Re
             let _ = http(client, Method::POST, "/v1/auth/logout", Some(token), None);
             return Err(vault_error());
         }
-        return set_user(value["user"].clone());
+        let mut user = set_user(value["user"].clone())?;
+        // montrés une fois : codes de secours d'un nouveau compte, codes restants, échecs depuis la dernière visite
+        if let Some(codes) = recovery_codes(&value["recoveryCodes"]) { user["recoveryCodes"] = codes; }
+        if let Some(left) = value["recoveryCodesLeft"].as_u64() { user["recoveryCodesLeft"] = left.into(); }
+        if let Some(failed) = value["failedAttempts"].as_u64().filter(|n| *n > 0) { user["failedAttempts"] = failed.into(); }
+        return Ok(user);
     }
     let token = keys::get(&credential()).map_err(|_| vault_error())?;
     if action == "restore" && token.is_none() { return Ok(Value::Null); }
@@ -591,6 +613,18 @@ mod tests {
         assert!(base_url("http://127.0.0.1:4318").is_ok());
         assert!(base_url("https://social.example.com").is_ok());
         for url in ["http://remote.example.com", "https://a:b@example.com", "https://example.com?key=x", "file:///tmp/x", "https://example.com/other"] { assert!(base_url(url).is_err()); }
+    }
+    #[test]
+    fn recovery_codes_are_checked() {
+        let good = json!(["ABCD-1234-EFGH-5678", "0000-1111-2222-3333"]);
+        assert_eq!(recovery_codes(&good), Some(good.clone()));
+        assert_eq!(recovery_codes(&json!(["abcd-1234-efgh-5678"])), None);
+        assert_eq!(recovery_codes(&json!(["<img src=x>-AAAA-BBBB"])), None);
+        assert_eq!(recovery_codes(&Value::Array(vec![json!("ABCD-1234-EFGH-5678"); 13])), None);
+        assert_eq!(recovery_codes(&Value::Null), None);
+        assert_eq!(route("recoveryStatus", None).unwrap(), (Method::GET, "/v1/me/recovery-codes".into()));
+        assert_eq!(route("profileCard", None).unwrap(), (Method::GET, "/v1/me/card".into()));
+        assert_eq!(route("changePassword", None).unwrap(), (Method::PUT, "/v1/me/password".into()));
     }
     #[test]
     fn known_routes_only() {

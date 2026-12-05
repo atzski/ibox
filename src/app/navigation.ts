@@ -13,7 +13,7 @@ export type Route =
   | { name: "platforms"; focusId?: string }
   /** Fiche iBox Platforms d'une console. */
   | { name: "platform"; platformId: string }
-  | { name: "library"; platformId: string | "all"; shelfGameId?: string }
+  | { name: "library"; platformId: string | "all"; shelfGameId?: string; favorites?: boolean }
   /** `siblings` : jeux feuilletés avec LB / RB, dans l'ordre (ex. ceux d'une collection) ; sinon ceux de la console. */
   | { name: "game"; gameId: string; siblings?: string[] }
   | { name: "settings"; category?: SettingsCategoryId }

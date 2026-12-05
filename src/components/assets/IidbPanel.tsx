@@ -21,8 +21,10 @@ import {
   type PlatformSlot,
 } from "@/services/platformArt";
 import { ArtworkPicker } from "./ArtworkPicker";
+import { openLink } from "@/services/links";
 import { GamesArtPanel } from "./GamesArtPanel";
 import { platformOnDevice } from "@/services/capabilities";
+import { humanError } from "@/services/humanError";
 
 const mb = (b: number) => (b === 0 ? "vide" : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} Ko` : `${(b / 1024 / 1024).toFixed(1)} Mo`);
 
@@ -31,7 +33,7 @@ const mb = (b: number) => (b === 0 ? "vide" : b < 1024 * 1024 ? `${Math.max(1, M
  * (GET /me/access) puis rangée dans le coffre Windows ; elle n'est jamais
  * réaffichée ni écrite dans un journal.
  */
-export function IidbPanel() {
+export function IidbPanel({ part }: { part: "account" | "consoles" }) {
   const native = isTauri();
   const android = usePlatform((p) => !!p.android);
   const [status, setStatus] = useState<AssetsStatus | null>(null);
@@ -72,13 +74,13 @@ export function IidbPanel() {
       void runSync();
     } catch (e) {
       sound.play("error");
-      setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+      setMsg({ tone: "error", text: humanError(e) });
     }
     setBusy(false);
   };
 
   if (!native) {
-    return <p className="text-[0.9rem] font-semibold text-ink-soft">iiDB est disponible dans l'application Windows.</p>;
+    return <p className="text-[0.9rem] font-semibold text-ink-soft">{part === "account" ? "iiDB est disponible dans l'application Windows." : "Les illustrations des consoles sont disponibles dans l'application Windows."}</p>;
   }
 
   const r = sync.report;
@@ -86,11 +88,11 @@ export function IidbPanel() {
 
   return (
     <div>
-      <p className="mb-4 max-w-[58rem] text-[0.9rem] font-semibold text-ink-soft">
+      {part === "account" && <p className="mb-4 max-w-[58rem] text-[0.9rem] font-semibold text-ink-soft">
         {android
           ? "iiDB (projet iiSU) fournit icônes, logos et illustrations de consoles. Chaque personne utilise sa propre clé, à copier depuis son profil iiSU Accounts. Les images sont téléchargées sur cet appareil, jamais intégrées au projet ; sans connexion, iBox garde celles déjà reçues et son propre habillage."
           : "iiDB (projet iiSU) fournit icônes, logos et illustrations de consoles. Chaque personne utilise sa propre clé, à copier depuis son profil iiSU Accounts. Les images sont téléchargées sur cet ordinateur, jamais intégrées au projet ; sans connexion, iBox garde celles déjà reçues et son propre habillage."}
-      </p>
+      </p>}
 
       {status?.connected ? (
         <div className="flex flex-wrap items-center gap-3">
@@ -104,10 +106,12 @@ export function IidbPanel() {
               {access.limitExceeded ? " · limite atteinte" : ""}
             </span>
           )}
-          <Button variant="primary" icon="reset" disabled={sync.running} onClick={() => void runSync()}>
-            {sync.running ? "Synchronisation…" : "Synchroniser les consoles"}
-          </Button>
-          <Button
+          {part === "consoles" && (
+            <Button variant="primary" icon="reset" disabled={sync.running} onClick={() => void runSync()}>
+              {sync.running ? "Synchronisation…" : "Synchroniser les consoles"}
+            </Button>
+          )}
+          {part === "account" && <Button
             cue="back"
             disabled={sync.running}
             onClick={() =>
@@ -119,7 +123,13 @@ export function IidbPanel() {
             }
           >
             Déconnecter
-          </Button>
+          </Button>}
+        </div>
+      ) : part === "consoles" ? (
+        // la clé se règle avec les autres comptes : Vous › Services connectés
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-[0.88rem] font-semibold text-ink-soft">Ajoutez la clé des illustrations dans Services connectés pour recevoir celles des consoles.</span>
+          <Button icon="key" onClick={() => openLink({ kind: "settings", category: "services" })}>Services connectés</Button>
         </div>
       ) : (
         <div className="flex max-w-[40rem] flex-wrap items-center gap-2">
@@ -175,7 +185,7 @@ export function IidbPanel() {
         </div>
       )}
 
-      {status && (
+      {part === "consoles" && status && (
         <p className="mt-3 text-[0.8rem] font-bold text-ink-soft">
           <span>{`${status.linked} console${status.linked > 1 ? "s" : ""} associée${status.linked > 1 ? "s" : ""}`}</span>
           {" · "}
@@ -184,6 +194,7 @@ export function IidbPanel() {
         </p>
       )}
 
+      {part === "consoles" && <>
       {status?.connected && <GamesArtPanel />}
 
       <h3 className="mt-6 text-[1rem] font-bold text-ink">Consoles</h3>
@@ -194,6 +205,7 @@ export function IidbPanel() {
       </div>
 
       <p className="mt-4 text-[0.72rem] font-semibold text-ink-faint">{IIDB_CREDIT} Données de catalogue iiDB sous licence CC BY-SA 4.0.</p>
+      </>}
 
       {picking && <ArtworkPicker platform={picking.platform} slot={picking.slot} onClose={() => setPicking(null)} />}
       {linking && <LinkModal platform={linking} onClose={() => setLinking(null)} />}
@@ -209,7 +221,7 @@ function PlatformArtRow({ platform, onPick, onLink, connected }: { platform: Pla
       ? { text: `${link.status === "manual" ? "Associée à la main" : "Reconnue"} : ${link.remoteName ?? "—"}`, tone: "text-[var(--accent-deep)]" }
       : link.status === "needs_choice"
         ? { text: "Plusieurs correspondances : à choisir", tone: "text-peach-deep" }
-        : { text: "Introuvable dans iiDB", tone: "text-ink-soft" };
+        : { text: "Introuvable dans le catalogue", tone: "text-ink-soft" };
   return (
     <div className="rounded-lg bg-cream-deep/70 px-4 py-3" style={themeVars(platform)}>
       <div className="flex items-center gap-2">
@@ -265,7 +277,7 @@ function LinkModal({ platform, onClose }: { platform: Platform; onClose: () => v
     try {
       setResults(await artApi.search(q));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     }
   };
   const choose = async (id: number, name: string) => {
@@ -277,7 +289,7 @@ function LinkModal({ platform, onClose }: { platform: Platform; onClose: () => v
   };
 
   return (
-    <Modal title={`Associer ${platform.shortName}`} subtitle="Plateforme iiDB correspondante" onClose={onClose} width="36rem">
+    <Modal title={`Associer ${platform.shortName}`} subtitle="Plateforme correspondante du catalogue" onClose={onClose} width="36rem">
       <div className="flex gap-2">
         <input
           data-focusable
@@ -303,7 +315,7 @@ function LinkModal({ platform, onClose }: { platform: Platform; onClose: () => v
             {name}
           </button>
         ))}
-        {results.length === 0 && <p className="text-[0.85rem] font-semibold text-ink-soft">Lancez une recherche pour voir les plateformes iiDB.</p>}
+        {results.length === 0 && <p className="text-[0.85rem] font-semibold text-ink-soft">Lancez une recherche pour voir les plateformes du catalogue.</p>}
       </div>
     </Modal>
   );

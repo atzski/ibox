@@ -17,6 +17,9 @@ export interface InetUser {
   featuredGames?: FeaturedGame[];
   achievementHighlight?: AchievementHighlight | null;
   privacy: { shareOnline: boolean; shareGame: boolean; shareLibrary?: boolean; publicProfile?: boolean };
+  /** Carte de joueur suivie par le compte (iNetbox 0.23.0) : absent = serveur plus ancien, null = jamais envoyée. */
+  card?: import("./profileSync").CardFields;
+  profileUpdatedAt?: number | null;
 }
 export interface InetFriend {
   id: string; displayName: string; status: "online" | "offline" | "away";
@@ -30,7 +33,7 @@ export interface Unread { friendId: string; displayName: string; unread: number;
 export interface GameInvite { id: string; fromId: string; fromName: string; gameTitle: string; platformId: string; createdAt: number }
 interface Snapshot { user: InetUser; friends: InetFriend[]; invitations: InetInvitation[]; blocks: { id: string; displayName: string }[]; gameInvites: GameInvite[]; gameInvitesSupported: boolean; unread?: Unread[]; socialSupported?: boolean }
 interface InetError { code: string; message: string; retryAfterSeconds?: number }
-type Action = "login" | "register" | "forgot" | "reset" | "setEmail" | "profile" | "invite" | "accept" | "remove" | "block" | "unblock" | "deleteAccount" | "logout" | "logoutAll" | "gameInvite" | "dismissInvite" | "favorite" | "unfavorite" | "sendMessage";
+type Action = "login" | "register" | "recover" | "profile" | "invite" | "accept" | "remove" | "block" | "unblock" | "deleteAccount" | "logout" | "logoutAll" | "gameInvite" | "dismissInvite" | "favorite" | "unfavorite" | "sendMessage";
 interface State extends Omit<Snapshot, "user" | "unread" | "socialSupported"> {
   user: InetUser | null;
   unread: Unread[];
@@ -51,8 +54,11 @@ interface State extends Omit<Snapshot, "user" | "unread" | "socialSupported"> {
   switchAccount: () => Promise<void>;
   refresh: () => Promise<void>;
   act: (action: Action, body?: object, id?: string) => Promise<boolean>;
+  /** Codes de secours à montrer une seule fois (nouveau compte ou codes régénérés), puis oubliés. */
+  recoveryCodes: string[] | null;
+  showRecoveryCodes: (codes: string[] | null) => void;
 }
-const empty = { user: null, friends: [], invitations: [], blocks: [], gameInvites: [], gameInvitesSupported: false, unread: [] as Unread[], socialSupported: false };
+const empty = { user: null, friends: [], invitations: [], blocks: [], gameInvites: [], gameInvitesSupported: false, unread: [] as Unread[], socialSupported: false, recoveryCodes: null as string[] | null };
 let epoch = 0;
 let loading = false;
 let retryAt = 0;
@@ -61,7 +67,7 @@ let nextPresence = 0;
 let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const nextAction = new Map<Action, number>();
 const actionDelay: Partial<Record<Action, number>> = {
-  login: 6500, register: 6500, forgot: 20000, reset: 4000, setEmail: 4000, deleteAccount: 6500, profile: 4500,
+  login: 6500, register: 6500, recover: 6500, deleteAccount: 6500, profile: 4500,
   invite: 3500, gameInvite: 6500,
 };
 const reads = new Map<string, Promise<unknown>>();
@@ -88,8 +94,15 @@ export async function call<T>(action: string, body?: object, id?: string): Promi
   try { return await request; }
   finally { reads.delete(key); }
 }
+/** Attente lisible : « 45 s » ou « 5 min ». */
+export const waitLabel = (seconds: number) => seconds < 90 ? `${Math.max(1, Math.round(seconds))} s` : `${Math.ceil(seconds / 60)} min`;
 function handleError(e: unknown, preserveSession = false) {
   const error = failure(e);
+  // délai après des échecs sur un identifiant : seule la connexion attend, iNetbox reste disponible
+  if (error.code === "LOGIN_DELAYED") {
+    useInetbox.setState({ error: `Plusieurs tentatives ont échoué sur ce compte. Réessayez dans ${waitLabel(error.retryAfterSeconds ?? 60)}.` });
+    return;
+  }
   if (error.code === "UNAUTHENTICATED" && !preserveSession) {
     useInetbox.setState({ ...empty, status: "signedOut", error: error.message });
     return;
@@ -105,6 +118,7 @@ function handleError(e: unknown, preserveSession = false) {
 export const useInetbox = create<State>((set, get) => ({
   ...empty, status: "signedOut", busy: false, presenceCooling: false, error: null, message: null, open: false,
   server: "", local: true, initialized: false,
+  showRecoveryCodes: (codes) => set({ recoveryCodes: codes }),
   show: () => { set({ open: true, message: null }); if (get().user) void get().refresh(); },
   close: () => set({ open: false }),
   restore: async () => {
@@ -158,7 +172,7 @@ export const useInetbox = create<State>((set, get) => ({
       presenceTimer = setTimeout(() => set({ presenceCooling: false }), 9000);
     } else if (actionDelay[action]) nextAction.set(action, now + actionDelay[action]!);
     ++epoch;
-    set({ busy: true, error: null, message: null });
+    set({ busy: true, error: null, message: null, ...(action === "login" || action === "recover" ? { recoveryCodes: null } : {}) });
     let success = false;
     try {
       const data = await call<unknown>(action, body, id);
@@ -168,17 +182,19 @@ export const useInetbox = create<State>((set, get) => ({
         clearTimeout(presenceTimer);
         set({ ...empty, status: "signedOut", presenceCooling: false, message: action === "deleteAccount" ? "Compte supprimé." : (data as { revoked: boolean }).revoked
           ? "Vous êtes déconnecté." : "Session retirée de ce PC. Le serveur est injoignable : la révocation distante reste à faire depuis un appareil connecté." });
-      } else if (action === "forgot") {
-        set({ message: "Si un compte utilise cette adresse, un code vient de partir par e-mail (pensez aux indésirables)." });
-      } else if (["login", "register", "profile", "reset", "setEmail"].includes(action)) {
-        set({ user: data as InetUser, status: "online" });
+      } else if (["login", "register", "recover", "profile"].includes(action)) {
+        // informations montrées une fois, jamais gardées avec le compte
+        const { recoveryCodes, recoveryCodesLeft, failedAttempts, ...user } = data as InetUser & { recoveryCodes?: string[]; recoveryCodesLeft?: number; failedAttempts?: number };
+        set({ user, status: "online" });
+        if (recoveryCodes?.length) set({ recoveryCodes });
+        if (action === "recover") set({ message: `Mot de passe changé. Codes de secours restants : ${recoveryCodesLeft ?? 0}.` });
+        else if (failedAttempts) set({ message: `${failedAttempts} tentative${failedAttempts > 1 ? "s" : ""} de connexion échouée${failedAttempts > 1 ? "s" : ""} depuis votre dernière visite.` });
         if (presence || action !== "profile") void call("heartbeat").catch(() => undefined);
       } else set({ message: action === "invite" || action === "gameInvite" ? "Invitation envoyée." : ["dismissInvite", "favorite", "unfavorite", "sendMessage"].includes(action) ? null : "Modification enregistrée." });
       failures = 0; retryAt = 0; success = true;
-    } catch (e) { handleError(e, ["deleteAccount", "login", "register", "forgot", "reset"].includes(action)); }
+    } catch (e) { handleError(e, ["deleteAccount", "login", "register", "recover"].includes(action)); }
     finally { set({ busy: false }); }
-    if (success && action === "setEmail") set({ message: "Adresse e-mail enregistrée." });
-    if (success && get().user && action !== "profile" && action !== "setEmail") await get().refresh();
+    if (success && get().user && action !== "profile") await get().refresh();
     return success;
   },
 }));

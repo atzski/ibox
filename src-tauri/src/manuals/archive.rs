@@ -199,7 +199,7 @@ pub fn find(http: &Http, game: &GameInfo, opts: &ManualOptions) -> Result<Vec<Fo
             "https://archive.org/advancedsearch.php?q={}&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=collection&rows=25&output=json",
             encode_segment(&q)
         );
-        let v: Value = http.json(&url, None, "l'Internet Archive")?;
+        let v: Value = http.json(&url, None, "les archives de manuels")?;
         for d in v["response"]["docs"].as_array().into_iter().flatten() {
             let (Some(id), Some(title)) = (d["identifier"].as_str(), d["title"].as_str()) else { continue };
             if !docs.iter().any(|(i, _, _)| i == id) {
@@ -237,7 +237,7 @@ pub fn find(http: &Http, game: &GameInfo, opts: &ManualOptions) -> Result<Vec<Fo
 
 /// PDF d'origine d'un document (pas la version « texte » produite par l'Archive).
 fn best_pdf(http: &Http, identifier: &str) -> Result<Option<(String, Option<u64>)>> {
-    let v: Value = http.json(&format!("https://archive.org/metadata/{}", encode_segment(identifier)), None, "l'Internet Archive")?;
+    let v: Value = http.json(&format!("https://archive.org/metadata/{}", encode_segment(identifier)), None, "les archives de manuels")?;
     let mut pdfs: Vec<(i32, String, Option<u64>)> = v["files"]
         .as_array()
         .into_iter()

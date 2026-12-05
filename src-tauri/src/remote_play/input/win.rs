@@ -305,6 +305,24 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
     }
 }
 
+/// Modificateurs tenus sur ce PC au moment de l'appel (clavier de l'hôte, entrées injectées
+/// comprises), en codes de balayage : complète le filtre des raccourcis du partage de fenêtre
+/// (`Session::with_host_keys`), pour qu'Alt tenu chez l'hôte plus Tab d'un invité soit refusé.
+pub fn held_modifiers() -> std::collections::BTreeSet<u16> {
+    const KEYS: [(u16, u16); 6] = [
+        (km::VK_LMENU, 0x38),
+        (km::VK_RMENU, 0xE038),
+        (km::VK_LCONTROL, 0x1D),
+        (km::VK_RCONTROL, 0xE01D),
+        (km::VK_LWIN, 0xE05B),
+        (km::VK_RWIN, 0xE05C),
+    ];
+    KEYS.iter()
+        .filter(|(vk, _)| unsafe { km::GetAsyncKeyState(*vk as i32) } as u16 & 0x8000 != 0)
+        .map(|(_, scancode)| *scancode)
+        .collect()
+}
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }

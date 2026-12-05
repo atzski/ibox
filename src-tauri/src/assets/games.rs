@@ -612,7 +612,7 @@ fn gallery_candidate(kind: MediaKind, slot: &str, a: Artwork, consoles: &[(Strin
         .map(|(w, h)| (Some(w), Some(h)))
         .unwrap_or((None, None));
     let console = a.console_id.as_deref().and_then(|c| consoles.iter().find(|(id, _)| id.eq_ignore_ascii_case(c))).map(|(_, p)| p.clone());
-    let mut label = a.display_name.clone().or(a.region.clone()).unwrap_or_else(|| format!("iiDB {slot}"));
+    let mut label = a.display_name.clone().or(a.region.clone()).unwrap_or_else(|| format!("Galerie · {slot}"));
     // console que iBox ne connaît pas encore : son code iiDB reste lisible
     if let (None, Some(raw)) = (&console, a.console_id.as_deref()) {
         label = format!("{label} · {}", raw.to_uppercase());

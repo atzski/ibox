@@ -158,10 +158,19 @@ interface LauncherState {
   /** Avertissement accepté : console notée, lancement repris. */
   acceptWarning: () => void;
   cancelWarning: () => void;
+  /** Sauvegarde venue d'un autre appareil (dossier de synchronisation) : question avant de jouer. */
+  pendingSync: { gameId: number; title: string; offer: import("./extras").SyncOffer } | null;
+  /**
+   * Réponse à la question, puis le jeu démarre : `take` remet la copie distante (celle d'ici
+   * part d'abord dans les copies « Avant restauration »), `keep` garde celle d'ici, `both` garde
+   * celle d'ici et range l'autre dans l'historique.
+   */
+  answerSync: (choice: import("./extras").SyncChoice) => Promise<void>;
+  cancelSync: () => void;
 
   load: () => Promise<void>;
   /** Demande de lancement : animation éventuelle, puis démarrage natif. */
-  play: (gameId: number, title: string) => Promise<void>;
+  play: (gameId: number, title: string, syncChecked?: boolean) => Promise<void>;
   dismiss: () => void;
   attach: () => Promise<() => void>;
   /** Jeu PC ajouté alors qu'il tourne déjà : suivi comme s'il avait été lancé par iBox. */
@@ -178,6 +187,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   error: null,
   lastEnded: null,
   pendingWarning: null,
+  pendingSync: null,
 
   acceptWarning: () => {
     const w = get().pendingWarning;
@@ -189,6 +199,19 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   },
   cancelWarning: () => set({ pendingWarning: null }),
 
+  answerSync: async (choice) => {
+    const p = get().pendingSync;
+    if (!p) return;
+    const { savesApi } = await import("./extras");
+    // une erreur (remise impossible) reste affichée dans la question : rien n'est lancé
+    if (choice === "take") await savesApi.syncApply(p.gameId, p.offer.remote.id);
+    else if (choice === "both") await savesApi.syncKeepBoth(p.gameId, p.offer.remote.id);
+    else await savesApi.syncKeep(p.gameId, p.offer.remote.id);
+    set({ pendingSync: null });
+    void get().play(p.gameId, p.title, true);
+  },
+  cancelSync: () => set({ pendingSync: null }),
+
   load: async () => {
     if (!isTauri()) return;
     const [emulators, platformMap, running] = await Promise.all([launcherApi.list(), launcherApi.platformMap(), launcherApi.status()]);
@@ -199,7 +222,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     }
   },
 
-  play: async (gameId, title) => {
+  play: async (gameId, title, syncChecked = false) => {
     if (get().phase === "animating" || get().phase === "starting" || get().phase === "running") return;
     // premier jeu PS5 ou Xbox Series : l'avertissement passe d'abord (NextgenWarningHost)
     const { useLibrary } = await import("./library");
@@ -218,10 +241,23 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     }
     const { launchAnimation, motion } = useSettings.getState();
     const reduced = motion === "reduced" || (motion === "system" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    // l'animation part tout de suite : la recherche de la sauvegarde se fait pendant qu'elle joue
+    // (sans elle, Jouer semblait ne rien faire le temps d'interroger Google Drive)
     set({ phase: launchAnimation && !reduced ? "animating" : "starting", current: { gameId, title }, error: null, lastEnded: null });
     sound.play("launch");
+    // sauvegarde plus récente venue d'un autre appareil (dossier de synchronisation, Google
+    // Drive) : la question passe d'abord (SaveSyncHost). Lecture bornée : un Drive lent ne
+    // bloque pas le jeu.
+    const offerCheck =
+      !syncChecked && isTauri()
+        ? import("./extras").then(({ savesApi }) => Promise.race([savesApi.syncCheck(gameId).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 6000))]))
+        : Promise.resolve(null);
     // L'animation (boîtier qui se ferme, disque mis en valeur) précède le démarrage
-    if (launchAnimation && !reduced) await new Promise((r) => setTimeout(r, 1500));
+    const [offer] = await Promise.all([offerCheck, launchAnimation && !reduced ? new Promise((r) => setTimeout(r, 1500)) : null]);
+    if (offer) {
+      set({ phase: "idle", current: null, pendingSync: { gameId, title, offer } });
+      return;
+    }
     set({ phase: "starting" });
     try {
       const running = await launcherApi.launch(gameId);

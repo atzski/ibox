@@ -614,3 +614,31 @@ export function platformsForExtension(ext: string): Platform[] {
   const e = ext.toLowerCase().startsWith(".") ? ext.toLowerCase() : `.${ext.toLowerCase()}`;
   return PLATFORMS.filter((p) => p.extensions.includes(e));
 }
+
+/** Ordre des marques : les grandes maisons de consoles, puis l'ordinateur et le téléphone. */
+export const BRAND_ORDER = ["Nintendo", "Sony", "Microsoft", "Sega", "Atari", "Windows", "Google"];
+/** Portable : à écran intégré (les hybrides comme la Switch restent avec les consoles de salon). */
+export const isHandheld = (p: Platform) => p.glyph.startsWith("handheld") || p.glyph.startsWith("dual-screen");
+
+/**
+ * Consoles groupées par constructeur (ordre fixe des marques), et dans une marque les
+ * consoles de salon par année de sortie, puis les portables par année : l'ordre de l'onglet
+ * Consoles, repris partout où les consoles sont listées.
+ */
+export function platformsByBrand(platforms: readonly Platform[]): { name: string; list: Platform[] }[] {
+  const map = new Map<string, Platform[]>();
+  for (const p of platforms) {
+    const key = p.manufacturer || "Autres";
+    map.set(key, [...(map.get(key) ?? []), p]);
+  }
+  const rank = (name: string) => {
+    const i = BRAND_ORDER.indexOf(name);
+    return i < 0 ? BRAND_ORDER.length : i;
+  };
+  return [...map.entries()]
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]))
+    .map(([name, list]) => ({ name, list: [...list].sort((a, b) => Number(isHandheld(a)) - Number(isHandheld(b)) || a.year - b.year) }));
+}
+
+/** Les mêmes consoles, à plat, dans l'ordre de l'onglet Consoles. */
+export const sortPlatformsByBrand = (platforms: readonly Platform[]): Platform[] => platformsByBrand(platforms).flatMap((b) => b.list);

@@ -19,6 +19,7 @@ import { Modal, MODAL_ACTIONS } from "@/components/ui/Modal";
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { PlatformPicker } from "@/components/platform/PlatformPicker";
 import { suggestTitle } from "@/components/pc/PcParts";
+import { humanError } from "@/services/humanError";
 
 /**
  * « Ajouter un jeu » : on choisit un fichier, iBox reconnaît sa console et le range dans la
@@ -48,7 +49,7 @@ export function AddGameModal({ platformId, onClose }: {
 
   const fail = (e: unknown) => {
     sound.play("error");
-    setError(e instanceof Error ? e.message : String(e));
+    setError(humanError(e));
     setStage({ name: "pick" });
   };
   const done = (title: string, platform: string, gameId: number) => {
@@ -135,7 +136,8 @@ export function AddGameModal({ platformId, onClose }: {
       const folder = await useLibrary.getState().addFolder(path);
       sound.play("select");
       onClose();
-      void useLibrary.getState().startScan([folder.id]);
+      // dossier Steam : ses jeux arrivent par la boutique (notification), rien à analyser
+      if (folder) void useLibrary.getState().startScan([folder.id]);
     } catch (e) {
       fail(e);
     }

@@ -24,10 +24,14 @@
 }
 /* option de la fiche : zone des touches en verre clair, l'illustration passe au travers */
 .ibox-glass[data-clear] {
-  --glass-a: calc(var(--glass-clear-alpha) * 100%);
+  /* vrai verre clair : le panneau presque nu, et ses touches (outils, Remote Play, favori) aussi
+     claires que lui ; avant, elles gardaient l'opacité du verre normal (+14 %) et restaient sombres */
+  --glass-a: calc(var(--glass-clear-alpha) * 45%);
+  --glass-alpha: calc(var(--glass-clear-alpha) * 0.5);
   text-shadow: 0 0 1px var(--glass-halo), 0 0 4px var(--glass-halo), 0 0 12px var(--glass-halo);
 }
-.ibox-glass[data-clear] :is(.ibox-btn, .ibox-key, .ibox-chip, img, svg) {
+/* les touches gardent le halo de leur libellé (verre presque transparent) ; pas les bonbons ni les images */
+.ibox-glass[data-clear] :is(.ibox-btn-primary, img, svg) {
   text-shadow: none;
 }
 

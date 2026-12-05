@@ -154,6 +154,11 @@ function ControlCenter({ onClose, onEditProfile, onBackground, onPower }: { onCl
               <span className="flex-1 font-bold text-ink">Effets</span>
               <VolumeControl value={s.soundVolume} disabled={!s.soundEnabled} onChange={(v) => s.set("soundVolume", v)} label="les effets" test />
             </div>
+            {/* aussi sans compte iNetbox : il masque les pop-ups et coupe leurs sons */}
+            <div data-nav-group="cc-dnd" className="flex items-center gap-4 py-2.5">
+              <Toggle checked={!!s.doNotDisturb} onChange={(v) => s.set("doNotDisturb", v)} label="Ne pas déranger" />
+              <span className="flex-1 font-bold text-ink">Ne pas déranger</span>
+            </div>
           </div>
         </section>
 

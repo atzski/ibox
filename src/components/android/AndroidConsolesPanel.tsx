@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { input } from "@/input/InputController";
 import { AndroidBiosPanel, RetroArchCoreHint } from "./AndroidBiosPanel";
+import { humanError } from "@/services/humanError";
 
 interface Row {
   platform: string;
@@ -170,7 +171,7 @@ export function AndroidEmulatorChooser({ platform, onClose, onChanged }: { platf
       reload();
       onChanged();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(humanError(e));
     }
   };
 

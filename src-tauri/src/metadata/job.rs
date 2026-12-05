@@ -208,7 +208,8 @@ impl Job<'_> {
                 if let Some(row) = gametdb::lookup(conn, &game.platform, serial)? {
                     // Le titre GameTDB (exact, localisé) remplace un titre tiré du nom de fichier
                     let exact = gametdb::serial_key(&game.platform, serial) == row.serial;
-                    let title = if exact && !game.locked { row.title() } else { None };
+                    let french = self.options.french();
+                    let title = if exact && !game.locked { row.title(french) } else { None };
                     apply_text(conn, game.id, &Fields {
                         title,
                         year: row.year,
@@ -216,7 +217,7 @@ impl Job<'_> {
                         developer: row.developer.as_deref(),
                         genre: row.genre.as_deref(),
                         players: row.players,
-                        description: row.synopsis(),
+                        description: row.synopsis(french),
                     }, "gametdb", self.force)?;
                     return Ok(true);
                 }
@@ -396,7 +397,7 @@ impl Job<'_> {
         let wants = |kind: MediaKind| -> Result<bool> { Ok(self.may_write(conn, game.id, kind)? && (self.force || !has_media(conn, game.id, kind)?)) };
 
         if self.options.uses("gametdb") && wants(MediaKind::Full)? {
-            for url in gametdb::full_cover_urls(conn, &game.platform, game.serial.as_deref(), &game.title)? {
+            for url in gametdb::full_cover_urls(conn, &game.platform, game.serial.as_deref(), &game.title, pref)? {
                 self.check()?;
                 match self.download(&url) {
                     Ok(bytes) => {
@@ -412,7 +413,7 @@ impl Job<'_> {
 
         // galette du jeu (vrai scan) : GameTDB pour GameCube et Wii, sinon LaunchBox plus bas
         if self.options.uses("gametdb") && wants(MediaKind::Disc)? {
-            for url in gametdb::disc_urls(conn, &game.platform, game.serial.as_deref(), &game.title)? {
+            for url in gametdb::disc_urls(conn, &game.platform, game.serial.as_deref(), &game.title, pref)? {
                 self.check()?;
                 match self.download(&url) {
                     Ok(bytes) => {
