@@ -19,12 +19,16 @@ export interface InetUser {
   privacy: { shareOnline: boolean; shareGame: boolean; shareLibrary?: boolean; publicProfile?: boolean };
   /** Carte de joueur suivie par le compte (iNetbox 0.23.0) : absent = serveur plus ancien, null = jamais envoyée. */
   card?: import("./profileSync").CardFields;
+  /** Phrase au-dessus de sa maison dans iBox Community (iNetbox 0.25.0). */
+  houseLine?: string;
   profileUpdatedAt?: number | null;
 }
 export interface InetFriend {
   id: string; displayName: string; status: "online" | "offline" | "away";
   gameTitle: string | null; platformId: string | null;
   avatar?: AvatarChoice | null; favorite?: boolean;
+  /** Phrase au-dessus de sa maison dans iBox Community (iNetbox 0.25.0). */
+  houseLine?: string;
 }
 export interface InetInvitation { id: string; displayName: string; outgoing: boolean; avatar?: AvatarChoice | null; publicProfile?: boolean }
 /** Messages non lus d'un ami. */

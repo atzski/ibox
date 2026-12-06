@@ -13,7 +13,7 @@ import { MentionField, mentionIds, RichText, useKnownPeople, type Picked } from 
 import { PlayerLink } from "@/components/social/PlayerProfile";
 
 /** dessins iBox des réactions (les émojis restent dans les données : c'est ce que le serveur connaît) */
-const REACTION_ICON: Record<ReactionKey, IconName> = { love: "heartFull", fire: "flame", lol: "laugh", wow: "wow", gg: "trophy", clap: "clap" };
+export const REACTION_ICON: Record<ReactionKey, IconName> = { love: "heartFull", fire: "flame", lol: "laugh", wow: "wow", gg: "trophy", clap: "clap" };
 /** émoji de fin des petits mots tout prêts → dessin affiché sur le bouton (le texte envoyé garde l'émoji) */
 const EMOJI_ICON: Record<string, IconName> = { "🏆": "trophy", "🔥": "flame", "✨": "sparkle", "😂": "laugh", "😮": "wow", "🎮": "gamepad" };
 /** émojis à insérer dans un commentaire, montrés en dessins iBox */

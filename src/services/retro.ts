@@ -5,6 +5,7 @@ import { useSettings } from "./settings";
 import { notify, useNotifications } from "./notifications";
 import { usePlatform } from "./platform";
 import { RA_SYSTEM, matchRaProgress, syncRaProgress } from "./achievementProgress";
+import { raTime, reportAchievements } from "./achievementFeed";
 import type { Game } from "@/domain/types";
 
 /**
@@ -342,6 +343,8 @@ export const useRaLive = create<LiveState>(() => ({ unlocked: [] }));
  */
 function announce(a: RaRecent, quiet = false) {
   useRaLive.setState((s) => ({ unlocked: [a, ...s.unlocked].slice(0, 50), last: a }));
+  // « Ça bouge » dans iBox Community (si le joueur partage son jeu)
+  reportAchievements([{ source: "ra", game: a.gameTitle, title: a.title, unlockedAt: raTime(a.date) }]);
   const n = {
     icon: "trophy" as const,
     tone: "ok" as const,

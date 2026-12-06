@@ -356,6 +356,23 @@ pub async fn home_share_export(app: tauri::AppHandle, folder: String, name: Stri
     .await
 }
 
+/// Accueil partagé dans le mur d'iBox Community (description reçue d'iNetbox, `community_layout`) :
+/// écrit dans un fichier `.ibxhome` sans images ni musique, qui s'importe ensuite comme n'importe quel accueil.
+#[tauri::command]
+pub async fn home_share_community(app: tauri::AppHandle, id: String, manifest: String) -> Result<String, String> {
+    if id.len() != 36 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') { return Err("Accueil invalide.".into()); }
+    if manifest.len() > 256 * 1024 || !serde_json::from_str::<serde_json::Value>(&manifest).is_ok_and(|v| v.is_object()) { return Err("Accueil invalide.".into()); }
+    let dir = before_dir(&app)?.join("community");
+    let art_dir = art_dir(&app);
+    blocking(move || {
+        // un seul accueil reçu gardé à la fois : le dossier ne grossit pas
+        let _ = fs::remove_dir_all(&dir);
+        let files = Attached { wallpaper: None, shelf: None, music: None };
+        write_archive(&dir, &id, &manifest, &art_dir, &[], files, None).map(|p| p.to_string_lossy().into_owned())
+    })
+    .await
+}
+
 /// Lit la description d'un fichier `.ibxhome`, sans rien changer.
 #[tauri::command]
 pub async fn home_share_read(path: String) -> Result<ShareFile, String> {

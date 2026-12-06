@@ -20,6 +20,9 @@ const FAMILIES: Record<Family, { face: readonly string[]; depth: readonly string
   pink: { face: ["#FFB3D0", "#FF5F8F", "#E2355B"], depth: ["#D64F88", "#AD1E43"] },
 };
 
+/** Couleurs d'une famille : dégradé de la face (trois teintes) et du relief (deux). */
+export const familyColors = (fam: Family) => FAMILIES[fam];
+
 /** manette : la même que l'onglet Consoles */
 const PAD = "M14 15.5h20a9.5 9.5 0 0 1 9.1 12.3l-2 6.6a5 5 0 0 1-8.6 1.8L29.8 33H18.2l-2.7 3.2a5 5 0 0 1-8.6-1.8l-2-6.6A9.5 9.5 0 0 1 14 15.5z";
 /** boîtier de jeu debout (faces du boîtier 3D) */
@@ -588,6 +591,47 @@ const ART = {
       <path d="M24 15c1-3.5 4-5 7-4M33 6.5v4M37 17.5h4M38 10l2.5-2.5" style={S(st, 3.2)} />
       <circle cx="28" cy="22" r="2.2" style={F(st)} />
       <circle cx="40" cy="26" r="2.2" style={F(st)} />
+    </>
+  )],
+  // iBox Community (planche docs/design/communaute) : un moment partagé, un accueil partagé, l'essayer,
+  // le mur et « Ça bouge »
+  camera: ["play", (st, fi) => (
+    <>
+      <path d="M17.5 14.5l2.6-4.4h7.8l2.6 4.4H35a5 5 0 0 1 5 5V34a5 5 0 0 1-5 5H13a5 5 0 0 1-5-5V19.5a5 5 0 0 1 5-5z" style={S(st, 4.2, fi)} />
+      <circle cx="24" cy="26.6" r="6.4" style={S(st, 3.8)} />
+      <circle cx="34" cy="20.4" r="1.7" style={F(st)} />
+    </>
+  )],
+  homes: ["blue", (st, fi) => (
+    <>
+      <path d="M10 22 24 10l14 12v15a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4z" style={S(st, 4.2, fi)} />
+      <path d="M6 24.5 24 9l18 15.5" style={S(st, 4.2)} />
+      <rect x="17" y="24" width="7" height="6" rx="1.6" style={F(st)} />
+      <rect x="26" y="24" width="5" height="6" rx="1.6" style={F(st)} />
+      <rect x="17" y="32" width="14" height="4.2" rx="1.6" style={F(st)} />
+    </>
+  )],
+  tryHome: ["green", (st, fi) => (
+    <>
+      <path d={HOUSE} style={S(st, 4.2, fi)} />
+      <path d="M7.4 23.6 24 9.8l16.6 13.8" style={S(st, 4.2)} />
+      <path d="M24 20.5v11M19.2 26.8 24 31.6l4.8-4.8" style={S(st, 3.4)} />
+    </>
+  )],
+  wall: ["play", (st, fi) => (
+    <>
+      <g transform="rotate(-7 24 26)">
+        <rect x="9" y="10" width="30" height="31" rx="4" style={S(st, 4, fi)} />
+        <rect x="14" y="15" width="20" height="15" rx="2" style={S(st, 3)} />
+        <path d="M15 29l5.5-5.5 4 4 3-3 5.5 4.5" style={S(st, 2.6)} />
+      </g>
+      <circle cx="24" cy="8.5" r="4.4" style={S(st, 3.4, st)} />
+    </>
+  )],
+  megaphone: ["pink", (st, fi) => (
+    <>
+      <path d="M9 20v8a3 3 0 0 0 3 3h4l13 8V9L16 17h-4a3 3 0 0 0-3 3z" style={S(st, 4, fi)} />
+      <path d="M16 31l2.5 8M35 18.5a7 7 0 0 1 0 11" style={S(st, 3.8)} />
     </>
   )],
 } satisfies Record<string, readonly [Family, Draw]>;

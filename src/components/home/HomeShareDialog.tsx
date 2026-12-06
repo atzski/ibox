@@ -52,13 +52,6 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
   const [before, setBefore] = useState<HomeBefore | null>(null);
   const [backups, setBackups] = useState<{ folder: string; count: number }>({ folder: "", count: 0 });
   const [confirmBack, setConfirmBack] = useState(false);
-  // ce que l'import remplace en plus de l'accueil
-  const [takeLook, setTakeLook] = useState(true);
-  const [takeMusic, setTakeMusic] = useState(true);
-  // images et manuels choisis à la main pour chaque jeu
-  const [takeGames, setTakeGames] = useState(true);
-  const [replaceGames, setReplaceGames] = useState(false);
-  const [gamesReport, setGamesReport] = useState<GameChoicesReport | null>(null);
   const [choices, setChoices] = useState<GameChoicesSummary | null>(null);
   const [withGames, setWithGames] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -85,108 +78,7 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
     finally { setBusy(false); }
   };
 
-  if (gamesReport) {
-    const r = gamesReport;
-    return (
-      <Modal title="Accueil importé" onClose={onReplaced} width="32rem">
-        <ul className="flex flex-col gap-1.5 text-[0.95rem] font-semibold text-ink">
-          <li>{`Jeux mis à jour : ${r.games}`}</li>
-          {r.images > 0 && <li>{`Images appliquées : ${r.images}`}</li>}
-          {r.manuals > 0 && <li>{`Manuels appliqués : ${r.manuals}`}</li>}
-          {r.kept > 0 && <li>{`Gardés parce que vous aviez déjà fait votre choix : ${r.kept}`}</li>}
-          {r.failed > 0 && <li>{`Introuvables ou illisibles : ${r.failed}`}</li>}
-        </ul>
-        <div className={MODAL_ACTIONS}>
-          <Button variant="primary" autoFocusScreen onClick={onReplaced}>OK</Button>
-        </div>
-      </Modal>
-    );
-  }
-
-  if (opened) {
-    const { share, summary } = opened.plan;
-    const games = opened.games;
-    return (
-      <Modal title="Importer cet accueil ?" onClose={() => setOpened(null)} width="34rem" locked={busy}>
-        <p className="font-display text-[1.2rem] font-semibold text-ink" data-no-i18n>{share.name}</p>
-        {share.author && <p className="text-[0.9rem] font-semibold text-ink-soft">{`Partagé par ${share.author}`}</p>}
-        {/* une ligne = un seul nœud de texte (la traduction se fait par nœud) */}
-        <ul className="mt-3 flex flex-col gap-1.5 text-[0.95rem] font-semibold text-ink">
-          <li>{`Cases : ${summary.tiles}`}</li>
-          {summary.media > 0 && <li>{`Médias (images et GIF) : ${summary.media}`}</li>}
-          {summary.collections > 0 && <li>{`Collections : ${summary.collections}`}</li>}
-          {summary.games > 0 && <li>{`Cases Jeu : ${summary.gamesFound} sur ${summary.games} dans votre bibliothèque`}</li>}
-          {summary.background && <li>Fond de l'accueil : inclus</li>}
-          {summary.shelf && <li>Image des étagères de Ma collection : incluse</li>}
-          {summary.look && <li>Apparence d'iBox : incluse</li>}
-          {summary.pack === null && <li>Thème : par défaut</li>}
-          {summary.pack && (summary.pack.installed
-            ? <li>{`Pack de thème : ${summary.pack.name}`}</li>
-            : <li>{`Pack de thème : ${summary.pack.name} (absent de votre iBox : votre thème reste)`}</li>)}
-          {summary.music !== undefined && (summary.music
-            ? <li>{`Musique des menus : ${summary.music}`}</li>
-            : <li>Musique des menus : incluse</li>)}
-          {games && <li>{`Jaquettes et manuels choisis : ${games.targets.length} jeux sur ${games.total} dans votre bibliothèque`}</li>}
-        </ul>
-        {(summary.look || summary.music !== undefined || !!games?.targets.length) && (
-          <div className="mt-3 flex flex-col gap-2 rounded-2xl bg-cream-deep px-4 py-3">
-            {summary.look && (
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[0.92rem] font-bold text-ink">Prendre aussi son apparence et son thème</span>
-                <Switch checked={takeLook} onChange={setTakeLook} label="Prendre aussi son apparence et son thème" disabled={busy} />
-              </div>
-            )}
-            {summary.music !== undefined && (
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[0.92rem] font-bold text-ink">Prendre aussi sa musique des menus</span>
-                <Switch checked={takeMusic} onChange={setTakeMusic} label="Prendre aussi sa musique des menus" disabled={busy} />
-              </div>
-            )}
-            {!!games?.targets.length && (
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[0.92rem] font-bold text-ink">Prendre aussi ses jaquettes et manuels choisis</span>
-                <Switch checked={takeGames} onChange={setTakeGames} label="Prendre aussi ses jaquettes et manuels choisis" disabled={busy} />
-              </div>
-            )}
-            {!!games?.targets.length && takeGames && (
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[0.92rem] font-bold text-ink">Remplacer aussi ceux que j'ai déjà choisis</span>
-                <Switch checked={replaceGames} onChange={setReplaceGames} label="Remplacer aussi ceux que j'ai déjà choisis" disabled={busy} />
-              </div>
-            )}
-          </div>
-        )}
-        {summary.missing.length > 0 && (
-          <p className="mt-3 text-[0.88rem] font-semibold text-ink-soft">
-            {"Les cases des jeux que vous n'avez pas restent vides, à leur place. Elles se remplissent si vous ajoutez le jeu : "}
-            <span data-no-i18n>{summary.missing.slice(0, 6).join(", ")}{summary.missing.length > 6 ? "…" : ""}</span>
-          </p>
-        )}
-        {summary.reused > 0 && (
-          <p className="mt-2 text-[0.88rem] font-semibold text-ink-soft">
-            {summary.reused > 1
-              ? `${summary.reused} collections portent le nom de collections que vous avez déjà : les vôtres sont gardées telles quelles.`
-              : "Une collection porte le nom d'une collection que vous avez déjà : la vôtre est gardée telle quelle."}
-          </p>
-        )}
-        <p className="mt-2 text-[0.88rem] font-semibold text-ink-soft">Votre accueil actuel et celui-ci sont gardés dans vos profils : passez de l'un à l'autre quand vous voulez.</p>
-        {error && <p role="alert" className="mt-2 text-[0.9rem] font-bold text-peach-deep">{error}</p>}
-        <div className={MODAL_ACTIONS}>
-          <Button variant="ghost" autoFocusScreen disabled={busy} onClick={() => setOpened(null)}>Annuler</Button>
-          <Button variant="primary" icon="check" disabled={busy} cue={null} onClick={() => void run(async () => {
-            await importAsProfile(opened, layout, { look: takeLook, music: takeMusic });
-            saved("Accueil importé");
-            if (!takeGames || !games?.targets.length) { onReplaced(); return; }
-            // l'accueil est déjà importé : une erreur ici n'annule rien, elle s'affiche dans le bilan
-            const report = await applyGameChoices(opened, replaceGames).catch(() => ({ games: 0, images: 0, manuals: 0, kept: 0, failed: games.images + games.manuals }));
-            if (report) setGamesReport(report); else onReplaced();
-          })}>
-            {busy ? "Import en cours…" : "Remplacer mon accueil"}
-          </Button>
-        </div>
-      </Modal>
-    );
-  }
+  if (opened) return <ImportHomeDialog opened={opened} layout={layout} onCancel={() => setOpened(null)} onDone={onReplaced} />;
 
   if (confirmBack && before) {
     return (
@@ -260,4 +152,133 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
       {error && <p role="alert" className="mt-3 text-[0.9rem] font-bold text-peach-deep">{error}</p>}
     </Modal>
   );
+}
+
+/**
+ * « Importer cet accueil ? » : résumé, choix (apparence, musique, jaquettes), puis import en profil
+ * d'accueil (l'accueil actuel est gardé dans les profils). Pour un fichier `.ibxhome` comme pour un
+ * accueil essayé depuis le mur d'iBox Community.
+ */
+export function ImportHomeDialog({ opened, layout, onCancel, onDone }: { opened: OpenedHome; layout: HomeLayout; onCancel: () => void; onDone: () => void }) {
+  // ce que l'import remplace en plus de l'accueil
+  const [takeLook, setTakeLook] = useState(true);
+  const [takeMusic, setTakeMusic] = useState(true);
+  // images et manuels choisis à la main pour chaque jeu
+  const [takeGames, setTakeGames] = useState(true);
+  const [replaceGames, setReplaceGames] = useState(false);
+  const [gamesReport, setGamesReport] = useState<GameChoicesReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const run = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try { await work(); }
+    catch (e) { sound.play("error"); setError(humanError(e)); }
+    finally { setBusy(false); }
+  };
+
+  if (gamesReport) {
+    const r = gamesReport;
+    return (
+      <Modal title="Accueil importé" onClose={onDone} width="32rem">
+        <ul className="flex flex-col gap-1.5 text-[0.95rem] font-semibold text-ink">
+          <li>{`Jeux mis à jour : ${r.games}`}</li>
+          {r.images > 0 && <li>{`Images appliquées : ${r.images}`}</li>}
+          {r.manuals > 0 && <li>{`Manuels appliqués : ${r.manuals}`}</li>}
+          {r.kept > 0 && <li>{`Gardés parce que vous aviez déjà fait votre choix : ${r.kept}`}</li>}
+          {r.failed > 0 && <li>{`Introuvables ou illisibles : ${r.failed}`}</li>}
+        </ul>
+        <div className={MODAL_ACTIONS}>
+          <Button variant="primary" autoFocusScreen onClick={onDone}>OK</Button>
+        </div>
+      </Modal>
+    );
+  }
+
+  {
+    const { share, summary } = opened.plan;
+    const games = opened.games;
+    return (
+      <Modal title="Importer cet accueil ?" onClose={onCancel} width="34rem" locked={busy}>
+        <p className="font-display text-[1.2rem] font-semibold text-ink" data-no-i18n>{share.name}</p>
+        {share.author && <p className="text-[0.9rem] font-semibold text-ink-soft">{`Partagé par ${share.author}`}</p>}
+        {/* une ligne = un seul nœud de texte (la traduction se fait par nœud) */}
+        <ul className="mt-3 flex flex-col gap-1.5 text-[0.95rem] font-semibold text-ink">
+          <li>{`Cases : ${summary.tiles}`}</li>
+          {summary.media > 0 && <li>{`Médias (images et GIF) : ${summary.media}`}</li>}
+          {summary.collections > 0 && <li>{`Collections : ${summary.collections}`}</li>}
+          {summary.games > 0 && <li>{`Cases Jeu : ${summary.gamesFound} sur ${summary.games} dans votre bibliothèque`}</li>}
+          {summary.background && <li>Fond de l'accueil : inclus</li>}
+          {summary.shelf && <li>Image des étagères de Ma collection : incluse</li>}
+          {summary.look && <li>Apparence d'iBox : incluse</li>}
+          {summary.pack === null && <li>Thème : par défaut</li>}
+          {summary.pack && (summary.pack.installed
+            ? <li>{`Pack de thème : ${summary.pack.name}`}</li>
+            : <li>{`Pack de thème : ${summary.pack.name} (absent de votre iBox : votre thème reste)`}</li>)}
+          {summary.music !== undefined && (summary.music
+            ? <li>{`Musique des menus : ${summary.music}`}</li>
+            : <li>Musique des menus : incluse</li>)}
+          {games && <li>{`Jaquettes et manuels choisis : ${games.targets.length} jeux sur ${games.total} dans votre bibliothèque`}</li>}
+        </ul>
+        {(summary.look || summary.music !== undefined || !!games?.targets.length) && (
+          <div className="mt-3 flex flex-col gap-2 rounded-2xl bg-cream-deep px-4 py-3">
+            {summary.look && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[0.92rem] font-bold text-ink">Prendre aussi son apparence et son thème</span>
+                <Switch checked={takeLook} onChange={setTakeLook} label="Prendre aussi son apparence et son thème" disabled={busy} />
+              </div>
+            )}
+            {summary.music !== undefined && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[0.92rem] font-bold text-ink">Prendre aussi sa musique des menus</span>
+                <Switch checked={takeMusic} onChange={setTakeMusic} label="Prendre aussi sa musique des menus" disabled={busy} />
+              </div>
+            )}
+            {!!games?.targets.length && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[0.92rem] font-bold text-ink">Prendre aussi ses jaquettes et manuels choisis</span>
+                <Switch checked={takeGames} onChange={setTakeGames} label="Prendre aussi ses jaquettes et manuels choisis" disabled={busy} />
+              </div>
+            )}
+            {!!games?.targets.length && takeGames && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[0.92rem] font-bold text-ink">Remplacer aussi ceux que j'ai déjà choisis</span>
+                <Switch checked={replaceGames} onChange={setReplaceGames} label="Remplacer aussi ceux que j'ai déjà choisis" disabled={busy} />
+              </div>
+            )}
+          </div>
+        )}
+        {summary.missing.length > 0 && (
+          <p className="mt-3 text-[0.88rem] font-semibold text-ink-soft">
+            {"Les cases des jeux que vous n'avez pas restent vides, à leur place. Elles se remplissent si vous ajoutez le jeu : "}
+            <span data-no-i18n>{summary.missing.slice(0, 6).join(", ")}{summary.missing.length > 6 ? "…" : ""}</span>
+          </p>
+        )}
+        {summary.reused > 0 && (
+          <p className="mt-2 text-[0.88rem] font-semibold text-ink-soft">
+            {summary.reused > 1
+              ? `${summary.reused} collections portent le nom de collections que vous avez déjà : les vôtres sont gardées telles quelles.`
+              : "Une collection porte le nom d'une collection que vous avez déjà : la vôtre est gardée telle quelle."}
+          </p>
+        )}
+        <p className="mt-2 text-[0.88rem] font-semibold text-ink-soft">Votre accueil actuel et celui-ci sont gardés dans vos profils : passez de l'un à l'autre quand vous voulez.</p>
+        {error && <p role="alert" className="mt-2 text-[0.9rem] font-bold text-peach-deep">{error}</p>}
+        <div className={MODAL_ACTIONS}>
+          <Button variant="ghost" autoFocusScreen disabled={busy} onClick={onCancel}>Annuler</Button>
+          <Button variant="primary" icon="check" disabled={busy} cue={null} onClick={() => void run(async () => {
+            await importAsProfile(opened, layout, { look: takeLook, music: takeMusic });
+            saved("Accueil importé");
+            if (!takeGames || !games?.targets.length) { onDone(); return; }
+            // l'accueil est déjà importé : une erreur ici n'annule rien, elle s'affiche dans le bilan
+            const report = await applyGameChoices(opened, replaceGames).catch(() => ({ games: 0, images: 0, manuals: 0, kept: 0, failed: games.images + games.manuals }));
+            if (report) setGamesReport(report); else onDone();
+          })}>
+            {busy ? "Import en cours…" : "Remplacer mon accueil"}
+          </Button>
+        </div>
+      </Modal>
+    );
+  }
+
 }

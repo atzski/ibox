@@ -10,6 +10,19 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.64",
+    date: "2026-12-06",
+    highlights: [
+      { icon: "globe", title: "Le quartier d’iBox Community", text: "La Communauté tient maintenant en un seul écran. En haut, le quartier : une maison par ami, qui flotte doucement, verte en ligne, orange en jeu, violette hors ligne, avec son jeu en cours ou sa phrase au-dessus. Écrivez la vôtre d’un clic sur le crayon, et invitez un ami depuis la maison en pointillés." },
+      { icon: "sparkle", title: "Ça bouge", text: "Un fil qui défile tout seul : les parties de vos amis, leurs moments et accueils partagés, les succès Steam et RetroAchievements qu’ils débloquent, et quelques nouvelles d’eux (leur collection, le jeu qu’ils mettent en avant, leur semaine de jeu). Personne n’y prend toute la place. Vos succès n’y apparaissent que si vous montrez vos jeux à vos amis." },
+      { icon: "copy", title: "Le mur", text: "Moments et accueils partagés se mêlent sur un mur de post-it qui flottent et se redressent au survol, avec les réactions en autocollants et le Moment de la semaine. Un accueil indique combien de ses jeux vous avez déjà, et Essayer l’importe comme un fichier d’accueil." },
+      { icon: "user", title: "Partagez votre accueil sur le mur", text: "Partager mon accueil en montre l’aperçu tout de suite, sans quitter la Communauté. Deux accueils par jour, vérifiés par la même modération que les images, et partagés sans vos fichiers personnels (fond, musique, images des collections)." },
+      { icon: "download", title: "Le nouveau lanceur Epic Games", text: "Les jeux installés avec le nouveau lanceur Epic Games (en préversion) sont trouvés aussi, avec leur vrai titre, à côté de ceux de l’ancien lanceur." },
+      { icon: "grid", title: "Favoris de l’accueil", text: "Changer l’ordre des favoris rejoint les outils de la case Favoris quand vous personnalisez l’accueil." },
+      { icon: "power", title: "Corrections", text: "La capture (Alt+X) ne bloque plus iBox ni le jeu quand l’overlay tarde à s’afficher. Sur console portable sous SteamOS (Legion Go S), plus de faux message « WebView trop ancienne »." },
+    ],
+  },
+  {
     version: "1.0.63",
     date: "2026-12-06",
     highlights: [

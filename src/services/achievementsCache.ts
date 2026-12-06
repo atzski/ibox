@@ -2,7 +2,9 @@ import type { Game } from "@/domain/types";
 import { useLibrary } from "./library";
 import { raApi } from "./retro";
 import { useSettings } from "./settings";
-import { steamApi, steamAppId } from "./steamAchievements";
+import { steamApi, steamAppId, type SteamProgress } from "./steamAchievements";
+import { raTime, reportAchievements } from "./achievementFeed";
+import type { RaRecent } from "./retro";
 
 /**
  * Dernières données du tableau des succès, gardées en mémoire et sur disque : l'écran Succès
@@ -62,6 +64,29 @@ export function prefetchAchievements(): void {
   const steam = steamIdsOf(useLibrary.getState().realGames.filter((g) => g.platformId === "pc" && steamAppId(g)));
   if (steam.length) jobs.push(["steam-summary", () => steamApi.summary(steam, false)]);
   for (const [key, load] of jobs) {
-    load().then((v) => writeCache(key, v), () => undefined);
+    load().then((v) => {
+      writeCache(key, v);
+      if (key.startsWith("ra-recent:")) shareRaRecent(v as RaRecent[]);
+      if (key === "steam-summary") void shareSteamRecent(v as SteamProgress[]);
+    }, () => undefined);
+  }
+}
+
+const WEEK_MS = 7 * 24 * 3600 * 1000;
+
+/** Succès RetroAchievements de la semaine, pour « Ça bouge » dans iBox Community. */
+function shareRaRecent(rows: RaRecent[]) {
+  reportAchievements(rows.map((a) => ({ source: "ra" as const, game: a.gameTitle, title: a.title, unlockedAt: raTime(a.date) })));
+}
+
+/** Succès Steam de la semaine : seuls les jeux où un succès est tombé récemment sont relus (cinq au plus). */
+async function shareSteamRecent(rows: SteamProgress[]) {
+  const since = Date.now() - WEEK_MS;
+  const recent = rows.filter((r) => r.lastAt * 1000 > since).sort((a, b) => b.lastAt - a.lastAt).slice(0, 5);
+  for (const r of recent) {
+    const game = await steamApi.game(r.appid).catch(() => null);
+    if (!game?.title) continue;
+    reportAchievements(game.achievements.filter((a) => a.earnedAt && Date.parse(a.earnedAt) > since)
+      .map((a) => ({ source: "steam" as const, game: game.title, platformId: "pc", title: a.title, unlockedAt: Date.parse(a.earnedAt!) })));
   }
 }

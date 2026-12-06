@@ -21,6 +21,11 @@ use tauri::{AppHandle, Manager};
 use super::{protocol, Active};
 
 static VISIBLE: AtomicBool = AtomicBool::new(false);
+/// Page du panneau chargée : la fenêtre n'est jamais montrée avant (calque transparent
+/// sur tout l'écran qui prendrait les clics sans rien afficher, iBox et le jeu bloqués).
+static LOADED: AtomicBool = AtomicBool::new(false);
+/// Délai au-delà duquel une page de panneau qui ne charge pas n'est plus attendue.
+const LOAD_WAIT: Duration = Duration::from_secs(6);
 /// Fenêtre au premier plan avant l'ouverture (le jeu), pour lui rendre le focus.
 static PREVIOUS: AtomicIsize = AtomicIsize::new(0);
 const COMBO_HOLD: Duration = Duration::from_millis(400);
@@ -106,6 +111,8 @@ fn show(app: &AppHandle, a: &Active) {
                     let url = format!("{}?lang={lang}&scheme={}&side={side}&width={width}", protocol::url(&id, &entry), if dark { "dark" } else { "light" });
                     let Ok(url) = url.parse() else { return };
                     let home = protocol::url(&id, "");
+                    LOADED.store(false, Ordering::Relaxed);
+                    let shown_id = id.clone();
                     match tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::CustomProtocol(url))
                         .title("iBox")
                         .decorations(false)
@@ -117,6 +124,15 @@ fn show(app: &AppHandle, a: &Active) {
                         .visible(false)
                         .on_navigation(move |u| u.as_str().starts_with(&home))
                         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                        .on_page_load(move |w, p| match p.event() {
+                            tauri::webview::PageLoadEvent::Started => LOADED.store(false, Ordering::Relaxed),
+                            tauri::webview::PageLoadEvent::Finished => {
+                                LOADED.store(true, Ordering::Relaxed);
+                                if visible() {
+                                    reveal(w.app_handle(), &w, &shown_id);
+                                }
+                            }
+                        })
                         .build()
                     {
                         Ok(w) => {
@@ -132,20 +148,38 @@ fn show(app: &AppHandle, a: &Active) {
                     }
                 }
             };
-            if let Ok(Some(m)) = w.primary_monitor() {
-                let _ = w.set_position(*m.position());
-                let _ = w.set_size(*m.size());
+            if LOADED.load(Ordering::Relaxed) {
+                reveal(&app, &w, &id);
+                return;
             }
-            let _ = w.show();
-            let _ = w.set_always_on_top(true);
-            let _ = w.set_focus();
-            #[cfg(windows)]
-            if let Ok(h) = w.hwnd() {
-                crate::music::overlay::force_foreground(h.0 as isize);
-            }
-            emit(&app, &id, "panel://open", serde_json::Value::Null);
+            // page pas encore chargée : montrée par `on_page_load`, ou abandonnée
+            let watch = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(LOAD_WAIT);
+                if visible() && !LOADED.load(Ordering::Relaxed) {
+                    crate::crash::record("panneau du plugin : page pas chargée après 6 s, fenêtre laissée masquée");
+                    hide(&watch);
+                }
+            });
         });
     });
+}
+
+/// Montre le panneau, page chargée, au premier plan.
+#[cfg(desktop)]
+fn reveal(app: &AppHandle, w: &tauri::WebviewWindow, id: &str) {
+    if let Ok(Some(m)) = w.primary_monitor() {
+        let _ = w.set_position(*m.position());
+        let _ = w.set_size(*m.size());
+    }
+    let _ = w.show();
+    let _ = w.set_always_on_top(true);
+    let _ = w.set_focus();
+    #[cfg(windows)]
+    if let Ok(h) = w.hwnd() {
+        crate::music::overlay::force_foreground(h.0 as isize);
+    }
+    emit(app, id, "panel://open", serde_json::Value::Null);
 }
 
 /// Cache le panneau et rend le focus au jeu.
@@ -172,6 +206,7 @@ pub fn close(app: &AppHandle, id: &str) {
             VISIBLE.store(false, Ordering::Relaxed);
             restore_foreground();
         }
+        LOADED.store(false, Ordering::Relaxed);
         let _ = w.destroy();
     }
 }

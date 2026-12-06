@@ -6,7 +6,7 @@ import { CollectionsHost, GamesOrderModal } from "@/components/extras/Collection
 import { JacketStageLayer, ShelfView } from "@/three/lazy";
 import { JacketStageContext } from "@/three/jacketStage";
 import { rootRem, useBoxSize } from "@/app/useBoxSize";
-import { HomeGrid, RowTile } from "@/components/home/HomeTiles";
+import { HomeGrid, ORDER_FAVORITES, RowTile } from "@/components/home/HomeTiles";
 import { useScrollRow } from "@/components/home/useScrollRow";
 import { ConsolesView } from "@/components/home/ConsolesView";
 import { ChannelHome } from "@/components/home/ChannelHome";
@@ -24,6 +24,7 @@ import { Suspense, useMemo, useRef, useState, useEffect, type ReactNode } from "
 import { useAttractMode } from "@/app/attract";
 import { useLibrary, countByPlatform, isFavorite, lastPlayed, orderFavorites, recentlyAdded } from "@/services/library";
 import { useSettings } from "@/services/settings";
+import { useHomeShotCache } from "@/services/community";
 import { useNav } from "@/app/navigation";
 import { useScreenChrome, focusAmbientGame, useReducedMotion, useScreenActive } from "@/app/shellState";
 import { PLATFORMS, requirePlatform } from "@/domain/platforms";
@@ -45,7 +46,7 @@ import { sound } from "@/services/sound";
 import { useOffscreenPause } from "@/motion/offscreen";
 import { usePerformanceMode } from "@/services/performance";
 import { useSoftenedImage } from "@/art/soften";
-import { platformOnDevice } from "@/services/capabilities";
+import { capabilities, platformOnDevice } from "@/services/capabilities";
 import { PlatformsLogo } from "@/components/home/PlatformsLogo";
 
 // onglets iBox Community et Succès : chargés à la demande, comme l'écran du même nom (`App`)
@@ -60,6 +61,12 @@ export function HomeScreen() {
   const favorites = useSettings((s) => s.favorites);
   const favoriteOrder = useSettings((s) => s.favoriteOrder);
   const [orderingFavs, setOrderingFavs] = useState(false);
+  // « Changer l'ordre » des favoris : dans les outils de leur case, en personnalisant l'accueil
+  useEffect(() => {
+    const open = () => setOrderingFavs(true);
+    window.addEventListener(ORDER_FAVORITES, open);
+    return () => window.removeEventListener(ORDER_FAVORITES, open);
+  }, []);
   const collectionStyle = useSettings((s) => s.collectionStyle ?? "vitrine");
   const go = useNav((s) => s.go);
   const [editing, setEditing] = useState(false);
@@ -97,6 +104,9 @@ export function HomeScreen() {
   const padView = usePadView((s) => s.view);
   // accueil gardé en vie sous une fiche (`App`, `keptHome`) : ses touches globales se taisent
   const shown = useScreenActive();
+  // photo de l'accueil gardée pour « Partager mon accueil » (iBox Community), sans changer d'onglet
+  const homeLayout = useSettings((s) => s.homeLayout);
+  useHomeShotCache(shown && tab === "home" && !editing && capabilities().capture, homeLayout);
   useEffect(() => {
     if (editing || search || !shown) return;
     const open = (event: KeyboardEvent) => {
@@ -201,7 +211,7 @@ export function HomeScreen() {
       case "recent":
         return <RowTile icon="clock" label="Ajoutés récemment" games={recent} fill={8} empty="Les jeux ajoutés arriveront ici." />;
       case "favorites":
-        return <RowTile icon="star" label="Favoris" games={favs} action={favs.length > 1 && !editing ? <Button variant="ghost" icon="edit" className="!h-9 !px-3 !text-[0.85rem]" onClick={() => setOrderingFavs(true)}>Changer l’ordre</Button> : undefined} empty={<span className="flex items-center gap-2"><Icon name="star" /> Étoilez un jeu depuis sa fiche.</span>} />;
+        return <RowTile icon="star" label="Favoris" games={favs} empty={<span className="flex items-center gap-2"><Icon name="star" /> Étoilez un jeu depuis sa fiche.</span>} />;
       case "consoles":
         return <ConsolesStrip />;
       default:

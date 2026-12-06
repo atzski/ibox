@@ -537,6 +537,35 @@ export function parseShare(source: string): HomeShare {
   return share;
 }
 
+// ——— mur d'iBox Community ———
+
+/**
+ * Accueil tel qu'il part dans le mur d'iBox Community : sans rien de lourd ni rien qui renvoie à un
+ * fichier du PC (fond ou étagères en image, musique, images des collections). iNetbox applique la même règle.
+ */
+export function lightShare(share: HomeShare): HomeShare {
+  const light: HomeShare = { ...share, collections: share.collections.map((c) => ({ ...c, art: [] })) };
+  delete light.music;
+  if (light.background?.type === "file") delete light.background;
+  if (light.shelf?.type === "file") delete light.shelf;
+  return light;
+}
+
+/** Jeux posés sur un accueil (cases Jeu, collections, logos et images de collection), chacun une fois. */
+export function sharedGames(share: Pick<HomeShare, "tiles" | "collections">): GameRef[] {
+  const seen = new Map<string, GameRef>();
+  const add = (r?: GameRef) => { if (r && !seen.has(refKey(r))) seen.set(refKey(r), r); };
+  for (const t of share.tiles) add(t.config?.game);
+  for (const c of share.collections) { c.games.forEach(add); add(c.logoGame); add(c.heroGame); }
+  return [...seen.values()];
+}
+
+/** « X de vos jeux sur Y » : combien des jeux d'un accueil partagé sont dans la bibliothèque. */
+export function ownedGames(share: Pick<HomeShare, "tiles" | "collections">, games: readonly Game[]): { owned: number; total: number } {
+  const refs = sharedGames(share);
+  return { owned: refs.filter((r) => findGame(games, r)).length, total: refs.length };
+}
+
 // ——— appliquer chez soi ———
 
 export interface ImportTarget {

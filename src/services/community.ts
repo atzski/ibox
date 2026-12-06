@@ -14,11 +14,14 @@ export interface ClipSettings { quality: "low" | "medium" | "high" | "max"; seco
 export const CLIP_SECONDS_CHOICES = [5, 10, 15, 30, 60, 120] as const;
 
 export interface SharedCapture {
-  id: string; kind: "screenshot" | "clip"; game: string | null; platformId: string | null; caption: string;
+  /** `layout` : accueil partagé dans le mur (iNetbox 0.25.0), son titre dans `caption` */
+  id: string; kind: "screenshot" | "clip" | "layout"; game: string | null; platformId: string | null; caption: string;
   size: number; createdAt: number; hasThumb?: boolean; authorId: string; authorName: string; avatar: AvatarChoice | null; mine: boolean;
   reactions?: Partial<Record<ReactionKey, number>>; myReaction?: ReactionKey | null; commentCount?: number;
   /** Masquée par la modération : seul son auteur la voit encore. */
   hidden?: "reports" | "moderation" | null;
+  /** Accueil : nombre de jeux posés dessus. */
+  layoutGames?: number;
 }
 export interface ShareComment {
   id: string; body: string; createdAt: number; authorId: string; authorName: string; avatar: AvatarChoice | null; mine: boolean; canDelete: boolean;
@@ -54,6 +57,7 @@ export interface ModerationPage {
   log: { id: string; action: string; target: string; note: string; createdAt: number; moderator: string | null; subject: string | null }[];
 }
 interface FeedAnswer {
+  quota?: ShareQuota; layoutQuota?: ShareQuota;
   items: SharedCapture[]; moderation?: { role: ModerationRole; open: number } | null; suspension?: { until: number | null; note: string } | null;
 }
 interface ModerationState { supported: boolean; role: ModerationRole | null; open: number; suspension: { until: number | null; note: string } | null }
@@ -89,6 +93,16 @@ export function quotaText(quota: ShareQuota | null, now: number): string | null 
   return minutes < 60
     ? `Trois publications par jour au plus : la prochaine sera possible dans ${minutes} min.`
     : `Trois publications par jour au plus : la prochaine sera possible dans ${Math.ceil(minutes / 60)} h.`;
+}
+/** Même phrase pour les accueils partagés (deux par jour). */
+export function layoutQuotaText(quota: ShareQuota | null, now: number): string | null {
+  if (!quota) return null;
+  const left = quota.limit - quota.used;
+  if (left > 0 || quota.resetAt === null) return left === 1 ? "Encore 1 accueil possible aujourd’hui" : `Encore ${left} accueils possibles aujourd’hui`;
+  const minutes = Math.max(1, Math.ceil((quota.resetAt - now) / 60_000));
+  return minutes < 60
+    ? `Deux accueils par jour au plus : le prochain sera possible dans ${minutes} min.`
+    : `Deux accueils par jour au plus : le prochain sera possible dans ${Math.ceil(minutes / 60)} h.`;
 }
 export const quotaFull = (quota: ShareQuota | null, now: number) => !!quota && quota.used >= quota.limit && quota.resetAt !== null && quota.resetAt > now;
 
@@ -141,11 +155,93 @@ export const captures = {
     (isTauri() ? invoke<void>("capture_settings", { clips, hotkey, clip, outputDevice: outputDevice ?? null, micDevice: micDevice ?? null }) : Promise.resolve()),
 };
 
+const moderationOf = (r: FeedAnswer) =>
+  useModeration.setState({ supported: r.moderation !== undefined, role: r.moderation?.role ?? null, open: r.moderation?.open ?? 0, suspension: r.suspension ?? null });
+const layouts = new Map<string, Promise<string>>();
+
+/** Photo de l'accueil prête à partager (le temps de revenir dans iBox Community, qui se démonte entre-temps). */
+export interface HomeDraft { preview: Uint8Array; thumb: Uint8Array; url: string }
+export const useHomeDraft = create<{ draft: HomeDraft | null; set: (d: HomeDraft | null) => void }>((set, get) => ({
+  draft: null,
+  set: (draft) => {
+    const old = get().draft;
+    if (old && old !== draft) URL.revokeObjectURL(old.url);
+    set({ draft });
+  },
+}));
+
+/**
+ * Dernière photo de l'accueil, prise quand l'onglet Accueil reste affiché un instant (dix minutes au
+ * plus entre deux, ou dès que l'accueil change). Gardée en mémoire seulement : « Partager mon accueil »
+ * l'ouvre aussitôt, sans changer d'onglet ; rien ne part tant que le joueur ne partage pas.
+ */
+const useHomeShot = create<{ shot: { preview: Uint8Array; thumb: Uint8Array; at: number; layout: unknown } | null }>(() => ({ shot: null }));
+let shooting = false;
+const SHOT_MAX_AGE = 10 * 60_000;
+
+export function useHomeShotCache(active: boolean, layout: unknown) {
+  useEffect(() => {
+    if (!active || !isTauri()) return;
+    const current = useHomeShot.getState().shot;
+    if (current && current.layout === layout && Date.now() - current.at < SHOT_MAX_AGE) return;
+    const timer = setTimeout(async () => {
+      // seulement iBox au premier plan, sans fenêtre par-dessus l'accueil
+      if (shooting || document.visibilityState !== "visible" || !document.hasFocus() || document.querySelector("[role=dialog]")) return;
+      shooting = true;
+      try {
+        const shot = await community.homeSnapshot();
+        URL.revokeObjectURL(shot.url);
+        useHomeShot.setState({ shot: { preview: shot.preview, thumb: shot.thumb, at: Date.now(), layout } });
+      } catch {
+        // pas de photo cette fois : « Partager mon accueil » passera par l'onglet Accueil
+      } finally {
+        shooting = false;
+      }
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, [active, layout]);
+}
+
+/** La photo gardée, prête pour la fenêtre de partage (son adresse est libérée avec le brouillon). */
+export function takeHomeShot(): HomeDraft | null {
+  const shot = useHomeShot.getState().shot;
+  if (!shot) return null;
+  return { preview: shot.preview, thumb: shot.thumb, url: URL.createObjectURL(new Blob([shot.preview as BlobPart], { type: "image/jpeg" })) };
+}
+
 export const community = {
-  feed: () => call<FeedAnswer>("shares").then((r) => {
-    useModeration.setState({ supported: r.moderation !== undefined, role: r.moderation?.role ?? null, open: r.moderation?.open ?? 0, suspension: r.suspension ?? null });
-    return r.items;
-  }),
+  feed: () => call<FeedAnswer>("shares").then((r) => { moderationOf(r); return r.items; }),
+  /** Mur d'iBox Community : images et accueils partagés, et ce qu'il reste à publier aujourd'hui. */
+  wall: () => call<FeedAnswer>("wall").then((r) => { moderationOf(r); return { items: r.items, quota: r.quota ?? null, layoutQuota: r.layoutQuota ?? null }; }),
+  /** Description d'un accueil du mur (JSON), gardée en mémoire : elle ne change jamais. */
+  layout: (id: string) => {
+    let hit = layouts.get(id);
+    if (!hit) {
+      hit = invoke<string>("community_layout", { id });
+      hit.catch(() => layouts.delete(id));
+      layouts.set(id, hit);
+    }
+    return hit;
+  },
+  /** Photo de la fenêtre d'iBox (l'accueil à l'écran) : aperçu et miniature JPEG. */
+  homeSnapshot: async (): Promise<HomeDraft> => {
+    const bytes = new Uint8Array(await invoke<ArrayBuffer>("home_snapshot"));
+    const size = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
+    const preview = bytes.slice(4, 4 + size);
+    return { preview, thumb: bytes.slice(4 + size), url: URL.createObjectURL(new Blob([preview], { type: "image/jpeg" })) };
+  },
+  /** Accueil partagé dans le mur : aperçu, description allégée et miniature à la suite, tailles et titre en en-tête. */
+  shareLayout: async (title: string, manifest: string, games: number, draft: HomeDraft) => {
+    if (!isTauri()) throw { message: "Disponible dans l’application Windows." };
+    const { invoke } = await import("@tauri-apps/api/core");
+    const layout = new TextEncoder().encode(manifest);
+    const body = new Uint8Array(draft.preview.length + layout.length + draft.thumb.length);
+    body.set(draft.preview);
+    body.set(layout, draft.preview.length);
+    body.set(draft.thumb, draft.preview.length + layout.length);
+    const post = { title, games, preview: draft.preview.length, layout: layout.length, thumb: draft.thumb.length };
+    return invoke<{ id: string }>("community_share_layout", body, { headers: { "x-post": asciiJson(post) } });
+  },
   /** Publications du jour ; null avec un serveur plus ancien (sans limite quotidienne). */
   quota: () => call<{ quota?: ShareQuota }>("shares").then((r) => r.quota ?? null),
   remove: (id: string) => call<void>("deleteShare", undefined, id),

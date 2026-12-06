@@ -6,7 +6,7 @@
  */
 import { useCollections, useCollectionStyles } from "./extras";
 import {
-  HOME_SHARE_EXT, buildShare, importedBackground, importedLayout, importedShelf, importedStyle, lookOf, missingArt, withArt, withoutArt, parseShare, planGameChoices, planImport,
+  HOME_SHARE_EXT, buildShare, lightShare, sharedGames, importedBackground, importedLayout, importedShelf, importedStyle, lookOf, missingArt, withArt, withoutArt, parseShare, planGameChoices, planImport,
   type GameChoicesPlan, type HomeBefore, type ImportPlan, type PlannedCollection, type ShareArt, type SharedGameChoice, type ShareLook,
 } from "./homeShare";
 import { manualOptions } from "./manuals";
@@ -93,10 +93,21 @@ function describeHome(layout: HomeLayout, name: string) {
   };
 }
 
+/** L'accueil affiché, allégé pour le mur d'iBox Community : sa description et le nombre de jeux posés dessus. */
+export function describeLightHome(layout: HomeLayout, name: string): { manifest: string; games: number } {
+  const share = lightShare(JSON.parse(describeHome(layout, name).manifest));
+  return { manifest: JSON.stringify(share), games: sharedGames(share).length };
+}
+
 /**
  * Écrit l'accueil affiché (`layout` : la disposition à l'écran, brouillon compris) ; renvoie le chemin du fichier.
  * `games` : joindre aussi les images et manuels choisis à la main pour chaque jeu.
  */
+/** Accueil du mur d'iBox Community (description déjà reçue) écrit en `.ibxhome` puis ouvert comme un fichier. */
+export async function openCommunityHome(id: string, manifest: string): Promise<OpenedHome> {
+  return readHome(await call<string>("home_share_community", { id, manifest }));
+}
+
 export async function exportHome(layout: HomeLayout, name: string, folder: string, games = false): Promise<string> {
   return call<string>("home_share_export", { folder, ...describeHome(layout, name), games });
 }

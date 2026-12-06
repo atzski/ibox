@@ -1,22 +1,27 @@
 import { SPRING, TWEEN } from "@/motion/tokens";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Comments, ReactionBar } from "@/components/community/Reactions";
 import { BlockDialog, ConfirmDialog, ModerationPanel, ReportDialog, SuspensionNotice } from "@/components/community/Moderation";
 import { MentionField, mentionIds, RichText, useKnownPeople, type Picked } from "@/components/community/Mentions";
-import { PlayerLink, type PlayerTarget } from "@/components/social/PlayerProfile";
+import { Bouge, Quartier, SectionTitle } from "@/components/community/Quartier";
+import { captureHome, HomeComposer, useHomeCapture, WallCard } from "@/components/community/Wall";
+import { ImportHomeDialog } from "@/components/home/HomeShareDialog";
+import { useHomeLayout } from "@/components/home/HomeTiles";
 import { takePendingShare } from "@/services/links";
 import { useReducedMotion, useScreenChrome } from "@/app/shellState";
-import { Avatar } from "@/components/profile/Avatar";
+import { useHomeTab } from "@/app/homeTab";
 import { Button, Segmented } from "@/components/ui/Button";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { BrandIcon } from "@/components/ui/BrandIcon";
 import { Modal } from "@/components/ui/Modal";
-import { getPlatform } from "@/domain/platforms";
 import { relativeDay } from "@/domain/text";
-import { captures, community, formatBytes, moderation, NO_MODERATION, useModeration, quotaFull, quotaText, useCaptureUrl, type LocalCapture, type ReactionKey, type SharedCapture, type ShareQuota } from "@/services/community";
+import { captures, community, formatBytes, moderation, NO_MODERATION, useHomeDraft, useModeration, quotaFull, quotaText, useCaptureUrl, type LocalCapture, type ReactionKey, type SharedCapture, type ShareQuota } from "@/services/community";
+import { openCommunityHome, type OpenedHome } from "@/services/homeShareIO";
 import { useInetbox } from "@/services/inetbox";
 import { isTauri } from "@/services/native";
+import { fetchActivity, fetchProfiles, friendFacts, happenings, momentOfTheWeek, type Activity, type FriendProfile, type Happening } from "@/services/quartier";
+import type { FriendsTarget } from "@/services/social";
 import { sound } from "@/services/sound";
 import { useSettings } from "@/services/settings";
 import { DEFAULT_KEYS } from "@/services/shortcuts";
@@ -27,9 +32,8 @@ import { PostComposer } from "@/components/community/PostComposer";
 type Tab = "feed" | "mine" | "moderation";
 
 /**
- * Hub de la communauté : le fil des captures et clips partagés par toute la communauté iBox (amis et profils publics)
- * (et les profils publics), vos propres captures prises avec le raccourci de l'overlay, et
- * « Publier » : une capture annotée (dessin, GIF) envoyée au fil.
+ * iBox Community en un seul écran : le quartier (maisons des amis), « Ça bouge » (parties, partages,
+ * succès) et le mur (moments et accueils partagés). « Mes captures » et la modération à part.
  */
 export function CommunityScreen() {
   useScreenChrome({
@@ -46,7 +50,7 @@ export function CommunityScreen() {
 
 /**
  * Contenu de la Communauté : seul (écran `community`), ou dans l'onglet Communauté de l'accueil
- * (`embedded` : la page de l'accueil défile déjà et garde ses propres aides).
+ * (`embedded` : la page de l'accueil défile déjà et garde ses propres aides ; le fond est celui de l'accueil).
  */
 export function CommunityBody({ embedded = false }: { embedded?: boolean }) {
   const [tab, setTab] = useState<Tab>("feed");
@@ -62,43 +66,33 @@ export function CommunityBody({ embedded = false }: { embedded?: boolean }) {
   const [posted, setPosted] = useState(0);
   return (
     <div className={embedded ? "px-[3rem] pb-10" : "h-full overflow-y-auto px-[3rem] pb-10"}>
-      <div className="mt-2">
-        <div className="flex flex-wrap items-end justify-between gap-5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-3.5">
-              <motion.span aria-hidden initial={{ opacity: 0, scale: 0.6, rotate: -14 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={SPRING.pop}
-                // l'icône de l'onglet iBox Community, en couleur (dégradé vert), sur une touche de la barre
-                className="ibox-community-badge ibox-frame grid size-14 shrink-0 place-items-center rounded-2xl">
-                <BrandIcon name="community" size="2.3rem" />
-              </motion.span>
-              <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={SPRING.smooth}
-                className="font-display text-ink text-[2.3rem] leading-tight font-semibold">iBox Community</motion.h1>
-            </div>
-            <p className="mt-2 max-w-[38rem] text-[0.95rem] font-semibold text-ink-soft">Partagez vos plus beaux moments de jeu avec toute la communauté iBox et réagissez à ceux des autres joueurs.</p>
-            <div className="mt-3 flex flex-wrap items-center gap-2.5">
-              <FriendsHere />
-              {local && <OverlayLine />}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-          {local && <Button variant="primary" icon="plus" onClick={() => { sound.play("open"); setCompose({ start: null }); }}>Publier</Button>}
-          {(local || role) && <Segmented<Tab>
-            label="iBox Community"
-            value={shown}
-            onChange={(v) => { sound.play("tab"); setTab(v); }}
-            options={[
-              { value: "feed", label: "Fil de la communauté", icon: "community" },
-              ...(local ? [{ value: "mine" as const, label: "Mes captures", icon: "front" as const }] : []),
-              ...(role ? [{ value: "moderation" as const, label: waiting > 0 ? `Modération (${waiting})` : "Modération", icon: "alert" as const }] : []),
-            ]}
-          />}
-          </div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-5">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <motion.span aria-hidden initial={{ opacity: 0, scale: 0.6, rotate: -14 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={SPRING.pop}
+            // l'icône de l'onglet iBox Community, en couleur (dégradé vert), sur une touche de la barre
+            className="ibox-community-badge ibox-frame grid size-14 shrink-0 place-items-center rounded-2xl">
+            <BrandIcon name="community" size="2.3rem" />
+          </motion.span>
+          <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={SPRING.smooth}
+            className="font-display text-ink text-[2.3rem] leading-tight font-semibold">iBox Community</motion.h1>
         </div>
+        {(local || role) && <Segmented<Tab>
+          label="iBox Community"
+          value={shown}
+          onChange={(v) => { sound.play("tab"); setTab(v); }}
+          options={[
+            { value: "feed", label: "Le quartier", icon: "community" },
+            ...(local ? [{ value: "mine" as const, label: "Mes captures", icon: "front" as const }] : []),
+            ...(role ? [{ value: "moderation" as const, label: waiting > 0 ? `Modération (${waiting})` : "Modération", icon: "alert" as const }] : []),
+          ]}
+        />}
       </div>
       <SuspensionNotice />
       <AnimatePresence mode="wait" initial={false}>
-        <motion.div key={shown} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={TWEEN.fast}>
-          {shown === "feed" ? <Feed version={posted} onMine={local ? () => setTab("mine") : undefined} /> : shown === "mine" ? <Mine onCompose={(c) => setCompose({ start: c })} /> : <ModerationPanel />}
+        <motion.div key={shown} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={TWEEN.fast} className="mt-5">
+          {shown === "feed"
+            ? <Neighborhood version={posted} embedded={embedded} onMoment={local ? () => { sound.play("open"); setCompose({ start: null }); } : undefined} onPosted={() => setPosted((n) => n + 1)} />
+            : shown === "mine" ? <Mine onCompose={(c) => setCompose({ start: c })} /> : <ModerationPanel />}
         </motion.div>
       </AnimatePresence>
       {compose && (
@@ -128,37 +122,50 @@ function OverlayLine() {
   );
 }
 
-/** Les amis du joueur en petite grappe de visages, ceux en ligne d'abord ; rien sans amis. */
-function FriendsHere() {
-  const friends = useInetbox((s) => s.friends);
-  const user = useInetbox((s) => s.user);
-  if (!user) return null;
-  const online = friends.filter((f) => f.status !== "offline");
-  const shown = [...online, ...friends.filter((f) => f.status === "offline")].slice(0, 5);
-  if (shown.length === 0) return null;
-  return (
-    <span className="flex items-center rounded-full bg-[var(--ibox-white)] p-1 shadow-xs ring-1 ring-ink/5">
-      {shown.map((f, i) => (
-        <span key={f.id} className="relative shrink-0 rounded-full bg-[var(--ibox-white)] ring-2 ring-[var(--ibox-white)]" style={{ marginLeft: i ? -8 : 0, zIndex: shown.length - i }}>
-          <Avatar size={28} name={f.displayName} choice={f.avatar ?? null} className={f.status === "offline" ? "grayscale-[0.7] brightness-90" : ""} />
-        </span>
-      ))}
-    </span>
-  );
-}
+interface Wall { items: SharedCapture[]; quota: ShareQuota | null; layoutQuota: ShareQuota | null }
+const NO_ACTIVITY: Activity = { items: [], achievements: [] };
+/** Tirage pseudo-aléatoire répétable : les infos sur les amis restent les mêmes tant que l'écran est ouvert. */
+const seeded = (seed: number) => { let x = Math.floor(seed * 233280); return () => (x = (x * 9301 + 49297) % 233280) / 233280; };
 
-function Feed({ onMine, version = 0 }: { onMine?: () => void; version?: number }) {
+/** Le quartier, « Ça bouge » et le mur, l'un sous l'autre. */
+function Neighborhood({ version, embedded, onMoment, onPosted }: { version: number; embedded: boolean; onMoment?: () => void; onPosted: () => void }) {
   const user = useInetbox((s) => s.user);
   const blocks = useInetbox((s) => s.blocks);
+  const friends = useInetbox((s) => s.friends);
   const { supported, role } = useModeration();
   const [dialog, setDialog] = useState<"report" | "block" | "hide" | "remove" | null>(null);
-  const [all, setItems] = useState<SharedCapture[] | null>(null);
-  // un auteur bloqué quitte le fil aussitôt, sans relire le serveur
-  const items = all?.filter((x) => !blocks.some((b) => b.id === x.authorId)) ?? null;
+  const [wall, setWall] = useState<Wall | null>(null);
+  const [activity, setActivity] = useState<Activity>(NO_ACTIVITY);
+  // infos sur les amis pour « Ça bouge » : quelques fiches lues au hasard, une info tirée par ami
+  const [profiles, setProfiles] = useState<Record<string, FriendProfile>>({});
+  const [seed] = useState(() => Math.random());
+  const someFriends = useMemo(() => {
+    const next = seeded(seed);
+    return friends.map((f) => ({ id: f.id, r: next() })).sort((a, b) => a.r - b.r).map((f) => f.id).slice(0, 6).join(",");
+  }, [friends, seed]);
+  useEffect(() => {
+    if (!user || !someFriends) return;
+    let alive = true;
+    fetchProfiles(someFriends.split(",")).then((p) => alive && setProfiles(p), () => undefined);
+    return () => { alive = false; };
+  }, [user, someFriends]);
+  const facts = useMemo(() => friendFacts(friends, profiles, activity, Date.now(), seeded(seed + 0.5)), [friends, profiles, activity, seed]);
+  // un auteur bloqué quitte le mur aussitôt, sans relire le serveur
+  const items = wall?.items.filter((x) => !blocks.some((b) => b.id === x.authorId)) ?? null;
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const open = items?.find((x) => x.id === openId) ?? null;
-  const patch = (id: string, change: Partial<SharedCapture>) => setItems((list) => list?.map((x) => (x.id === id ? { ...x, ...change } : x)) ?? list);
+  // accueil à essayer : sa description reçue puis ouverte comme un fichier `.ibxhome`
+  const { layout } = useHomeLayout();
+  const [trying, setTrying] = useState<string | null>(null);
+  const [opened, setOpened] = useState<OpenedHome | null>(null);
+  const [tryError, setTryError] = useState<string | null>(null);
+  const draft = useHomeDraft((s) => s.draft);
+  const capture = useHomeCapture();
+  // partager son accueil : sur PC (photo de la fenêtre), depuis l'onglet de l'accueil
+  const canShareHome = embedded && isTauri() && capabilities().capture;
+  const patch = (id: string, change: Partial<SharedCapture>) =>
+    setWall((w) => (w ? { ...w, items: w.items.map((x) => (x.id === id ? { ...x, ...change } : x)) } : w));
   // réaction affichée tout de suite, puis corrigée par la réponse du serveur
   const react = (item: SharedCapture, key: ReactionKey | null) => {
     const counts = { ...(item.reactions ?? {}) };
@@ -170,8 +177,9 @@ function Feed({ onMine, version = 0 }: { onMine?: () => void; version?: number }
   const load = useCallback(() => {
     if (!user) return;
     setError(null);
-    community.feed().then(setItems).catch((e) => setError((e as { message?: string }).message ?? "Fil indisponible."));
-    // `version` : une publication vient de partir, le fil se relit
+    community.wall().then(setWall).catch((e) => setError((e as { message?: string }).message ?? "Mur indisponible."));
+    fetchActivity().then(setActivity).catch(() => undefined);
+    // `version` : une publication vient de partir, le mur se relit
   }, [user, version]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(load, [load]);
   // arrivée depuis une mention : la publication s'ouvre d'elle-même
@@ -183,42 +191,72 @@ function Feed({ onMine, version = 0 }: { onMine?: () => void; version?: number }
     return () => window.removeEventListener("ibox:community-share", onShare);
   }, []);
   const people = useKnownPeople(items?.map((it) => ({ id: it.authorId, name: it.authorName, avatar: it.avatar })) ?? []);
+  const tryHome = async (item: SharedCapture) => {
+    if (trying) return;
+    sound.play("open");
+    setTrying(item.id);
+    setTryError(null);
+    try {
+      setOpened(await openCommunityHome(item.id, await community.layout(item.id)));
+    } catch (e) {
+      setTryError((e as { message?: string }).message ?? "Cet accueil ne s’ouvre pas.");
+    } finally {
+      setTrying(null);
+    }
+  };
+  const onHappening = (h: Happening) => {
+    if (h.kind === "moment" || h.kind === "home") setOpenId(h.shareId);
+    else window.dispatchEvent(new CustomEvent<FriendsTarget>("ibox:open-friends", { detail: { view: "profile", friendId: h.whoId } }));
+  };
 
   if (!user) {
     return (
-      <Empty icon="globe" title="Connectez-vous à iNetbox" body="Le fil montre les captures et clips partagés par toute la communauté iBox.">
+      <Empty icon="globe" title="Connectez-vous à iNetbox" body="Retrouvez vos amis, leurs parties et leurs plus beaux moments.">
         <Button variant="primary" icon="user" onClick={() => useInetbox.getState().show()}>Se connecter</Button>
       </Empty>
     );
   }
-  if (error) return <Empty icon="reset" title="Fil indisponible" body={error}><Button icon="reset" onClick={load}>Réessayer</Button></Empty>;
-  if (!items) {
-    return (
-      <div className="mt-9 grid grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] gap-5">
-        {[0, 1, 2].map((i) => <div key={i} className="ibox-shimmer h-[17rem] rounded-[1.4rem]" />)}
-      </div>
-    );
-  }
-  if (items.length === 0) {
-    return (
-      <Empty icon="sparkle" title="Le fil est encore vide" body={onMine ? "Partagez votre première capture avec la communauté iBox." : "Les captures partagées par la communauté iBox apparaîtront ici."}>
-        {onMine && <Button variant="primary" icon="front" onClick={onMine}>Mes captures</Button>}
-      </Empty>
-    );
-  }
+  const now = Date.now();
+  const featured = items ? momentOfTheWeek(items, now) : null;
+  const ordered = items && featured ? [items.find((x) => x.id === featured)!, ...items.filter((x) => x.id !== featured)] : items;
+  const quartier = new Set(friends.map((f) => f.id));
   return (
     <>
-      <div className="mt-6 flex items-center justify-between">
-        <h2 className="font-display text-[1.3rem] font-semibold text-ink">Partagé récemment</h2>
-        <Button icon="reset" onClick={load}>Actualiser</Button>
-      </div>
-      <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] gap-5" data-nav-group="community-feed">
-        {items.map((it, i) => <SharedCard key={it.id} item={it} index={i} people={people} onOpen={() => setOpenId(it.id)} onReact={(k) => react(it, k)} />)}
-      </div>
+      <Quartier />
+      <Bouge items={items ? happenings(activity, items, quartier, now, 24, facts) : []} onOpen={onHappening} />
+      <section className="mt-7">
+        <div className="mx-1 mb-2 flex flex-wrap items-center gap-2.5">
+          <SectionTitle icon="wall" fam="play">Le mur</SectionTitle>
+          <span className="flex-1" />
+          {canShareHome && <Button icon="homes" disabled={capture.busy || quotaFull(wall?.layoutQuota ?? null, now)} onClick={() => void captureHome()}>Partager mon accueil</Button>}
+          {onMoment && <Button icon="camera" disabled={quotaFull(wall?.quota ?? null, now)} onClick={onMoment}>Partager un moment</Button>}
+        </div>
+        {(capture.error || tryError) && <p className="mx-1 mb-2 text-[0.88rem] font-extrabold text-peach-deep">{capture.error ?? tryError}</p>}
+        {error ? (
+          <Empty icon="reset" title="Mur indisponible" body={error}><Button icon="reset" onClick={load}>Réessayer</Button></Empty>
+        ) : !ordered ? (
+          <div className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] gap-7">
+            {[0, 1, 2].map((i) => <div key={i} className="ibox-shimmer h-[17rem] rounded-[1.1rem]" />)}
+          </div>
+        ) : ordered.length === 0 ? (
+          <Empty icon="sparkle" title="Le mur est encore vide" body="Les moments et les accueils partagés apparaîtront ici." />
+        ) : (
+          <div className="flex flex-wrap items-start justify-center gap-x-10 gap-y-11 px-4 pt-6 pb-8" data-nav-group="community-feed">
+            {ordered.map((it, i) => (
+              <WallCard key={it.id} item={it} index={i} people={people} featured={it.id === featured} trying={trying === it.id}
+                onOpen={() => setOpenId(it.id)} onReact={(k) => react(it, k)} onTry={() => void tryHome(it)} />
+            ))}
+          </div>
+        )}
+      </section>
       {open && (
-        <Viewer source={{ shared: open.id }} title={open.game ?? "Capture"} subtitle={`${open.authorName} · ${relativeDay(new Date(open.createdAt).toISOString())}`} caption={open.caption} onClose={() => setOpenId(null)}
+        <Viewer source={{ shared: open.id }} title={open.kind === "layout" ? open.caption || "Accueil" : open.game ?? "Capture"} subtitle={`${open.authorName} · ${relativeDay(new Date(open.createdAt).toISOString())}`}
+          caption={open.kind === "layout" ? undefined : open.caption} onClose={() => setOpenId(null)}
           after={<Comments shareId={open.id} onCount={(n) => patch(open.id, { commentCount: n })} />}>
           <div className="flex-1"><ReactionBar summary={{ reactions: open.reactions ?? {}, myReaction: open.myReaction ?? null }} onReact={(k) => react(open, k)} /></div>
+          {open.kind === "layout" && !open.mine && (
+            <Button tone="green" icon="tryHome" disabled={!!trying} onClick={() => { const it = open; setOpenId(null); void tryHome(it); }}>Essayer</Button>
+          )}
           {open.mine && (
             <Button icon="x" onClick={async () => {
               await community.remove(open.id).catch(() => undefined);
@@ -242,57 +280,12 @@ function Feed({ onMine, version = 0 }: { onMine?: () => void; version?: number }
           body={dialog === "hide" ? "Elle quitte le fil de tous les joueurs. Vous pourrez la restaurer pendant 30 jours." : "Le contenu est effacé du serveur et ne pourra pas être restauré."}
           run={async () => { await moderation.act("share", open.id, dialog); setOpenId(null); setDialog(null); load(); }} />
       )}
+      {draft && <HomeComposer quota={wall?.layoutQuota ?? null} onClose={() => undefined} onPosted={onPosted} />}
+      {opened && (
+        <ImportHomeDialog opened={opened} layout={layout} onCancel={() => setOpened(null)}
+          onDone={() => { setOpened(null); useHomeTab.getState().set("home"); }} />
+      )}
     </>
-  );
-}
-
-function SharedCard({ item, index, people, onOpen, onReact }: { item: SharedCapture; index: number; people: PlayerTarget[]; onOpen: () => void; onReact: (key: ReactionKey | null) => void }) {
-  // miniature légère quand le partage en a une (sinon l'image entière, une seule fois grâce au cache)
-  const url = useCaptureUrl({ shared: item.id, thumb: !!item.hasThumb });
-  const platform = item.platformId ? getPlatform(item.platformId) : undefined;
-  const comments = item.commentCount ?? 0;
-  const author = { id: item.authorId, name: item.authorName, avatar: item.avatar };
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 24, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      whileHover={{ y: -4 }}
-      transition={{ ...SPRING.smooth, delay: Math.min(index, 8) * 0.05 }}
-      className="group flex flex-col overflow-hidden rounded-[1.4rem] bg-white text-left shadow-[0_14px_30px_-20px_rgba(30,40,70,0.55)]"
-    >
-      <button data-focusable onClick={() => { sound.play("open"); onOpen(); }} className="ibox-focusable text-left [--ring-radius:1.4rem]">
-      <div className="relative aspect-video bg-ink/10">
-        {url ? (
-          <motion.img src={url} alt="" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} transition={TWEEN.base}
-            className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.04]" />
-        ) : (
-          <div className="ibox-shimmer size-full" />
-        )}
-        {item.kind === "clip" && <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[0.7rem] font-extrabold text-white"><Icon name="play" size="0.8em" /> Clip</span>}
-        {item.hidden && <span className="absolute top-2 right-2 rounded-full bg-peach-soft px-2.5 py-0.5 text-[0.72rem] font-extrabold text-peach-deep">Masquée par la modération</span>}
-      </div>
-      <div className="flex items-center gap-3 p-3">
-        <PlayerLink player={author} className="shrink-0"><Avatar size={34} choice={item.avatar} name={item.authorName} /></PlayerLink>
-        <div className="min-w-0 flex-1">
-          <div data-no-i18n className="truncate text-[0.9rem] font-bold text-ink"><PlayerLink player={author} className="!rounded-md hover:underline">{item.authorName}</PlayerLink></div>
-          <div className="truncate text-[0.78rem] font-semibold text-ink-soft">
-            <span data-no-i18n>{item.game ?? "iBox"}</span>{platform ? ` · ${platform.shortName}` : ""}
-          </div>
-        </div>
-        <span className="shrink-0 text-[0.72rem] font-bold text-ink-soft">{relativeDay(new Date(item.createdAt).toISOString())}</span>
-      </div>
-      {item.caption && <p data-no-i18n className="-mt-1 line-clamp-2 px-3 pb-2 text-[0.82rem] font-semibold text-ink"><RichText text={item.caption} people={people} /></p>}
-      </button>
-      <div className="mt-auto flex items-center gap-2 border-t border-ink/5 px-3 py-2.5">
-        <div className="min-w-0 flex-1">
-          <ReactionBar compact summary={{ reactions: item.reactions ?? {}, myReaction: item.myReaction ?? null }} onReact={onReact} />
-        </div>
-        <button type="button" data-focusable onClick={() => { sound.play("open"); onOpen(); }} title="Commenter"
-          className="ibox-focusable inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-cream-deep px-2.5 text-[0.8rem] font-extrabold text-ink-soft hover:bg-white hover:text-ink [--ring-radius:999px]">
-          <Icon name="chat" size="1rem" />{comments > 0 ? <span className="tabular-nums">{comments}</span> : <span>Commenter</span>}
-        </button>
-      </div>
-    </motion.div>
   );
 }
 
@@ -318,9 +311,12 @@ function Mine({ onCompose }: { onCompose: (capture: LocalCapture) => void }) {
   if (!items) return <p className="mt-8 text-center font-bold text-ink-soft">Chargement…</p>;
   return (
     <>
-      <div className="mt-6 flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-display text-[1.3rem] font-semibold text-ink">Sur ce PC <span className="text-[1rem] text-ink-soft">({items.length})</span></h2>
-        <Button icon="folder" onClick={() => void captures.folder()}>Ouvrir le dossier</Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <OverlayLine />
+          <Button icon="folder" onClick={() => void captures.folder()}>Ouvrir le dossier</Button>
+        </div>
       </div>
       {items.length === 0 ? (
         <Empty icon="front" title="Aucune capture pour l’instant" body={!capabilities().capture ? "Sur Steam Deck, les captures se font avec Steam (bouton Steam + R1)." : `Appuyez sur ${captureKeys} au bon moment, en jeu ou non.`} />

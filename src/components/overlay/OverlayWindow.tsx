@@ -24,12 +24,14 @@ export function OverlayWindow() {
   const [done, setDone] = useState<Done>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(true);
+  const [opened, setOpened] = useState(0);
   const keys = useSettings((s) => s.captureKeys ?? DEFAULT_KEYS.capture);
 
   const refresh = useCallback(async () => {
     setDone(null);
     setError(null);
     setOpen(true);
+    setOpened((n) => n + 1);
     const s = await invoke<OverlayState>("overlay_state").catch(() => null);
     setState(s);
     setPreview((old) => {
@@ -51,6 +53,13 @@ export function OverlayWindow() {
     void off.then(() => invoke("overlay_ready")).catch(() => undefined);
     return () => void off.then((f) => f());
   }, [refresh]);
+
+  // Ouverture dessinée : iBox rend la souris à la fenêtre (sans ce signal, il la retire)
+  useEffect(() => {
+    if (!opened) return;
+    const id = requestAnimationFrame(() => void invoke("overlay_shown").catch(() => undefined));
+    return () => cancelAnimationFrame(id);
+  }, [opened]);
 
   const close = useCallback(() => {
     sound.play("back");

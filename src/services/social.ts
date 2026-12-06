@@ -253,7 +253,7 @@ export interface ToastPayload {
   inviteId?: string;
   mode?: "watch" | "play";
 }
-export type FriendsTarget = { view: "requests" } | { view: "chat"; friendId: string } | { view: "profile"; friendId: string } | { view: "list" };
+export type FriendsTarget = { view: "requests" } | { view: "add" } | { view: "chat"; friendId: string } | { view: "profile"; friendId: string } | { view: "list" };
 
 function onToastClick(p: ToastPayload) {
   if (p.kind === "clip") {

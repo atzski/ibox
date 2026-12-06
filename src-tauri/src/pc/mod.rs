@@ -738,9 +738,8 @@ pub fn gog_entries() -> Option<std::result::Result<Vec<SourceEntry>, String>> {
 
 /// Jeux Epic installés. `None` si le lanceur Epic est absent.
 pub fn epic_entries() -> Option<Vec<SourceEntry>> {
-    let dir = epic::manifests_dir()?;
     Some(
-        epic::scan(&dir)
+        epic::scan_all()?
             .into_iter()
             .map(|g| SourceEntry {
                 external_id: g.app_name,

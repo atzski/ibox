@@ -981,7 +981,7 @@ mod tests {
         // Wii U : jeu en dossier, mise à jour, DLC décrypté, DLC chiffré
         put("Wii U/BotW/code/U-King.rpx", b"jeu");
         put("Wii U/BotW/meta/meta.xml", meta("00050000101C9400", 0).as_bytes());
-        let update_rpx = put("Wii U/BotW Update/code/U-King.rpx", b"maj");
+        put("Wii U/BotW Update/code/U-King.rpx", b"maj");
         put("Wii U/BotW Update/meta/meta.xml", meta("0005000E101C9400", 208).as_bytes());
         put("Wii U/BotW DLC/meta/meta.xml", meta("0005000C101C9400", 80).as_bytes());
         put("Wii U/BotW DLC/content/0010/x.bin", b"x");
@@ -994,7 +994,10 @@ mod tests {
 
         let mut conn = db::open_in_memory().unwrap();
         let folder = repo::add_folder(&conn, root.to_str().unwrap(), None).unwrap();
-        // avant cette version, la mise à jour Wii U était un jeu à part
+        // avant cette version, la mise à jour Wii U était un jeu à part. Son chemin part du dossier
+        // tel qu'iBox l'a enregistré (forme réelle) : sur la machine de GitHub, le dossier temporaire
+        // s'écrit aussi en nom court (RUNNER~1), que le scan ne reprendrait pas
+        let update_rpx = std::path::Path::new(&folder.path).join(["Wii U", "BotW Update", "code", "U-King.rpx"].iter().collect::<std::path::PathBuf>());
         conn.execute("INSERT INTO games (platform_id, title, sort_title, added_at, id_method, id_confidence) VALUES ('wiiu', 'U-King', 'u-king', 'x', 'filename', 0.5)", []).unwrap();
         let stale = conn.last_insert_rowid();
         conn.execute(

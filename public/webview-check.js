@@ -3,13 +3,19 @@
  * Android »). Script classique en ES5, chargé avant l'application : il s'exécute même quand une
  * WebView trop ancienne ne sait pas lire le reste, et affiche alors un message clair au lieu
  * d'un écran vide. Sans effet hors Android (Windows, Steam Deck).
+ *
+ * La WebView d'iBox Android est toujours Chromium (« Chrome/<version> » dans l'agent). Sans
+ * « Chrome/ », ce n'est pas elle : WebKitGTK d'iBox Linux sur une console portable (Legion
+ * Go S sous SteamOS, ticket #0003 de la 1.0.63) se présente en mobile, « Linux; Android 10; K »,
+ * et iBox affichait à tort ce message.
  */
 (function () {
   var MIN = 100;
   var ua = navigator.userAgent || "";
   if (!/Android/.test(ua)) return;
   var m = /Chrome\/(\d+)/.exec(ua);
-  var version = m ? parseInt(m[1], 10) : 0;
+  if (!m) return;
+  var version = parseInt(m[1], 10) || 0;
   if (version >= MIN) return;
   window.__iboxWebViewTooOld = version || true;
   var fr = /^fr/i.test(navigator.language || "");

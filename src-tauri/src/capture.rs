@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -34,6 +34,11 @@ static READY: AtomicBool = AtomicBool::new(false);
 static WANTED: AtomicBool = AtomicBool::new(false);
 /// Délai au-delà duquel une page d'overlay pas prête n'est plus attendue.
 const READY_WAIT: Duration = Duration::from_secs(6);
+/// Ouverture en cours (numéro) et ouverture dont la page a confirmé l'affichage (`overlay_shown`).
+static OPENED: AtomicU64 = AtomicU64::new(0);
+static DRAWN: AtomicU64 = AtomicU64::new(0);
+/// Délai au-delà duquel un overlay montré mais jamais dessiné est retiré.
+const DRAWN_WAIT: Duration = Duration::from_millis(2500);
 
 struct Shot { png: Vec<u8>, game: Option<(String, String)>, at: u64 }
 
@@ -301,6 +306,8 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         .always_on_top(true)
         .skip_taskbar(true)
         .visible(false)
+        // page rechargée (processus WebView relancé…) : plus prête tant qu'elle ne l'a pas redit
+        .on_page_load(|_, p| if matches!(p.event(), tauri::webview::PageLoadEvent::Started) { READY.store(false, Ordering::Relaxed) })
         .build()
         .map_err(|e| eprintln!("iBox : overlay indisponible : {e}"))
         .ok()
@@ -336,11 +343,26 @@ fn show(app: &AppHandle) {
 }
 
 /// Montre l'overlay, page prête, au premier plan (fil principal).
+///
+/// La fenêtre laisse passer la souris tant que la page n'a pas confirmé l'avoir dessiné
+/// (`overlay_shown`) ; sans confirmation, elle est retirée : un overlay invisible ne doit
+/// jamais bloquer iBox ni le jeu (signalé encore après le correctif du 05/12/2026).
 fn present(app: &AppHandle, w: &tauri::WebviewWindow) {
     if let Ok(Some(m)) = w.primary_monitor() {
         let _ = w.set_position(*m.position());
         let _ = w.set_size(*m.size());
     }
+    let open = OPENED.fetch_add(1, Ordering::Relaxed) + 1;
+    let _ = w.set_ignore_cursor_events(true);
+    let watch = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(DRAWN_WAIT);
+        if OPENED.load(Ordering::Relaxed) == open && DRAWN.load(Ordering::Relaxed) != open {
+            crate::crash::record("overlay de capture : page muette après l'ouverture, fenêtre retirée");
+            if let Ok(mut p) = PENDING.lock() { *p = None; }
+            hide(&watch);
+        }
+    });
     let _ = w.show();
     let _ = w.set_always_on_top(true);
     let _ = w.set_focus();
@@ -368,7 +390,17 @@ pub async fn overlay_ready(app: AppHandle) {
     }
 }
 
+/// La page de l'overlay a dessiné l'ouverture : elle reçoit maintenant la souris.
+#[tauri::command]
+pub async fn overlay_shown(app: AppHandle) {
+    DRAWN.store(OPENED.load(Ordering::Relaxed), Ordering::Relaxed);
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.set_ignore_cursor_events(false);
+    }
+}
+
 fn hide(app: &AppHandle) {
+    OPENED.fetch_add(1, Ordering::Relaxed);
     let app = app.clone();
     std::thread::spawn(move || {
         let main = app.clone();
@@ -942,6 +974,98 @@ fn split_thumb(body: &[u8], thumb: Option<usize>) -> Option<(&[u8], Option<&[u8]
     thumb.starts_with(&[0x89, b'P', b'N', b'G']).then_some((image, Some(thumb)))
 }
 
+/// Rectangle d'une fenêtre (position et taille en pixels physiques) ramené à l'image de l'écran
+/// principal (`sw` × `sh`, origine en haut à gauche) ; `None` si la fenêtre n'y est pas.
+fn crop_rect(x: i32, y: i32, w: u32, h: u32, sw: u32, sh: u32) -> Option<(u32, u32, u32, u32)> {
+    let (x0, y0) = (x.max(0) as i64, y.max(0) as i64);
+    let (x1, y1) = ((x as i64 + w as i64).min(sw as i64), (y as i64 + h as i64).min(sh as i64));
+    (x1 - x0 >= 320 && y1 - y0 >= 180).then(|| (x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32))
+}
+
+/// Découpe d'une image RGB.
+fn crop(rgb: &[u8], w: u32, (x, y, cw, ch): (u32, u32, u32, u32)) -> Vec<u8> {
+    let mut out = Vec::with_capacity((cw * ch * 3) as usize);
+    for row in y..y + ch {
+        let start = ((row * w + x) * 3) as usize;
+        out.extend_from_slice(&rgb[start..start + (cw * 3) as usize]);
+    }
+    out
+}
+
+/// JPEG d'une image RGB réduite à `max_w` de large, sous `limit` octets (qualité baissée au besoin).
+fn jpeg_under(rgb: &[u8], w: u32, h: u32, max_w: u32, limit: usize) -> Option<Vec<u8>> {
+    let (tw, th) = if w > max_w { (max_w, ((h as u64 * max_w as u64) / w as u64).max(1) as u32) } else { (w, h) };
+    let small = if (tw, th) == (w, h) { rgb.to_vec() } else { shrink(rgb, w, h, tw, th) };
+    for quality in [82u8, 72, 60, 48] {
+        let mut out = Vec::new();
+        jpeg_encoder::Encoder::new(&mut out, quality).encode(&small, tw as u16, th as u16, jpeg_encoder::ColorType::Rgb).ok()?;
+        if out.len() <= limit { return Some(out); }
+    }
+    None
+}
+
+/// Photo de l'accueil d'iBox pour le mur d'iBox Community : la fenêtre d'iBox telle qu'elle est à
+/// l'écran, en aperçu (JPEG, 1280 points de large, 400 Ko au plus) et en miniature (480 points).
+/// Réponse : taille de l'aperçu (4 octets, petit-boutiste), l'aperçu, puis la miniature.
+#[tauri::command]
+pub async fn home_snapshot(app: AppHandle) -> Result<tauri::ipc::Response, String> {
+    let main = app.get_webview_window("main").ok_or("Fenêtre d'iBox introuvable.")?;
+    if main.is_minimized().unwrap_or(false) || !main.is_visible().unwrap_or(true) { return Err("Affichez iBox à l'écran pour photographier l'accueil.".into()); }
+    let pos = main.inner_position().map_err(|e| e.to_string())?;
+    let size = main.inner_size().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (sw, sh, rgb) = grab_screen().ok_or("Capture de l'écran indisponible.")?;
+        let rect = crop_rect(pos.x, pos.y, size.width, size.height, sw, sh).ok_or("Placez iBox sur l'écran principal pour photographier l'accueil.")?;
+        let shot = crop(&rgb, sw, rect);
+        let preview = jpeg_under(&shot, rect.2, rect.3, 1280, 400 * 1024).ok_or("Aperçu trop lourd.")?;
+        let thumb = jpeg_under(&shot, rect.2, rect.3, 480, 200 * 1024).ok_or("Miniature trop lourde.")?;
+        let mut out = (preview.len() as u32).to_le_bytes().to_vec();
+        out.extend_from_slice(&preview);
+        out.extend_from_slice(&thumb);
+        Ok(tauri::ipc::Response::new(out))
+    }).await.map_err(|_| "Capture interrompue.".to_string())?
+}
+
+#[derive(serde::Deserialize, Default)]
+struct LayoutPost {
+    title: String,
+    games: u32,
+    preview: usize,
+    layout: usize,
+    thumb: usize,
+}
+
+/// Accueil partagé dans le mur : aperçu, description (`home.json` allégé) et miniature à la suite
+/// dans le corps, leurs tailles et le titre en JSON (ASCII) dans l'en-tête `x-post`.
+#[tauri::command]
+pub async fn community_share_layout(request: tauri::ipc::Request<'_>) -> Result<Value, crate::inetbox::Error> {
+    let bad = |m: &str| crate::inetbox::Error::new("INVALID_INPUT", m);
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err(bad("Accueil manquant.")) };
+    let post: LayoutPost = request.headers().get("x-post").and_then(|v| v.to_str().ok())
+        .and_then(|v| serde_json::from_str(v).ok()).ok_or_else(|| bad("Accueil invalide."))?;
+    let title = post.title.trim();
+    if title.is_empty() { return Err(bad("Donnez un nom à votre accueil.")); }
+    // mêmes contrôles que le serveur : deux JPEG et une description de 256 Ko au plus
+    let jpeg = |b: &[u8]| b.len() >= 16 && b.starts_with(&[0xff, 0xd8, 0xff]);
+    if post.preview + post.layout + post.thumb != body.len() || post.layout > 256 * 1024 || post.preview > 400 * 1024 || post.thumb > 256 * 1024 {
+        return Err(bad("Accueil trop lourd pour être partagé."));
+    }
+    let (preview, rest) = body.split_at(post.preview);
+    let thumb = &rest[post.layout..];
+    if !jpeg(preview) || !jpeg(thumb) { return Err(bad("Aperçu invalide.")); }
+    let meta = vec![("title", title.chars().take(60).collect::<String>()), ("games", post.games.min(5000).to_string()),
+        ("preview", post.preview.to_string()), ("layout", post.layout.to_string()), ("thumb", post.thumb.to_string())];
+    let body = body.to_vec();
+    tauri::async_runtime::spawn_blocking(move || crate::inetbox::upload_layout(&meta, body)).await.map_err(|_| bad("Partage interrompu."))?
+}
+
+/// Description d'un accueil partagé dans le mur (JSON), pour l'essayer ou compter ses jeux.
+#[tauri::command]
+pub async fn community_layout(id: String) -> Result<String, crate::inetbox::Error> {
+    tauri::async_runtime::spawn_blocking(move || crate::inetbox::share_layout(&id)).await
+        .map_err(|_| crate::inetbox::Error::new("INTERNAL_ERROR", "Indisponible."))?
+}
+
 /// Image d'un partage (ou sa miniature), lue d'abord dans le cache disque.
 #[tauri::command]
 pub async fn community_media(app: AppHandle, id: String, thumb: Option<bool>) -> Result<tauri::ipc::Response, crate::inetbox::Error> {
@@ -968,6 +1092,28 @@ mod tests {
 
     /// Vraie capture WGC de l'écran principal (demande une session graphique) :
     /// `cargo test --lib capture::tests::ecran_par_wgc -- --ignored --nocapture`
+    #[test]
+    fn la_fenetre_est_decoupee_dans_l_ecran_principal() {
+        assert_eq!(crop_rect(0, 0, 1920, 1080, 1920, 1080), Some((0, 0, 1920, 1080)));
+        // fenêtre qui déborde à gauche et en bas : seule la partie visible est gardée
+        assert_eq!(crop_rect(-8, 100, 1000, 1200, 1920, 1080), Some((0, 100, 992, 980)));
+        // fenêtre sur un autre écran, ou presque entièrement hors champ
+        assert_eq!(crop_rect(1920, 0, 1280, 720, 1920, 1080), None);
+        assert_eq!(crop_rect(1800, 0, 1280, 720, 1920, 1080), None);
+        let rgb: Vec<u8> = (0..4 * 3 * 3).map(|i| i as u8).collect();
+        assert_eq!(crop(&rgb, 4, (1, 1, 2, 1)), vec![15, 16, 17, 18, 19, 20]);
+    }
+
+    #[test]
+    fn l_apercu_d_un_accueil_reste_leger() {
+        let (w, h) = (2560u32, 1440u32);
+        let rgb: Vec<u8> = (0..w * h).flat_map(|i| { let (x, y) = (i % w, i / w); [(x % 251) as u8, (y % 241) as u8, ((x ^ y) % 239) as u8] }).collect();
+        let preview = jpeg_under(&rgb, w, h, 1280, 400 * 1024).expect("aperçu");
+        assert!(preview.starts_with(&[0xff, 0xd8, 0xff]) && preview.len() <= 400 * 1024, "{} octets", preview.len());
+        let thumb = jpeg_under(&rgb, w, h, 480, 200 * 1024).expect("miniature");
+        assert!(thumb.len() < preview.len());
+    }
+
     #[test]
     #[ignore]
     #[cfg(windows)]

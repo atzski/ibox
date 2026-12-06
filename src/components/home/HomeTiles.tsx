@@ -96,7 +96,10 @@ export function useHomeLayout(): { layout: HomeLayout; ready: boolean; save: (l:
  * jaquettes prennent la hauteur de la case (taille libre comprise) : plus grandes dans une case
  * plus haute, et sur plusieurs lignes dès qu'il y a la place, la rangée défilant toujours en largeur.
  */
-export function RowTile({ icon, label, games, empty, fill, action }: { icon: IconName; label: string; games: Game[]; empty?: ReactNode; fill?: number; /** touche discrète à droite du titre (Favoris › Changer l'ordre) */ action?: ReactNode }) {
+/** Événement : ouvrir la fenêtre d'ordre des favoris (outils de la case Favoris, mode Personnaliser). */
+export const ORDER_FAVORITES = "ibox:order-favorites";
+
+export function RowTile({ icon, label, games, empty, fill, action }: { icon: IconName; label: string; games: Game[]; empty?: ReactNode; fill?: number; /** touche discrète à droite du titre */ action?: ReactNode }) {
   // `fill` : au moins ce nombre de jaquettes, et autant que la case en montre sans défiler (écran
   // large) ; sans lui, toute la liste défile
   const [area, box] = useBoxSize<HTMLDivElement>();
@@ -1192,6 +1195,10 @@ function TileTools({ tile, onSize, scale, onScale, onModify, onRemove }: {
         </button>
       ))}
       {tile.type === "showcase" && <CollectionStyleKeys />}
+      {/* Favoris : l'ordre des jeux se règle ici, en personnalisant l'accueil (HomeScreen ouvre la fenêtre) */}
+      {tile.type === "favorites" && (
+        <button data-focusable onClick={() => window.dispatchEvent(new Event(ORDER_FAVORITES))} className="ibox-focusable ibox-key h-9 shrink-0 px-3 text-[0.85rem]">Changer l’ordre</button>
+      )}
       {sizes.length > 1 && sizes.map((z) => (
         <button key={z} data-focusable aria-pressed={tile.size === z && !isFree(tile)} onClick={() => onSize?.(z)} className="ibox-focusable ibox-key h-9 shrink-0 px-3 text-[0.85rem]">
           {TAILLE[z]}

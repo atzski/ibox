@@ -122,7 +122,7 @@ export function PcSettingsPanel() {
             )}
             {c.id === "epic" && native && (
               <>
-                {!c.present && <p className="mt-2 text-sm text-ink-soft">Sélectionnez le dossier Epic qui contient Data\Manifests.</p>}
+                {!c.present && <p className="mt-2 text-sm text-ink-soft">Sélectionnez le dossier Epic qui contient Data\Manifests (ancien lanceur) ou com.epicgames.eglv2 (nouveau lanceur, dans %LOCALAPPDATA%).</p>}
                 <Button className="mt-2" disabled={choosingSteam || pcSync.running} onClick={() => void chooseFolder("epic")}>
                   {c.present ? "Changer le dossier Epic Games" : "Choisir le dossier Epic Games"}
                 </Button>

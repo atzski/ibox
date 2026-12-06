@@ -164,13 +164,13 @@ impl Connector for EpicConnector {
         Capabilities { detect: true, scan_installed: true, owned_library: false, launch: true }
     }
     fn detect(&self) -> (Option<bool>, Option<PathBuf>) {
-        match super::epic::manifests_dir() {
+        match super::epic::detected_dir() {
             Some(p) => (Some(true), Some(p)),
             None => (Some(false), None),
         }
     }
     fn note(&self) -> &'static str {
-        "Jeux installés lus dans les manifestes du lanceur Epic ; lancement par Epic. Jeux possédés jamais installés ici : Epic ne propose pas d'API publique pour les lire."
+        "Jeux installés lus dans les fichiers du lanceur Epic (ancien et nouveau lanceur) ; lancement par Epic. Jeux possédés jamais installés ici : Epic ne propose pas d'API publique pour les lire."
     }
 }
 
