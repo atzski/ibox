@@ -19,6 +19,8 @@ Une archive zip :
 | `home.json` | la description de l'accueil (`HomeShare`) |
 | `art/<numéro>-<logo\|hero\|icon>` | images des collections et des médias (image ou GIF), telles qu'iBox les garde |
 | `wallpaper` | image de fond de l'accueil, si c'est un fichier |
+| `games.json` | choix des jeux, si l'export les joint (voir plus bas) |
+| `games/<n>-<type>`, `games/<n>-manual` | image importée ou PDF importé du jeu `<n>` de `games.json` |
 
 `home.json` reprend les cases (type, taille, place, taille libre, ordre des chaînes), les collections
 posées sur l'accueil (nom, couleur, style, règle, jeux), les cases Jeu et leur apparence (image
@@ -48,6 +50,28 @@ titre**. Les jeux eux-mêmes n'y sont jamais.
   l'accueil (elles existent toujours, « Ajouter » les remet).
 - Les collections sont communes aux profils du PC : celles créées par l'import sont masquées
   d'office sur l'accueil des autres profils.
+
+## Choix des jeux (jaquettes et manuels choisis)
+
+Facultatif, à l'export (« Joindre mes jaquettes et manuels choisis ») comme à l'import (« Prendre
+aussi ses jaquettes et manuels choisis »). Code : `src-tauri/src/game_choices.rs` (liste, archive,
+application), `planGameChoices` dans `homeShare.ts` (correspondance des jeux).
+
+- **Seulement les choix de l'utilisateur** : images épinglées (`media.pinned`, sélecteur) ou de
+  source `user` (fichier, lien) ; manuels importés (`source = 'user'`), choisis dans une recherche
+  (`game_manuals.chosen`, migration 027 : les choix d'avant ne sont pas reconnus) ou refusés
+  (`manual_lookups` `dismissed`). Ce qu'iBox a trouvé seul ne part pas : l'autre appareil le retrouve.
+- **Léger quand c'est possible** : une image d'une base en ligne part par son adresse (hôtes
+  d'images autorisés) et un manuel trouvé chez une source par sa référence (jamais son adresse de
+  téléchargement, qui peut contenir des identifiants). Seuls les fichiers de l'utilisateur sont joints.
+- **À l'import** : un jeu est retrouvé par console et titre, comme les cases Jeu ; un jeu absent
+  est ignoré. Par défaut, une image ou un manuel déjà choisi sur l'appareil est gardé
+  (« Remplacer aussi ceux que j'ai déjà choisis » pour l'écraser). Une image remplacée reste
+  proposée dans « Images du jeu » (« Trouvée par iBox »). Un manuel par référence est recherché de
+  nouveau chez sa source, si elle est activée ici. Bilan affiché à la fin.
+- **Profils d'accueil** : la copie gardée dans les profils ne contient pas ces entrées ; passer
+  d'un profil à l'autre ne touche pas aux jeux. Les sauvegardes automatiques non plus.
+- Le retour « Revenir à mon accueil d'avant » ne défait pas les choix des jeux appliqués.
 
 ## Sécurité d'un fichier reçu
 

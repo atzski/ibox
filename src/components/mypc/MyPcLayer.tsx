@@ -28,7 +28,7 @@ export function MyPcLayer() {
           void useLauncher.getState().play(gameId, game?.title ?? "");
         },
         // appareil du même compte iNetbox : autorisé sans code, mais jamais en silence
-        (device) => notify({ title: tr("Depuis mon PC"), body: tr(`${device} peut maintenant jouer sur ce PC (même compte iNetbox).`), icon: "gamepad", tone: "info" }),
+        (device) => notify({ title: tr("Depuis mon PC"), body: tr(`${device} peut maintenant jouer sur ce PC (même compte iNetbox).`), icon: "remote", tone: "info" }),
       ),
     [],
   );

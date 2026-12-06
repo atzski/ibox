@@ -37,7 +37,7 @@ function useSyncTip() {
           (s) => {
             if (s.dir || s.drive.connected) return;
             notifyState("saves-sync-tip", "1", {
-              icon: "disc",
+              icon: "cloud",
               tone: "info",
               title: "Sauvegarde copiée",
               body: "Retrouvez vos sauvegardes sur votre Steam Deck ou votre autre PC : activez la synchronisation dans Paramètres › Bibliothèque.",

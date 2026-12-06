@@ -63,7 +63,7 @@ export function Popover({ anchor, title, onClose, children, width = "26rem" }: {
 
   useEffect(() => {
     const previous = (anchor.current ?? document.activeElement) as HTMLElement | null;
-    sound.play("open");
+    sound.play("popup");
     const off = input.onBack(() => {
       requestClose();
       return "quiet";

@@ -374,7 +374,7 @@ function CollectionEditor({ collection, games, onClose }: { collection: Collecti
               className="ibox-focusable h-12 min-w-0 flex-1 rounded-full bg-cream-deep px-5 font-bold text-ink [--ring-radius:999px]"
             />
             <button type="button" data-focusable aria-pressed={!style.hideName} aria-label={style.hideName ? "Afficher le nom" : "Masquer le nom"} title={style.hideName ? "Afficher le nom" : "Masquer le nom"} onClick={() => setLocalStyle({ ...style, hideName: !style.hideName })} className="ibox-focusable grid size-12 shrink-0 place-items-center rounded-full bg-cream-deep text-ink [--ring-radius:999px]">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{style.hideName && <path d="M3 3l18 18"/>}</svg>
+              <Icon name={style.hideName ? "eyeOff" : "eye"} size={24} />
             </button>
           </div>
         </div>
@@ -1003,7 +1003,7 @@ function GamesEditor({ collection, onClose }: { collection: Collection; onClose:
     setBusy(id);
     try {
       await setGame(collection.id, id, !members.has(id));
-      sound.play(members.has(id) ? "back" : "select");
+      sound.play(members.has(id) ? "back" : "collectAdd");
     } finally { setBusy(null); }
   };
   return (

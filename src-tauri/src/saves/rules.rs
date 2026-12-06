@@ -581,7 +581,7 @@ pub fn known(g: &GameInfo, path: &Path) -> Option<(Shape, &'static str)> {
 /// Dossiers `mlc01` de Cemu : `mlc_path` de `settings.xml`, sinon `mlc01` du dossier de
 /// données (`portable/` à côté du programme, celui du programme pour Cemu 1.x,
 /// `%APPDATA%\Cemu`, `$XDG_DATA_HOME/Cemu` sous Linux).
-fn cemu_mlc(g: &GameInfo) -> Vec<PathBuf> {
+pub(crate) fn cemu_mlc(g: &GameInfo) -> Vec<PathBuf> {
     let mut data: Vec<PathBuf> = Vec::new();
     let mut configs: Vec<PathBuf> = Vec::new();
     if let Some(d) = g.exe.as_deref().and_then(Path::parent) {

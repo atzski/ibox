@@ -2,7 +2,7 @@ import { SPRING, TWEEN } from "@/motion/tokens";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Avatar } from "@/components/profile/Avatar";
-import { Icon } from "@/components/ui/Icon";
+import { Icon, type IconName } from "@/components/ui/Icon";
 import { relativeDay } from "@/domain/text";
 import { community, moderation, useModeration, QUICK_COMMENTS, REACTIONS, type ReactionKey, type ReactionSummary, type ShareComment } from "@/services/community";
 import { sound } from "@/services/sound";
@@ -11,6 +11,13 @@ import { tr } from "@/i18n";
 import { ReportDialog } from "./Moderation";
 import { MentionField, mentionIds, RichText, useKnownPeople, type Picked } from "./Mentions";
 import { PlayerLink } from "@/components/social/PlayerProfile";
+
+/** dessins iBox des réactions (les émojis restent dans les données : c'est ce que le serveur connaît) */
+const REACTION_ICON: Record<ReactionKey, IconName> = { love: "heartFull", fire: "flame", lol: "laugh", wow: "wow", gg: "trophy", clap: "clap" };
+/** émoji de fin des petits mots tout prêts → dessin affiché sur le bouton (le texte envoyé garde l'émoji) */
+const EMOJI_ICON: Record<string, IconName> = { "🏆": "trophy", "🔥": "flame", "✨": "sparkle", "😂": "laugh", "😮": "wow", "🎮": "gamepad" };
+/** émojis à insérer dans un commentaire, montrés en dessins iBox */
+const INSERTS: [string, IconName][] = [["😄", "smile"], ["🔥", "flame"], ["❤️", "heartFull"], ["🎮", "gamepad"]];
 
 /**
  * Réactions d'un partage. `compact` (carte du fil) : seulement les réactions reçues
@@ -21,7 +28,7 @@ export function ReactionBar({ summary, onReact, compact = false }: {
 }) {
   const [picking, setPicking] = useState(false);
   const pick = (key: ReactionKey) => {
-    sound.play("select");
+    sound.play("reaction");
     onReact(summary.myReaction === key ? null : key);
     setPicking(false);
   };
@@ -49,7 +56,7 @@ export function ReactionBar({ summary, onReact, compact = false }: {
               mine ? "bg-peach-soft text-peach-deep shadow-[inset_0_0_0_2px_#F28A63]" : "bg-cream-deep text-ink hover:bg-white"
             }`}
           >
-            <motion.span key={`${r.key}-${mine}`} initial={mine ? { scale: 1.6, rotate: -12 } : false} animate={{ scale: 1, rotate: 0 }} className="text-[1.05rem] leading-none">{r.emoji}</motion.span>
+            <motion.span key={`${r.key}-${mine}`} initial={mine ? { scale: 1.6, rotate: -12 } : false} animate={{ scale: 1, rotate: 0 }} className="grid place-items-center"><Icon name={REACTION_ICON[r.key]} size={20} /></motion.span>
             {count > 0 && <span className="tabular-nums">{count}</span>}
           </motion.button>
         );
@@ -236,14 +243,20 @@ export function Comments({ shareId, onCount }: { shareId: string; onCount: (n: n
         </AnimatePresence>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
-        {QUICK_COMMENTS.map((q, i) => (
+        {QUICK_COMMENTS.map((q, i) => {
+          // texte traduit sans son émoji final, remplacé par le dessin iBox
+          const said = tr(q, lang);
+          const cut = said.lastIndexOf(" ");
+          const icon = EMOJI_ICON[q.slice(q.lastIndexOf(" ") + 1)];
+          return (
           <motion.button key={q} type="button" data-focusable disabled={busy} onClick={() => void send(tr(q, lang))}
             initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.04 * i }}
             whileHover={{ y: -2 }} whileTap={{ scale: 0.92 }}
-            className="ibox-focusable rounded-full bg-white px-3 py-1 text-[0.8rem] font-bold text-ink shadow-sm disabled:opacity-50 [--ring-radius:999px]">
-            {q}
+            className="ibox-focusable inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[0.8rem] font-bold text-ink shadow-sm disabled:opacity-50 [--ring-radius:999px]">
+            {icon && cut > 0 ? <><span data-no-i18n>{said.slice(0, cut)}</span><Icon name={icon} size={18} /></> : q}
           </motion.button>
-        ))}
+          );
+        })}
       </div>
       <AnimatePresence>
         {replyTo && (
@@ -263,8 +276,8 @@ export function Comments({ shareId, onCount }: { shareId: string; onCount: (n: n
         <div className="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-full bg-white pr-1.5 pl-4 shadow-sm transition-shadow focus-within:shadow-[0_0_0_3px_rgba(74,91,234,0.25)]">
           <MentionField ref={inputRef} value={text} onChange={setText} onPick={(f) => picked.current.set(f.id, f.displayName)} maxLength={300}
             placeholder={replyTo ? "Votre réponse… (@ pour mentionner)" : "Écrire un commentaire sympa… (@ pour mentionner)"} label="Commentaire" />
-          {["😄", "🔥", "❤️", "🎮"].map((e) => (
-            <motion.button key={e} type="button" whileTap={{ scale: 1.35, rotate: -10 }} onClick={() => insert(e)} aria-label={`Insérer ${e}`} className="grid size-8 place-items-center rounded-full text-[1rem] hover:bg-cream-deep">{e}</motion.button>
+          {INSERTS.map(([e, icon]) => (
+            <motion.button key={e} type="button" whileTap={{ scale: 1.35, rotate: -10 }} onClick={() => insert(e)} aria-label={`Insérer ${e}`} className="grid size-8 place-items-center rounded-full hover:bg-cream-deep"><Icon name={icon} size={20} /></motion.button>
           ))}
         </div>
         <motion.button key={sent} type="submit" data-focusable disabled={busy || !text.trim()} aria-label="Envoyer"

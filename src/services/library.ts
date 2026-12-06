@@ -341,7 +341,7 @@ export const useLibrary = create<LibraryState>((set, get) => {
         // .iso dont la console reste à préciser : la question se pose une fois le scan terminé
         void import("./isoQueue").then(({ useIsoQueue }) => useIsoQueue.getState().afterScan(summary.isoNew));
         if (summary.added > 0 || summary.missing > 0 || summary.removed > 0)
-          notify({ icon: "folder", tone: summary.missing ? "warn" : "ok", title: "Collection actualisée", body: [summary.added && `${summary.added} ajouté${summary.added > 1 ? "s" : ""}`, summary.removed && `${summary.removed} retiré${summary.removed > 1 ? "s" : ""}`, summary.missing && `${summary.missing} introuvable${summary.missing > 1 ? "s" : ""}`].filter(Boolean).join(" · "), link: { kind: "library", platformId: "all" } });
+          notify({ icon: "sync", tone: summary.missing ? "warn" : "ok", title: "Collection actualisée", body: [summary.added && `${summary.added} ajouté${summary.added > 1 ? "s" : ""}`, summary.removed && `${summary.removed} retiré${summary.removed > 1 ? "s" : ""}`, summary.missing && `${summary.missing} introuvable${summary.missing > 1 ? "s" : ""}`].filter(Boolean).join(" · "), link: { kind: "library", platformId: "all" } });
         if (summary.added > 0) {
           const { duplicateGroups } = await import("@/components/game/Versions");
           const groups = duplicateGroups(get().realGames).length;
@@ -441,7 +441,7 @@ export function notifyPcWarnings(summaries: Pick<PcSyncSummary, "source" | "warn
   const sources = new Set([...PC_SYNC_SOURCES, ...summaries.map((s) => s.source)]);
   for (const source of sources) {
     const warning = summaries.find((s) => s.source === source && s.warning)?.warning ?? null;
-    notifyState(`pc-store:${source}`, warning, { icon: "lock", tone: "warn", title: "Boutique PC", body: warning ?? undefined, link: { kind: "settings", category: "sources" } });
+    notifyState(`pc-store:${source}`, warning, { icon: "store", tone: "warn", title: "Boutique PC", body: warning ?? undefined, link: { kind: "settings", category: "sources" } });
   }
 }
 

@@ -39,11 +39,14 @@ pub struct ArtSource {
     kinds: Vec<String>,
 }
 
-/// Collection du fichier (`key`) → collection créée ici (`id`).
+/// Collection du fichier (`key`) → collection créée ici (`id`). `kinds` : seulement ces images (collection
+/// d'ici reprise par son nom, qui garde celles qu'elle a déjà) ; absent : toutes.
 #[derive(Deserialize)]
 pub struct ArtTarget {
     key: i64,
     id: i64,
+    #[serde(default)]
+    kinds: Option<Vec<String>>,
 }
 
 #[derive(Serialize)]
@@ -53,6 +56,8 @@ pub struct ShareFile {
     wallpaper: bool,
     shelf: bool,
     music: bool,
+    /// choix des jeux joints (`games.json` relu et vérifié), à faire correspondre par l'interface
+    games: Option<crate::game_choices::Manifest>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -174,7 +179,7 @@ struct Attached<'a> {
     music: Option<&'a Path>,
 }
 
-fn write_archive(folder: &Path, name: &str, manifest: &str, art_dir: &Path, art: &[ArtSource], files: Attached) -> Result<PathBuf, String> {
+fn write_archive(folder: &Path, name: &str, manifest: &str, art_dir: &Path, art: &[ArtSource], files: Attached, games: Option<&crate::game_choices::Collected>) -> Result<PathBuf, String> {
     if manifest.len() as u64 > MANIFEST_MAX {
         return Err("Accueil trop lourd pour être exporté : allégez les images des cases Jeu.".into());
     }
@@ -218,6 +223,9 @@ fn write_archive(folder: &Path, name: &str, manifest: &str, art_dir: &Path, art:
             zip.start_file(format!("{MUSIC}{ext}"), stored).map_err(|e| e.to_string())?;
             zip.write_all(&bytes).map_err(|e| e.to_string())?;
         }
+        if let Some(games) = games {
+            crate::game_choices::write(&mut zip, games)?;
+        }
         zip.finish().map_err(|e| e.to_string())?;
         Ok(())
     };
@@ -257,7 +265,8 @@ fn read_archive(path: &Path) -> Result<ShareFile, String> {
     let wallpaper = zip.by_name(WALLPAPER).is_ok();
     let shelf = zip.by_name(SHELF).is_ok();
     let music = music_entry(&zip).is_some();
-    Ok(ShareFile { manifest, wallpaper, shelf, music })
+    let games = crate::game_choices::read(&mut zip).filter(|m| !m.games.is_empty());
+    Ok(ShareFile { manifest, wallpaper, shelf, music, games })
 }
 
 /// Ce qu'un import tire de l'archive en plus des images des collections.
@@ -275,7 +284,7 @@ fn extract(path: &Path, art_dir: &Path, art: &[ArtTarget], wallpaper: bool, shel
     let mut zip = open_archive(path)?;
     let mut copied = Vec::new();
     for target in art {
-        for kind in KINDS {
+        for kind in KINDS.iter().filter(|k| target.kinds.as_ref().map_or(true, |only| only.iter().any(|o| o.as_str() == **k))) {
             let Some(bytes) = read_entry(&mut zip, &format!("art/{}-{kind}", target.key), ART_MAX)? else { continue };
             if crate::wallpaper::sniff(&bytes).is_none() {
                 continue;
@@ -333,14 +342,16 @@ pub fn home_share_folder(app: tauri::AppHandle) -> Result<String, String> {
 
 /// Écrit l'accueil dans `folder` ; renvoie le chemin du fichier créé.
 #[tauri::command]
-pub async fn home_share_export(app: tauri::AppHandle, folder: String, name: String, manifest: String, art: Vec<ArtSource>, wallpaper: bool, shelf: Option<bool>, music: Option<String>) -> Result<String, String> {
+pub async fn home_share_export(app: tauri::AppHandle, folder: String, name: String, manifest: String, art: Vec<ArtSource>, wallpaper: bool, shelf: Option<bool>, music: Option<String>, games: Option<bool>) -> Result<String, String> {
     let art_dir = art_dir(&app);
+    let choices = if games.unwrap_or(false) { Some(GameSources::of(&app)) } else { None };
     let image = if wallpaper { crate::wallpaper::home_file(&app)? } else { None };
     let shelf = if shelf.unwrap_or(false) { crate::wallpaper::collection_file(&app)? } else { None };
     let sound = music_file(&app, music.as_deref());
     blocking(move || {
         let files = Attached { wallpaper: image.as_deref(), shelf: shelf.as_deref(), music: sound.as_deref() };
-        write_archive(Path::new(&folder), &name, &manifest, &art_dir, &art, files).map(|p| p.to_string_lossy().into_owned())
+        let games = choices.map(|c| c.collect()).transpose()?;
+        write_archive(Path::new(&folder), &name, &manifest, &art_dir, &art, files, games.as_ref()).map(|p| p.to_string_lossy().into_owned())
     })
     .await
 }
@@ -369,7 +380,7 @@ pub async fn home_share_apply(app: tauri::AppHandle, path: String, art: Vec<ArtT
             shelf: if backup.shelf { current_shelf.as_deref() } else { None },
             music: current_music.as_deref(),
         };
-        let saved = write_archive(&backups, &backup.name, &backup.manifest, &art_dir, &backup.art, mine)
+        let saved = write_archive(&backups, &backup.name, &backup.manifest, &art_dir, &backup.art, mine, None)
             .map_err(|e| format!("Sauvegarde de votre accueil impossible, rien n'a été importé : {e}"))?;
         prune(&backups, KEPT_BACKUPS);
         let got = extract(Path::new(&path), &art_dir, &art, wallpaper, shelf.unwrap_or(false), music.unwrap_or(false))?;
@@ -458,6 +469,63 @@ pub fn home_share_reveal(path: String) -> Result<(), String> {
     crate::shell::reveal(p)
 }
 
+// ——— Choix des jeux (images et manuels choisis à la main, `game_choices.rs`) ———
+
+/// Où lire les choix des jeux de ce PC.
+struct GameSources {
+    db: PathBuf,
+    media: PathBuf,
+    manuals: PathBuf,
+}
+
+impl GameSources {
+    fn of(app: &tauri::AppHandle) -> Self {
+        Self {
+            db: app.state::<crate::library::commands::LibraryState>().db_path().to_path_buf(),
+            media: app.state::<crate::metadata::commands::MetadataState>().media.root(),
+            manuals: app.state::<crate::manuals::commands::ManualState>().store().root(),
+        }
+    }
+
+    fn collect(&self) -> Result<crate::game_choices::Collected, String> {
+        let conn = crate::db::open(&self.db).map_err(|e| e.to_string())?;
+        crate::game_choices::collect(&conn, &self.media, &self.manuals).map_err(|e| e.to_string())
+    }
+}
+
+/// Ce qu'un export joindrait si les choix des jeux sont inclus.
+#[tauri::command]
+pub async fn home_share_games_summary(app: tauri::AppHandle) -> Result<crate::game_choices::Summary, String> {
+    let sources = GameSources::of(&app);
+    blocking(move || sources.collect().map(|c| crate::game_choices::summary(&c))).await
+}
+
+/// Applique les choix des jeux d'un accueil reçu aux jeux retrouvés ici (`targets`, trouvés par
+/// l'interface). `replace` : remplacer aussi les images et manuels déjà choisis sur cet appareil.
+#[tauri::command]
+pub async fn home_share_apply_games(
+    app: tauri::AppHandle,
+    path: String,
+    targets: Vec<crate::game_choices::Target>,
+    replace: bool,
+    options: crate::manuals::ManualOptions,
+) -> Result<crate::game_choices::Report, String> {
+    let sources = GameSources::of(&app);
+    let app2 = app.clone();
+    let report = blocking(move || {
+        let conn = crate::db::open(&sources.db).map_err(|e| e.to_string())?;
+        let meta = app2.state::<crate::metadata::commands::MetadataState>();
+        let manuals = app2.state::<crate::manuals::commands::ManualState>();
+        let stores = crate::game_choices::Stores { media: &meta.media, manuals: manuals.store(), http: &meta.http, manual_options: &options };
+        let mut zip = open_archive(Path::new(&path))?;
+        crate::game_choices::apply(&conn, &mut zip, &stores, &targets, replace).map_err(|e| e.to_string())
+    })
+    .await?;
+    use tauri::Emitter;
+    let _ = app.emit("manual://changed", -1);
+    Ok(report)
+}
+
 // ——— Profils d'accueil (« Profils » de la personnalisation) ———
 // Accueils gardés par iBox, un fichier `.ibxhome` chacun, propres au joueur : le sien, ceux reçus
 // d'autres joueurs. Passer de l'un à l'autre est un import (`home_share_apply`).
@@ -515,10 +583,38 @@ pub async fn home_profile_keep(app: tauri::AppHandle, path: String) -> Result<St
         read_archive(src)?;
         let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("Accueil");
         let dest = free_path(&dir, &file_stem(stem));
-        fs::copy(src, &dest).map_err(|e| e.to_string())?;
+        copy_without_games(src, &dest)?;
         Ok(dest.to_string_lossy().into_owned())
     })
     .await
+}
+
+/// Copie un accueil reçu dans les profils, sans les choix des jeux (`games.json`, images et PDF
+/// joints) : ils sont appliqués une fois à l'import, un profil n'a pas à garder des centaines de Mo.
+fn copy_without_games(src: &Path, dest: &Path) -> Result<(), String> {
+    let mut zip = open_archive(src)?;
+    let has_games = zip.file_names().any(|n| n.is_ok_and(|n| crate::game_choices::is_entry(&n)));
+    if !has_games {
+        return fs::copy(src, dest).map(|_| ()).map_err(|e| e.to_string());
+    }
+    let tmp = dest.with_extension(format!("{EXT}.part"));
+    let mut build = || -> Result<(), String> {
+        let mut out = zip::ZipWriter::new(fs::File::create(&tmp).map_err(|e| e.to_string())?);
+        for i in 0..zip.len() {
+            let entry = zip.by_index_raw(i).map_err(|e| e.to_string())?;
+            if crate::game_choices::is_entry(&entry.name().map_err(|e| e.to_string())?) {
+                continue;
+            }
+            out.raw_copy_file(entry).map_err(|e| e.to_string())?;
+        }
+        out.finish().map_err(|e| e.to_string())?;
+        Ok(())
+    };
+    if let Err(e) = build().and_then(|_| fs::rename(&tmp, dest).map_err(|e| e.to_string())) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Supprime un profil d'accueil (seulement un fichier du dossier des profils).
@@ -587,10 +683,10 @@ mod tests {
         fs::write(&song, b"OggS\x00son").unwrap();
         let out = tmp.path().join("exports");
 
-        let file = write_archive(&out, "Mon accueil", "{\"format\":1}", &art, &[source(4, &["logo", "hero"]), source(7, &["icon", "hero"]), source(9, &["logo"])], Attached { wallpaper: Some(&wall), shelf: Some(&shelf), music: Some(&song) }).unwrap();
+        let file = write_archive(&out, "Mon accueil", "{\"format\":1}", &art, &[source(4, &["logo", "hero"]), source(7, &["icon", "hero"]), source(9, &["logo"])], Attached { wallpaper: Some(&wall), shelf: Some(&shelf), music: Some(&song) }, None).unwrap();
         assert_eq!(file.file_name().unwrap(), "Mon accueil.ibxhome");
         // un second export du même nom n'écrase pas le premier
-        let again = write_archive(&out, "Mon accueil", "{}", &art, &[], Attached::default()).unwrap();
+        let again = write_archive(&out, "Mon accueil", "{}", &art, &[], Attached::default(), None).unwrap();
         assert_eq!(again.file_name().unwrap(), "Mon accueil (2).ibxhome");
         assert!(!out.join("Mon accueil.ibxhome.part").exists());
 
@@ -603,7 +699,7 @@ mod tests {
         assert!(!read_archive(&again).unwrap().music);
 
         let here = tmp.path().join("ici");
-        let got = extract(&file, &here, &[ArtTarget { key: 4, id: 20 }, ArtTarget { key: 7, id: 21 }, ArtTarget { key: 9, id: 22 }], true, true, true).unwrap();
+        let got = extract(&file, &here, &[ArtTarget { key: 4, id: 20, kinds: None }, ArtTarget { key: 7, id: 21, kinds: Some(vec!["icon".into()]) }, ArtTarget { key: 9, id: 22, kinds: None }], true, true, true).unwrap();
         let (copied, image) = (got.art, got.wallpaper);
         assert_eq!(got.music, Some(("ogg".to_string(), b"OggS\x00son".to_vec())));
         assert_eq!(copied, vec!["20-logo".to_string(), "21-icon".to_string()]);
@@ -614,6 +710,9 @@ mod tests {
         // fond et musique non demandés : ils ne sont pas lus
         let skipped = extract(&file, &here, &[], false, false, false).unwrap();
         assert!(skipped.wallpaper.is_none() && skipped.shelf.is_none() && skipped.music.is_none());
+        // collection reprise : seulement les images demandées (son logo à elle reste)
+        let only = extract(&file, &here, &[ArtTarget { key: 4, id: 30, kinds: Some(vec!["hero".into()]) }], false, false, false).unwrap();
+        assert!(only.art.is_empty() && !here.join("30-logo").exists());
     }
 
     #[test]
@@ -648,7 +747,7 @@ mod tests {
         zip.write_all(b"MZ programme").unwrap();
         zip.finish().unwrap();
         let here = tmp.path().join("ici");
-        let got = extract(&file, &here, &[ArtTarget { key: 1, id: 5 }], true, true, true).unwrap();
+        let got = extract(&file, &here, &[ArtTarget { key: 1, id: 5, kinds: None }], true, true, true).unwrap();
         assert!(got.art.is_empty());
         assert!(got.wallpaper.is_none());
         assert!(got.music.is_none());
@@ -661,7 +760,7 @@ mod tests {
         let dir = tmp.path().join("backups");
         let art = tmp.path().join("art");
         for n in 1..=7 {
-            let file = write_archive(&dir, &format!("Sauvegarde {n}"), "{}", &art, &[], Attached::default()).unwrap();
+            let file = write_archive(&dir, &format!("Sauvegarde {n}"), "{}", &art, &[], Attached::default(), None).unwrap();
             // dates de modification distinctes, de la plus ancienne (1) à la plus récente (7)
             let when = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + n * 60);
             fs::File::options().write(true).open(&file).unwrap().set_modified(when).unwrap();
@@ -689,5 +788,24 @@ mod tests {
         save_before(&dir, "{\"at\":2}", None, None).unwrap();
         assert!(kept_wallpaper(&dir).is_none());
         assert_eq!(fs::read_to_string(dir.join(BEFORE)).unwrap(), "{\"at\":2}");
+    }
+
+    #[test]
+    fn profil_garde_sans_les_choix_des_jeux() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.ibxhome");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&src).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        for name in [MANIFEST, "art/1-logo", crate::game_choices::ENTRY, "games/0-manual"] {
+            zip.start_file(name, o).unwrap();
+            zip.write_all(b"x").unwrap();
+        }
+        zip.finish().unwrap();
+        let dest = dir.path().join("b.ibxhome");
+        copy_without_games(&src, &dest).unwrap();
+        let kept = open_archive(&dest).unwrap();
+        let mut names: Vec<_> = kept.file_names().map(|n| n.unwrap().to_string()).collect();
+        names.sort();
+        assert_eq!(names, ["art/1-logo", MANIFEST]);
     }
 }

@@ -12,7 +12,11 @@ import { tr } from "@/i18n";
 import { Button } from "@/components/ui/Button";
 import { Modal, MODAL_ACTIONS } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
-import { chooseShareFolder, exportHome, homeBackups, homeBefore, openHome, restoreHome, revealExport, shareFolder, type OpenedHome } from "@/services/homeShareIO";
+import {
+  applyGameChoices, chooseShareFolder, exportHome, gameChoicesSummary, homeBackups, homeBefore, openHome, restoreHome, revealExport, shareFolder,
+  type GameChoicesReport, type GameChoicesSummary, type OpenedHome,
+} from "@/services/homeShareIO";
+import { formatBytes } from "@/services/metadata";
 import type { HomeBefore } from "@/services/homeShare";
 import { importAsProfile } from "@/services/homeProfiles";
 import { HomeProfilesSection } from "./HomeProfilesSection";
@@ -51,6 +55,12 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
   // ce que l'import remplace en plus de l'accueil
   const [takeLook, setTakeLook] = useState(true);
   const [takeMusic, setTakeMusic] = useState(true);
+  // images et manuels choisis à la main pour chaque jeu
+  const [takeGames, setTakeGames] = useState(true);
+  const [replaceGames, setReplaceGames] = useState(false);
+  const [gamesReport, setGamesReport] = useState<GameChoicesReport | null>(null);
+  const [choices, setChoices] = useState<GameChoicesSummary | null>(null);
+  const [withGames, setWithGames] = useState(false);
   const [busy, setBusy] = useState(false);
   /** une action de la liste des profils est en cours */
   const [profileBusy, setProfileBusy] = useState(false);
@@ -61,6 +71,7 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
     shareFolder().then((f) => live && setFolder(f), () => undefined);
     homeBefore().then((b) => live && setBefore(b), () => undefined);
     homeBackups().then((b) => live && setBackups(b), () => undefined);
+    gameChoicesSummary().then((c) => live && setChoices(c), () => undefined);
     return () => { live = false; };
   }, []);
 
@@ -74,8 +85,27 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
     finally { setBusy(false); }
   };
 
+  if (gamesReport) {
+    const r = gamesReport;
+    return (
+      <Modal title="Accueil importé" onClose={onReplaced} width="32rem">
+        <ul className="flex flex-col gap-1.5 text-[0.95rem] font-semibold text-ink">
+          <li>{`Jeux mis à jour : ${r.games}`}</li>
+          {r.images > 0 && <li>{`Images appliquées : ${r.images}`}</li>}
+          {r.manuals > 0 && <li>{`Manuels appliqués : ${r.manuals}`}</li>}
+          {r.kept > 0 && <li>{`Gardés parce que vous aviez déjà fait votre choix : ${r.kept}`}</li>}
+          {r.failed > 0 && <li>{`Introuvables ou illisibles : ${r.failed}`}</li>}
+        </ul>
+        <div className={MODAL_ACTIONS}>
+          <Button variant="primary" autoFocusScreen onClick={onReplaced}>OK</Button>
+        </div>
+      </Modal>
+    );
+  }
+
   if (opened) {
     const { share, summary } = opened.plan;
+    const games = opened.games;
     return (
       <Modal title="Importer cet accueil ?" onClose={() => setOpened(null)} width="34rem" locked={busy}>
         <p className="font-display text-[1.2rem] font-semibold text-ink" data-no-i18n>{share.name}</p>
@@ -96,8 +126,9 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
           {summary.music !== undefined && (summary.music
             ? <li>{`Musique des menus : ${summary.music}`}</li>
             : <li>Musique des menus : incluse</li>)}
+          {games && <li>{`Jaquettes et manuels choisis : ${games.targets.length} jeux sur ${games.total} dans votre bibliothèque`}</li>}
         </ul>
-        {(summary.look || summary.music !== undefined) && (
+        {(summary.look || summary.music !== undefined || !!games?.targets.length) && (
           <div className="mt-3 flex flex-col gap-2 rounded-2xl bg-cream-deep px-4 py-3">
             {summary.look && (
               <div className="flex items-center justify-between gap-3">
@@ -109,6 +140,18 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[0.92rem] font-bold text-ink">Prendre aussi sa musique des menus</span>
                 <Switch checked={takeMusic} onChange={setTakeMusic} label="Prendre aussi sa musique des menus" disabled={busy} />
+              </div>
+            )}
+            {!!games?.targets.length && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[0.92rem] font-bold text-ink">Prendre aussi ses jaquettes et manuels choisis</span>
+                <Switch checked={takeGames} onChange={setTakeGames} label="Prendre aussi ses jaquettes et manuels choisis" disabled={busy} />
+              </div>
+            )}
+            {!!games?.targets.length && takeGames && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[0.92rem] font-bold text-ink">Remplacer aussi ceux que j'ai déjà choisis</span>
+                <Switch checked={replaceGames} onChange={setReplaceGames} label="Remplacer aussi ceux que j'ai déjà choisis" disabled={busy} />
               </div>
             )}
           </div>
@@ -130,7 +173,14 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
         {error && <p role="alert" className="mt-2 text-[0.9rem] font-bold text-peach-deep">{error}</p>}
         <div className={MODAL_ACTIONS}>
           <Button variant="ghost" autoFocusScreen disabled={busy} onClick={() => setOpened(null)}>Annuler</Button>
-          <Button variant="primary" icon="check" disabled={busy} cue={null} onClick={() => void run(async () => { await importAsProfile(opened, layout, { look: takeLook, music: takeMusic }); saved("Accueil importé"); onReplaced(); })}>
+          <Button variant="primary" icon="check" disabled={busy} cue={null} onClick={() => void run(async () => {
+            await importAsProfile(opened, layout, { look: takeLook, music: takeMusic });
+            saved("Accueil importé");
+            if (!takeGames || !games?.targets.length) { onReplaced(); return; }
+            // l'accueil est déjà importé : une erreur ici n'annule rien, elle s'affiche dans le bilan
+            const report = await applyGameChoices(opened, replaceGames).catch(() => ({ games: 0, images: 0, manuals: 0, kept: 0, failed: games.images + games.manuals }));
+            if (report) setGamesReport(report); else onReplaced();
+          })}>
             {busy ? "Import en cours…" : "Remplacer mon accueil"}
           </Button>
         </div>
@@ -168,9 +218,22 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
           <p className="min-w-0 flex-1 truncate rounded-2xl bg-cream-deep px-4 py-2.5 text-[0.85rem] font-semibold text-ink-soft" title={folder} data-no-i18n>{folder || "…"}</p>
           <Button size="md" icon="folder" disabled={busy} onClick={() => void run(async () => { const f = await chooseShareFolder(folder); if (f) { setFolder(f); setExported(null); } })}>Changer…</Button>
         </div>
+        {!!choices?.games && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-cream-deep px-4 py-3">
+            <span className="min-w-0">
+              <span className="block text-[0.92rem] font-bold text-ink">Joindre mes jaquettes et manuels choisis</span>
+              <span className="block text-[0.82rem] font-semibold text-ink-soft">
+                {choices.bytes > 0
+                  ? `${choices.games} jeux : ${choices.images} images, ${choices.manuals} manuels (fichiers joints : ${formatBytes(choices.bytes)})`
+                  : `${choices.games} jeux : ${choices.images} images, ${choices.manuals} manuels`}
+              </span>
+            </span>
+            <Switch checked={withGames} onChange={(v) => { setWithGames(v); setExported(null); }} label="Joindre mes jaquettes et manuels choisis" disabled={busy} />
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="primary" icon="download" disabled={busy || !folder} cue={null}
-            onClick={() => void run(async () => { setExported(await exportHome(layout, name.trim() || tr(`Accueil de ${profile}`), folder)); saved("Accueil exporté"); })}>
+            onClick={() => void run(async () => { setExported(await exportHome(layout, name.trim() || tr(`Accueil de ${profile}`), folder, withGames && !!choices?.games)); saved("Accueil exporté"); })}>
             Exporter
           </Button>
           {exported && (

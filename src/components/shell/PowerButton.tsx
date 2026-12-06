@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
-import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useReducedMotion } from "@/app/shellState";
@@ -13,6 +12,7 @@ import { useSettings } from "@/services/settings";
 import { shellApi } from "@/services/shell";
 import { usePlatform } from "@/services/platform";
 import { useCapability } from "@/services/capabilities";
+import { BrandIcon } from "@/components/ui/BrandIcon";
 
 /**
  * Extinction d'iBox après confirmation, avec un court fondu (musique et écran) comme une console
@@ -28,7 +28,7 @@ export function usePowerOff(): { available: boolean; request: () => void; node: 
   const shutdown = () => {
     setAsking(false);
     setClosing(true);
-    sound.play("close");
+    sound.play("shutdown");
     music.setSuspended(true);
     window.setTimeout(() => void quitApp(), reduced ? 0 : 650);
   };
@@ -85,9 +85,9 @@ export function PowerButton() {
         aria-label="Éteindre iBox"
         title="Éteindre iBox"
         onClick={power.request}
-        className="ibox-focusable ibox-key grid h-11 w-11 place-items-center"
+        className="ibox-focusable ibox-key grid h-[3.125rem] w-[3.125rem] place-items-center"
       >
-        <Icon name="power" size="1.3em" />
+        <BrandIcon name="power" size="2.1rem" />
       </button>
       {power.node}
     </>
@@ -141,9 +141,9 @@ export function MinimizeButton() {
         aria-label="Réduire iBox"
         title="Réduire iBox"
         onClick={minimize}
-        className="ibox-focusable ibox-key grid h-11 w-11 place-items-center"
+        className="ibox-focusable ibox-key grid h-[3.125rem] w-[3.125rem] place-items-center"
       >
-        <Icon name="minus" size="1.3em" />
+        <BrandIcon name="minimize" size="2.1rem" />
       </button>
       {phase !== "idle" &&
         createPortal(

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { IconName } from "@/components/ui/Icon";
 import type { AppLink } from "./links";
+import type { SoundCue } from "./sound";
 
 /**
  * Centre de notifications d'iBox : ce qui s'est passé en arrière-plan
@@ -24,6 +25,8 @@ export interface Notice {
   image?: string;
   /** Sujet durable (avertissement d'une boutique…) : une seule notification par sujet, remplacée quand il change. */
   key?: string;
+  /** Son d'arrivée, quand la notification a le sien (succès rare…). */
+  cue?: SoundCue;
 }
 
 /** Destination d'une notification (anciennes notifications « update » comprises). */
@@ -121,7 +124,7 @@ export const notify = (n: Omit<Notice, "id" | "at" | "read">) => {
   // un signal discret dans iBox (fenêtre cachée : la carte en bas à droite joue le sien). Android,
   // iBox derrière un émulateur : rien par-dessus le jeu, la notification d'Android a son propre son
   if (quiet) return;
-  if (!hiddenOnAndroid()) void import("./sound").then(({ sound }) => sound.play(linkOf(n)?.kind === "achievements" ? "success" : "notify")).catch(() => undefined);
+  if (!hiddenOnAndroid()) void import("./sound").then(({ sound }) => sound.play(n.cue ?? (linkOf(n)?.kind === "achievements" ? "achievement" : n.tone === "warn" ? "warn" : "notify"))).catch(() => undefined);
   forwardToScreen(n);
 };
 

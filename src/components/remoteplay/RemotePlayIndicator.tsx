@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { sound } from "@/services/sound";
 import { remotePlayApi, type HostStats, type PadDriver } from "@/services/remotePlay";
 import { attachRemotePlayOnline, onlineApi, pathLabel, useRemotePlayOnline } from "@/services/remotePlayOnline";
 
@@ -58,6 +59,12 @@ export function RemotePlayIndicator() {
   };
 
   const live = !!stats?.connected;
+  // l'invité vient d'arriver : un petit carillon d'accueil
+  const wasLive = useRef(false);
+  useEffect(() => {
+    if (live && !wasLive.current) sound.play("remoteJoin");
+    wasLive.current = live;
+  }, [live]);
   const text = status?.stage === "inviting" ? "En attente de" : live ? "Partage en cours avec" : "Connexion avec";
   const needsDriver = driver !== null && !driver.installed;
 

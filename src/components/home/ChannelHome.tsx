@@ -554,7 +554,7 @@ function Dock({ onSettings, onSearch, onCustomize, onCommunity, editing }: { onS
           <div className="ibox-dock-date" data-no-i18n>{date}</div>
         </div>
         <div className="flex items-center justify-end">
-          <DockButton big label="Communauté" onClick={onCommunity} art={mailArt ?? roundArt}>
+          <DockButton big label="iBox Community" onClick={onCommunity} art={mailArt ?? roundArt}>
             {mailIcon ? <PackMask src={mailIcon} className="ibox-dock-mail" /> : !mailArt && <Icon name="chat" size="1.9em" />}
           </DockButton>
         </div>

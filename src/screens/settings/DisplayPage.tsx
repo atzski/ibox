@@ -14,7 +14,7 @@ import { PLATFORMS, sortPlatformsByBrand } from "@/domain/platforms";
 import type { Game, Platform } from "@/domain/types";
 import { usePlatformArt, usePlatformArtStore } from "@/services/platformArt";
 import { hasMedia, useMediaUrl } from "@/art/useMediaUrl";
-import { APP_THEMES, effectiveTheme, PALETTES } from "@/theme/appThemes";
+import { APP_THEMES, effectiveTheme, paletteId, PALETTES } from "@/theme/appThemes";
 import { BACKDROP_STEPS, nearestStep } from "@/theme/backdropMix";
 import { wallpaperApi } from "@/services/wallpaper";
 import { installPack, removePack, switchPack, usePackLibrary, useThemePack, refreshPacks, type InstalledPack } from "@/services/themePack";
@@ -286,7 +286,7 @@ function ThemePacksGroup() {
       setBusy(false);
     }
   };
-  const palette = PALETTES.find((t) => t.id === (s.themePack ? s.paletteBeforePack : s.appTheme)) ?? APP_THEMES[0];
+  const palette = PALETTES.find((t) => t.id === paletteId((s.themePack ? s.paletteBeforePack : s.appTheme) ?? "ibox")) ?? APP_THEMES[0];
   return (
     <Group title="Thème" icon="image">
       <p className="mb-3 text-[0.82rem] font-semibold text-ink-soft">

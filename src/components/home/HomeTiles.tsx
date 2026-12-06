@@ -793,7 +793,7 @@ export function useHomeEditor({ editing, onEditingChange, nudge, aim: aimAt, lan
                 animate={{ scale: 1, opacity: 1 }}
                 transition={SPRING.snappy}
                 data-no-i18n
-                className="rounded-full bg-[var(--brand)] px-3.5 py-1 font-display text-[1.05rem] font-semibold text-white tabular-nums shadow-[0_3px_0_color-mix(in_srgb,var(--key-line)_35%,transparent)]"
+                className="rounded-full bg-[var(--brand)] px-3.5 py-1 font-display text-[1.05rem] font-semibold text-[var(--brand-on)] tabular-nums shadow-[0_3px_0_color-mix(in_srgb,var(--key-line)_35%,transparent)]"
               >
                 {resizing.w} × {resizing.h}
               </motion.span>
@@ -1187,17 +1187,17 @@ function TileTools({ tile, onSize, scale, onScale, onModify, onRemove }: {
       style={outside && shift ? { marginLeft: shift } : undefined}
     >
       {onScale && IMAGE_SCALES.map((s) => (
-        <button key={s} data-focusable aria-pressed={scale === s} aria-label={`Taille de l'image : ${TAILLE[SCALE_SIZE[s]].toLowerCase()}`} onClick={() => onScale(s)} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">
+        <button key={s} data-focusable aria-pressed={scale === s} aria-label={`Taille de l'image : ${TAILLE[SCALE_SIZE[s]].toLowerCase()}`} onClick={() => onScale(s)} className="ibox-focusable ibox-key h-9 shrink-0 px-3 text-[0.85rem]">
           {TAILLE[SCALE_SIZE[s]]}
         </button>
       ))}
       {tile.type === "showcase" && <CollectionStyleKeys />}
       {sizes.length > 1 && sizes.map((z) => (
-        <button key={z} data-focusable aria-pressed={tile.size === z && !isFree(tile)} onClick={() => onSize?.(z)} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">
+        <button key={z} data-focusable aria-pressed={tile.size === z && !isFree(tile)} onClick={() => onSize?.(z)} className="ibox-focusable ibox-key h-9 shrink-0 px-3 text-[0.85rem]">
           {TAILLE[z]}
         </button>
       ))}
-      {onModify && <button data-focusable onClick={onModify} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">Modifier</button>}
+      {onModify && <button data-focusable onClick={onModify} className="ibox-focusable ibox-key h-9 shrink-0 px-3 text-[0.85rem]">Modifier</button>}
       <ToolKey icon="x" label="Retirer de l'accueil" danger onClick={onRemove} />
     </div>
   );
@@ -1216,8 +1216,8 @@ function CollectionStyleKeys() {
   };
   return (
     <>
-      <button data-focusable aria-pressed={style === "vitrine"} onClick={() => pick("vitrine")} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">Vitrine 3D</button>
-      <button data-focusable aria-pressed={style === "shelves"} onClick={() => pick("shelves")} className="ibox-focusable ibox-key h-9 px-3 text-[0.85rem]">Étagères</button>
+      <button data-focusable aria-pressed={style === "vitrine"} onClick={() => pick("vitrine")} className="ibox-focusable ibox-key h-9 shrink-0 px-3 text-[0.85rem]">Vitrine 3D</button>
+      <button data-focusable aria-pressed={style === "shelves"} onClick={() => pick("shelves")} className="ibox-focusable ibox-key h-9 shrink-0 px-3 text-[0.85rem]">Étagères</button>
       {style === "shelves" && <CollectionImageKey />}
       <span aria-hidden className="mx-0.5 w-px self-stretch bg-[color-mix(in_srgb,var(--key-line)_25%,transparent)]" />
     </>

@@ -21,9 +21,9 @@ import { useLastPlayed } from "@/components/profile/LastPlayed";
 import { useLibrary } from "@/services/library";
 import { useNav } from "@/app/navigation";
 import { getPlatform } from "@/domain/platforms";
-import { DoNotDisturbToggle, PresencePicker, GameShareToggle, StatusDot, STATUS_COLOR, friendState } from "@/components/social/Presence";
+import { PresencePicker, StatusDot, STATUS_COLOR, friendState } from "@/components/social/Presence";
 import { sound } from "@/services/sound";
-import { ActivityView, ChatView, LibraryShareToggle, ProfileView } from "@/components/social/FriendViews";
+import { ActivityView, ChatView, GamesShareTile, ProfileView } from "@/components/social/FriendViews";
 import { GroupAvatar, GroupChatView, GroupRow, NewGroupView } from "@/components/social/GroupViews";
 import { useGroups } from "@/services/groups";
 import type { FriendsTarget } from "@/services/social";
@@ -77,7 +77,7 @@ export function FriendsButton() {
           if (!open) setTarget(null);
           setOpen((v) => !v);
         }}
-        className={`ibox-focusable ibox-key relative flex h-11 items-center justify-center gap-2 ${shown.length ? (extra > 0 ? "pr-1.5 pl-3.5" : "px-1.5") : "w-11"}`}
+        className={`ibox-focusable ibox-key relative flex h-[3.125rem] items-center justify-center gap-2 ${shown.length ? (extra > 0 ? "pr-1.5 pl-3.5" : "px-1.5") : "w-[3.125rem]"}`}
       >
         {shown.length > 0 ? (
           <>
@@ -100,7 +100,7 @@ export function FriendsButton() {
           </>
         ) : (
           <>
-            <FriendsGlyph size={22} />
+            <FriendsGlyph size="2.1rem" />
           </>
         )}
         {incoming > 0 && (
@@ -315,10 +315,9 @@ function ListView({ connected, incoming, onAdd, onRequests, onActivity, onProfil
         <MyGame />
         <div className="mt-3 rounded-[1.3rem] bg-white p-2">
           <PresencePicker wide />
-          <div className={`mt-2 grid gap-2 ${social.socialSupported ? "grid-cols-3" : "grid-cols-2"}`}>
-            <GameShareToggle tile />
-            <LibraryShareToggle tile />
-            <DoNotDisturbToggle tile />
+          {/* partie en cours et bibliothèque : un seul réglage « Mes jeux » */}
+          <div className="mt-2 grid">
+            <GamesShareTile />
           </div>
         </div>
       </div>
@@ -763,15 +762,8 @@ function RoundIcon({ icon, label, onClick }: { icon: IconName; label: string; on
 }
 
 /** Deux silhouettes : pictogramme « amis ». */
-function FriendsGlyph({ size = 20 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle className="ibox-facet" cx="9" cy="8.6" r="3.3" />
-      <circle cx="9" cy="8.6" r="3.3" />
-      <path d="M3.4 19.4a5.6 5.6 0 0 1 11.2 0z" />
-      <path d="M16.2 6.2a2.8 2.8 0 1 1 0 5.4M17.4 14.2a4.6 4.6 0 0 1 3.4 5.2" />
-    </svg>
-  );
+function FriendsGlyph({ size = 20 }: { size?: number | string }) {
+  return <Icon name="friends" size={size} />;
 }
 
 /** Moi en jeu : le jeu lancé depuis iBox, avec son logo (ou sa jaquette). */

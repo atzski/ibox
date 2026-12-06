@@ -5,7 +5,9 @@ import { interfaceAsleep } from "@/services/attention";
 import { SPRING } from "@/motion/tokens";
 import { Achievements } from "@/components/game/Achievements";
 import { JinglePicker } from "@/components/game/JinglePicker";
-import { PlayJournalChip } from "@/components/game/PlayJournal";
+import { GameAddons } from "@/components/game/GameAddons";
+import { isTauri } from "@/services/native";
+import { PlayJournalFact } from "@/components/game/PlayJournal";
 import { VersionPicker, VersionsModal, familyOf, preferredVersion, versionLabel } from "@/components/game/Versions";
 import { Popover } from "@/components/ui/Popover";
 import { useIconTip } from "@/components/ui/IconBar";
@@ -36,7 +38,6 @@ import { Button, Segmented } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { UninstallModal } from "@/components/library/UninstallModal";
 import { MediaModal } from "@/components/library/MediaModal";
-import { CollectionsModal } from "@/components/extras/CollectionsModal";
 import { SavesPanel } from "@/components/extras/SavesPanel";
 import { PlayControls } from "@/components/library/PlayControls";
 import { GameSmartConfig } from "@/components/smartconfig/GameSmartConfig";
@@ -97,7 +98,6 @@ function GameSheet({ game }: { game: Game }) {
   const [view, setView] = useState<ShownSide>("front");
   const [correcting, setCorrecting] = useState(false);
   const [editingMedia, setEditingMedia] = useState(false);
-  const [collecting, setCollecting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uninstalling, setUninstalling] = useState(false);
   const [versioning, setVersioning] = useState(false);
@@ -202,7 +202,10 @@ function GameSheet({ game }: { game: Game }) {
       sound.play(closeCue);
       return "quiet";
     }
-    return false;
+    // on referme la fiche du jeu
+    if (!useNav.getState().back()) return false;
+    sound.play("sheetClose");
+    return "quiet";
   });
 
   // Synchronise l'état des boutons de face après une rotation libre
@@ -222,8 +225,8 @@ function GameSheet({ game }: { game: Game }) {
         data-clear={clearSheet || undefined}
       >
         <div className="flex items-center justify-between gap-3">
-          <span className="inline-flex w-fit items-center gap-1.5 text-[0.88rem] font-bold text-ink-soft">
-            <PlatformGlyph glyph={platform.glyph} size={16} strokeWidth={3} />
+          <span className="inline-flex w-fit items-center gap-2.5 text-[1.05rem] font-bold text-ink-soft">
+            <PlatformGlyph glyph={platform.glyph} size={30} strokeWidth={3} />
             {platform.name}
             {game.isDemo && <span className="font-semibold">· démo</span>}
           </span>
@@ -250,22 +253,19 @@ function GameSheet({ game }: { game: Game }) {
           </Notice>
         )}
 
-        {/* même ordre que la fiche PC : titre, amis, jingle, studio, puis les repères du jeu */}
+        {/* même ordre que la fiche PC : titre, amis, puis les repères du jeu */}
         <GameTitle game={game} />
         <FriendsWithGame title={game.title} platformId={game.platformId} />
-        <JinglePicker dbId={game.dbId} title={game.title} />
-        <Studio game={game} />
         <FactStrip
           facts={[
             { icon: "clock", label: "Temps de jeu", value: (game.playSeconds ?? 0) > 0 ? formatPlayTime(game.playSeconds!) : game.dbId !== undefined ? "Pas encore joué" : undefined },
             { icon: "play", label: "Dernière partie", value: game.lastPlayedAt ? relativeDay(game.lastPlayedAt) : undefined },
-            { icon: "sparkle", label: "Année", value: game.year },
-            { icon: "grid", label: "Genre", value: game.genre },
-            { icon: "user", label: "Joueurs", value: game.players },
           ]}
           // le détail des parties lancées depuis iBox, au bout des repères
-          extra={<PlayJournalChip game={game} />}
+          extra={<PlayJournalFact game={game} />}
         />
+        {/* mises à jour et DLC Wii U / Switch rattachés au jeu, à installer dans l'émulateur */}
+        <GameAddons game={game} />
 
         {/* actions : même rangées que la fiche PC (pastilles, Jouer, outils), rien ne se déplie */}
         <div className="mt-auto pt-5">
@@ -300,7 +300,6 @@ function GameSheet({ game }: { game: Game }) {
               game={game}
               onUninstall={!version.missing && version.dbId !== undefined ? () => setUninstalling(true) : undefined}
               versions={game.variants?.length ? game.variants.length + 1 : undefined}
-              onCollections={() => setCollecting(true)}
               onSaves={() => setSaving(true)}
               onImages={() => setEditingMedia(true)}
               onVersions={() => setVersioning(true)}
@@ -324,7 +323,6 @@ function GameSheet({ game }: { game: Game }) {
         </div>
         {correcting && <CorrectionModal game={game} onClose={() => setCorrecting(false)} />}
         {editingMedia && <MediaModal game={game} onClose={() => setEditingMedia(false)} />}
-        {collecting && <CollectionsModal game={game} onClose={() => setCollecting(false)} />}
         {saving && game.dbId !== undefined && <SavesPanel gameId={game.dbId} title={game.title} onClose={() => setSaving(false)} />}
         {versioning && <VersionsModal game={game} onClose={() => setVersioning(false)} />}
         {uninstalling && <UninstallModal game={version} onClose={() => setUninstalling(false)} />}
@@ -477,18 +475,19 @@ export function ClearSheetKey() {
 }
 
 /** Studio du jeu (développeur · éditeur), sous le titre ; rien s'il est inconnu. */
-export function Studio({ game }: { game: Game }) {
-  const names = [game.developer, game.publisher].filter((v, i, a): v is string => !!v && a.indexOf(v) === i);
-  if (names.length === 0) return null;
-  return <p className="mt-1 text-[1rem] font-bold text-ink-soft">{names.join(" · ")}</p>;
-}
-
 /** Favori : la touche étoile, toujours juste à droite de « Jouer » (jaune : c'est son sens). */
 export function FavoriteKey({ favorite, onToggle }: { favorite: boolean; onToggle: () => void }) {
   const label = favorite ? "Retirer des favoris" : "Ajouter aux favoris";
+  // l'étoile rebondit quand on l'ajoute (pas à l'ouverture d'une fiche déjà en favori)
+  const [pops, setPops] = useState(0);
+  const was = useRef(favorite);
+  useEffect(() => {
+    if (favorite && !was.current) setPops((n) => n + 1);
+    was.current = favorite;
+  }, [favorite]);
   return (
     <Button size="lg" tone="yellow" cue={favorite ? "unfavorite" : "favorite"} aria-pressed={favorite} aria-label={label} title={label} onClick={onToggle} className="!w-14 !px-0">
-      <Icon name="star" filled={favorite} size="1.4em" />
+      <Icon key={pops} name="star" filled={favorite} size="1.4em" className={pops > 0 && favorite ? "ibox-fav-pop" : undefined} />
     </Button>
   );
 }
@@ -583,13 +582,12 @@ export function Notice({ icon, tone, children }: { icon: IconName; tone: "warn" 
  * nom et ce que fait la touche. Rien ne se déplie dans le panneau : « Détails » et la
  * confirmation de « Masquer » s'ouvrent dans une petite fenêtre contre leur touche.
  */
-export function SheetTools({ game, versions, details, onCollections, onSaves, onImages, onVersions, onEdit, onUninstall }: {
+export function SheetTools({ game, versions, details, onSaves, onImages, onVersions, onEdit, onUninstall }: {
   game: Game;
   /** Nombre de versions regroupées sous la fiche. */
   versions?: number;
   /** Contenu de la fenêtre « Détails ». */
   details: ReactNode;
-  onCollections: () => void;
   onSaves: () => void;
   onImages: () => void;
   onVersions: () => void;
@@ -599,10 +597,17 @@ export function SheetTools({ game, versions, details, onCollections, onSaves, on
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const detailsKey = useRef<HTMLButtonElement>(null);
+  const [showJingle, setShowJingle] = useState(false);
+  const jingleKey = useRef<HTMLButtonElement>(null);
   if (game.dbId === undefined) return null;
   return (
     <div className="ibox-game-tools mt-3 flex flex-wrap items-center gap-1.5">
-      <ToolKey hue="blue" icon="grid" label="Collections" tip="Ranger le jeu dans vos collections" onClick={onCollections} />
+      {isTauri() && <ToolKey hue="blue" icon="sound" label="Jingle" tip="La musique jouée à l'ouverture de la fiche" anchor={jingleKey} expanded={showJingle} onClick={() => setShowJingle(true)} />}
+      {showJingle && (
+        <Popover anchor={jingleKey} title="Jingle du jeu" onClose={() => setShowJingle(false)}>
+          <JinglePicker dbId={game.dbId} title={game.title} />
+        </Popover>
+      )}
       <ToolKey hue="teal" icon="disc" label="Sauvegardes" tip="Copies et restauration des sauvegardes" onClick={onSaves} />
       <ToolKey hue="purple" icon="front" label="Images" tip="Jaquette, logo, fond et autres images" onClick={onImages} />
       <ToolKey hue="orange" icon="copy" label={versions && versions > 1 ? `Versions (${versions})` : "Versions"} tip="Regrouper ou séparer les versions du jeu" badge={versions && versions > 1 ? versions : undefined} onClick={onVersions} />
@@ -644,7 +649,7 @@ const ToolKey = forwardRef<HTMLButtonElement, {
         else if (outer) outer.current = el;
       }}
       data-hue={hue}
-      variant={danger ? "ghost" : "soft"}
+      variant="soft"
       tone={danger ? "red" : undefined}
       aria-label={label}
       aria-haspopup={anchor ? "dialog" : undefined}

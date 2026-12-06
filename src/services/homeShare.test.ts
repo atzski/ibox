@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Game } from "@/domain/types";
 import type { Collection, CollectionStyle } from "./extras";
 import {
-  absentGameId, absentRef, buildShare, findGame, importedBackground, importedLayout, importedShelf, importedStyle, lookOf, parseShare, planImport, tileGame, titleKey,
+  absentGameId, absentRef, buildShare, findGame, importedBackground, importedLayout, importedShelf, importedStyle, lookOf, missingArt, parseShare, withArt, withoutArt, type PlannedCollection, planGameChoices, planImport, tileGame, titleKey,
 } from "./homeShare";
 import { normalizeLayout, type HomeLayout } from "./homeTiles";
 
@@ -205,7 +205,7 @@ describe("apparence, pack et musique", () => {
 
   it("garde la palette à soi, jamais un thème de pack ni un fond qui tient au PC", () => {
     const look = lookOf(settings);
-    expect(look.palette).toBe("ocean");
+    expect(look.palette).toBe("ciel");
     expect(look.backgroundStyle).toBeUndefined();
     expect(look).toMatchObject({ theme: "dark", uiScale: 1.1, backdropVisibility: 0.4, clearSheet: true, animatedBackground: true });
     expect(lookOf({ ...settings, themePack: null, appTheme: "ps3" }).palette).toBeUndefined();
@@ -229,7 +229,7 @@ describe("apparence, pack et musique", () => {
 
   it("fait l'aller-retour et relit chaque champ", () => {
     const back = parseShare(JSON.stringify(withLook()));
-    expect(back.look?.palette).toBe("ocean");
+    expect(back.look?.palette).toBe("ciel");
     expect(back.pack).toEqual({ id: "wii-perso", name: "Wii maison" });
     expect(back.music).toEqual({ name: "Air du soir.mp3" });
     const raw = { ...withLook(), look: { theme: "violet", palette: "wii", uiScale: 9, backdropVisibility: -2, clearSheet: "oui" }, pack: { id: "../x", name: "Piège" } };
@@ -245,5 +245,37 @@ describe("apparence, pack et musique", () => {
     expect(planImport(withLook(), target).summary).toMatchObject({ look: true, music: "Air du soir.mp3" });
     expect(planImport(share(), target).summary).toMatchObject({ look: false });
     expect(planImport(share(), target).summary.music).toBeUndefined();
+  });
+});
+
+describe("choix des jeux joints à un accueil", () => {
+  const games = [
+    game("a", 1, "3ds", "Pokémon Y"),
+    game("b", 2, "n64", "The Legend of Zelda: Majora's Mask", { variants: [game("c", 3, "n64", "Majora's Mask (USA)")] }),
+  ];
+  it("retrouve les jeux par console et titre, une seule fois chacun", () => {
+    const plan = planGameChoices([
+      { platform: "3ds", title: "Pokemon Y (Europe)", media: [{ kind: "front", source: "user" }, { kind: "back", source: "iidb", url: "https://x" }], manual: { type: "file" } },
+      { platform: "3ds", title: "Pokémon Y", media: [{ kind: "disc", source: "user" }] },
+      { platform: "snes", title: "Mario", media: [{ kind: "front", source: "user" }] },
+      { platform: "n64", title: "Majora's Mask (USA)", media: [], manual: { type: "none" } },
+      { platform: "", title: "", media: [] },
+    ], games);
+    expect(plan.targets).toEqual([{ key: 0, gameId: 1 }, { key: 3, gameId: 2 }]);
+    expect(plan.total).toBe(4);
+    expect(plan.images).toBe(2);
+    expect(plan.manuals).toBe(1);
+  });
+});
+
+describe("art of collections reused by name", () => {
+  const source = { key: 3, name: "Pokémon", color: "#F6D37C", style: {}, games: [], art: ["icon", "logo"] } as PlannedCollection["source"];
+  it("takes only the images the local collection lacks, and gives them back on return", () => {
+    const planned: PlannedCollection = { source, gameIds: [], reuse: 12 };
+    expect(missingArt(planned, { logoStamp: 5 })).toEqual(["icon"]);
+    expect(missingArt({ source, gameIds: [] }, undefined)).toEqual([]);
+    const style = withArt({ logoStamp: 5, look: "fan" }, ["icon"], 9);
+    expect(style).toEqual({ logoStamp: 5, look: "fan", iconStamp: 9 });
+    expect(withoutArt(style, ["icon"])).toEqual({ logoStamp: 5, look: "fan" });
   });
 });

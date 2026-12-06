@@ -2296,8 +2296,9 @@ dependencies = [
 
 [[package]]
 name = "ibox"
-version = "1.0.62"
+version = "1.0.63"
 dependencies = [
+ "aes",
  "base64 0.22.1",
  "crc32fast",
  "ed25519-dalek",

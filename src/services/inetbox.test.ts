@@ -73,15 +73,15 @@ describe("iNetbox desktop state", () => {
     invoke.mockResolvedValue({ revoked: false });
     await useInetbox.getState().act("logout");
   });
-  it("blocks rapid reactivation locally while allowing Invisible immediately", async () => {
+  it("lets presence change back and forth without a local delay", async () => {
     useInetbox.setState({ user, status: "online" });
     const online = { ...user, privacy: { ...user.privacy, shareOnline: true } };
     invoke.mockImplementation(async (_cmd, { action, body }) =>
       action === "profile" ? (body.shareOnline ? online : user) : null);
     expect(await useInetbox.getState().act("profile", { shareOnline: true })).toBe(true);
     expect(await useInetbox.getState().act("profile", { shareOnline: false })).toBe(true);
-    expect(await useInetbox.getState().act("profile", { shareOnline: true })).toBe(false);
-    expect(invoke.mock.calls.filter(([, args]) => args.action === "profile")).toHaveLength(2);
+    expect(await useInetbox.getState().act("profile", { shareOnline: true })).toBe(true);
+    expect(invoke.mock.calls.filter(([, args]) => args.action === "profile")).toHaveLength(3);
     expect(invoke.mock.calls.some(([, args]) => args.action === "snapshot")).toBe(false);
     await useInetbox.getState().act("logout");
   });

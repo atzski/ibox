@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_THEMES, effectiveTheme, NEUTRAL, PALETTES, snapStroke } from "./appThemes";
+import { APP_THEMES, effectiveTheme, PALETTES, paletteId, RETIRED_PALETTES, snapStroke } from "./appThemes";
 import { forcedDark, forcedLightBy } from "@/app/shellState";
 import { resolveLightDark } from "./useCssVar";
 
@@ -52,25 +52,37 @@ describe("thèmes", () => {
     expect(effectiveTheme({ appTheme: "wii", themePack: "wii", themePackTheme: "wii" })).toBe("wii");
     // mise à jour d'iBox, pack déjà choisi mais pas encore relu : pas un instant sans son thème
     expect(effectiveTheme({ appTheme: "wii", themePack: "wii" })).toBe("wii");
-    expect(effectiveTheme({ appTheme: "lagon", themePack: null })).toBe("lagon");
+    expect(effectiveTheme({ appTheme: "menthe", themePack: null })).toBe("menthe");
     expect(effectiveTheme({})).toBe("ibox");
   });
 
-  it("les palettes colorent les touches, pas le fond : même fond neutre partout, sans décor", () => {
-    const palettes = APP_THEMES.filter((t) => t.id !== "ibox" && !t.full);
-    expect(palettes.length).toBeGreaterThan(5);
-    for (const t of palettes) {
-      expect(t.vars["--ibox-cream"], t.id).toBe(`light-dark(${NEUTRAL.cream}, ${NEUTRAL.dark})`);
-      expect(t.vars["--ibox-cream-deep"], t.id).toBe(`light-dark(${NEUTRAL.creamDeep}, ${NEUTRAL.darkDeep})`);
-      expect(t.vars["--ibox-night"], t.id).toBe(NEUTRAL.night);
-      expect(t.vars["--ibox-backdrop"], t.id).toBe("none");
-      // les touches, elles, prennent la couleur de la palette
-      for (const k of ["--accent", "--accent-key", "--key-line", "--key-surface", "--key-ink", "--focus-ring"]) expect(t.vars[k], `${t.id} ${k}`).toBeTruthy();
-      expect(t.colors[0], t.id).toBe(NEUTRAL.cream);
+  it("palettes pastel : défaut neutre en graphite, couleurs et léger dégradé jour et nuit, sans motif", () => {
+    expect(PALETTES.map((t) => t.id)).toEqual(["ibox", "fraise", "peche", "menthe", "ciel", "lavande", "aurore"]);
+    for (const t of PALETTES) {
+      // un simple dégradé de couleurs : ni image, ni motif
+      expect(t.vars["--ibox-backdrop"], t.id).toMatch(/^linear-gradient\(160deg, light-dark/);
+      expect(t.vars["--ibox-backdrop"], t.id).not.toMatch(/url\(|repeating/);
+      for (const k of ["--brand", "--accent", "--accent-key", "--accent-key-gradient", "--key-line", "--key-surface", "--key-ink", "--focus-ring", "--ibox-ink", "--ibox-white", "--ibox-cream"]) expect(t.vars[k], `${t.id} ${k}`).toBeTruthy();
+      // light-dark() ne prend que des couleurs : jamais autour d'une ombre ou d'un dégradé entiers
+      for (const [k, val] of Object.entries(t.vars)) expect(val, `${t.id} ${k}`).not.toMatch(/light-dark\(\s*(inset|linear|\d+px)/);
+      for (const dark of [false, true]) expect(resolveLightDark(t.vars["--ibox-white"], dark), t.id).toMatch(/^#[0-9A-Fa-f]{6}$/);
     }
-    // le thème Wii garde son identité : gris clair et fines rayures
-    const wii = APP_THEMES.find((t) => t.id === "wii")!;
-    expect(wii.vars["--ibox-backdrop"]).toMatch(/^repeating-linear-gradient/);
+    // plus de corail ni de rose lait par défaut : noir et blanc, sans teinte de palette dans les tons d'action
+    const ibox = APP_THEMES[0];
+    expect(resolveLightDark(ibox.vars["--accent-key"], false)).toBe("#2F3339");
+    expect(resolveLightDark(ibox.vars["--ibox-cream"], true)).toBe("#191A1D");
+    expect(ibox.vars["--theme-blend"]).toBe("0%");
+  });
+
+  it("palettes retirées : chacune mène à la plus proche, les thèmes des packs restent", () => {
+    for (const [old, now] of Object.entries(RETIRED_PALETTES)) {
+      expect(PALETTES.some((t) => t.id === old), old).toBe(false);
+      expect(PALETTES.some((t) => t.id === now), now).toBe(true);
+    }
+    expect(effectiveTheme({ appTheme: "sakura" })).toBe("fraise");
+    expect(effectiveTheme({ appTheme: "brume", themePack: null })).toBe("ciel");
+    expect(paletteId("wii")).toBe("wii");
+    expect(APP_THEMES.filter((t) => t.packOnly).map((t) => t.id)).toEqual(["wii", "wiiu", "ps3"]);
   });
 
   it("les couleurs lues par la scène 3D se résolvent en couleur simple, jour comme nuit", () => {

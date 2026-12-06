@@ -2,13 +2,20 @@ import { jinglesApi, useJingleSync, DEFAULT_JINGLE_VOLUME } from "@/services/jin
 import { usePlatform } from "@/services/platform";
 import { useEffect, useState } from "react";
 import { useSettings } from "@/services/settings";
-import { Button } from "@/components/ui/Button";
+import { Button, Segmented } from "@/components/ui/Button";
+import { sound, type SoundStyle } from "@/services/sound";
 import { Group, Row, Toggle, VolumeControl } from "./ui";
 import { clearMenuMusic, pickMenuMusic, useBusy, useMenuMusicError } from "@/services/menuMusic";
 import { isTauri } from "@/services/native";
 import { humanError } from "@/services/humanError";
 
 // ——— Son ———
+
+const SOUND_STYLES: { value: SoundStyle; label: string }[] = [
+  { value: "bois", label: "Bois" },
+  { value: "bulles", label: "Bulles" },
+  { value: "gamme", label: "Gamme" },
+];
 
 export function SoundPage() {
   const s = useSettings();
@@ -26,6 +33,17 @@ export function SoundPage() {
       </Row>
       <Row label="Volume des effets">
         <VolumeControl value={s.soundVolume} disabled={!s.soundEnabled} onChange={(v) => s.set("soundVolume", v)} label="les effets" test />
+      </Row>
+      <Row label="Style des effets" note="La voix des déplacements, des choix et des retours">
+        <Segmented<SoundStyle>
+          label="Style des effets"
+          value={s.soundStyle ?? "bois"}
+          onChange={(v) => {
+            s.set("soundStyle", v);
+            sound.play("select");
+          }}
+          options={SOUND_STYLES}
+        />
       </Row>
       <GameJingles />
     </Group>

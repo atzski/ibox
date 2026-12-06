@@ -1,4 +1,3 @@
-import { compat } from "@/theme/cssCompat";
 import type { ReactNode } from "react";
 import { Avatar } from "./Avatar";
 import { getPlatform, requirePlatform } from "@/domain/platforms";
@@ -26,9 +25,9 @@ export const PROFILE_SKY = "linear-gradient(125deg, var(--ibox-lavender-soft), v
 export function FavoriteCover({ game, cover }: { game?: Game; cover?: string }) {
   if (cover) {
     return (
+      // l'image remplit la case (rognée au besoin) : pas de bandes floues sur les côtés
       <div className="relative h-full w-full overflow-hidden bg-cream-deep">
-        <img src={cover} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-125 object-cover opacity-70 blur-xl" />
-        <img src={cover} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-contain drop-shadow-md" />
+        <img src={cover} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
       </div>
     );
   }
@@ -58,13 +57,18 @@ export function PlayerCard({ name, avatar, bio, banner, games, status, actions }
   const library = useLibrary((s) => s.realGames);
   return (
     <div
-      className="isolate overflow-hidden rounded-[1.8rem] bg-cream-deep text-center shadow-[0_18px_40px_-22px_rgba(30,40,70,0.55)] ring-1 ring-ink/10"
+      className="relative isolate overflow-hidden rounded-[1.8rem] text-center shadow-[0_18px_40px_-22px_rgba(30,40,70,0.55)] ring-1 ring-ink/10"
     >
-      {/* bannière */}
-      <div aria-hidden className="relative h-40 overflow-hidden" style={{ background: PROFILE_SKY }}>
+      {/* fond en verre : la bannière continue sous toute la carte, très floue, sous un voile de la
+          couleur des cartes (le texte reste lisible quelle que soit l'image) */}
+      <div aria-hidden className="absolute inset-0 -z-10 overflow-hidden" style={{ background: PROFILE_SKY }}>
+        {banner && <img src={banner} alt="" className="absolute inset-0 h-full w-full scale-125 object-cover blur-2xl saturate-150" />}
+        <span className="absolute inset-0 bg-[color-mix(in_srgb,var(--ibox-cream-deep)_68%,transparent)]" />
+      </div>
+      {/* bannière nette, qui se fond dans le verre vers le bas */}
+      <div aria-hidden className="relative h-40 overflow-hidden [mask-image:linear-gradient(180deg,#000_55%,transparent)]" style={{ background: banner ? undefined : PROFILE_SKY }}>
         {banner && <img src={banner} alt="" className="h-full w-full scale-105 object-cover" />}
         <span className="absolute inset-0 bg-[radial-gradient(120%_80%_at_50%_0%,transparent_40%,rgba(10,15,30,0.35))]" />
-        <span className="absolute inset-x-0 bottom-0 h-16" style={{ background: compat("linear-gradient(180deg, transparent, var(--ibox-cream-deep))") }} />
       </div>
       <div className="relative px-5 pb-6">
         {/* photo dans son anneau de verre */}

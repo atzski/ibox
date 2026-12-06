@@ -345,6 +345,12 @@ pub fn plan_files(conn: &Connection, game_id: i64, protected_extra: &[String]) -
     let mut present: Vec<String> = Vec::new();
     for p in paths {
         let p = crate::scanner::folder_game::game_dir(Path::new(&p)).map(|d| d.to_string_lossy().to_string()).unwrap_or(p);
+        // mise à jour ou DLC Wii U : tout le dossier du titre, pas son seul repère (meta.xml, title.tmd)
+        let p = if crate::scanner::addons::is_wiiu_marker(Path::new(&p)) {
+            crate::scanner::addons::wiiu_title_dir(Path::new(&p)).map(|d| d.to_string_lossy().to_string()).unwrap_or(p)
+        } else {
+            p
+        };
         if Path::new(&p).exists() && !present.contains(&p) {
             present.push(p);
         }

@@ -156,6 +156,13 @@ fn read_at(file: &mut (impl Read + Seek), at: u64, len: usize) -> Option<Vec<u8>
     Some(b)
 }
 
+/// Titres rangés dans une archive `.wua` (« 0005000010101c00_v0 », « 0005000e…_v208 »…) :
+/// jeu de base, mise à jour et contenus que Cemu y a réunis.
+pub(crate) fn wua_titles(game: &Path) -> Vec<String> {
+    let Some(a) = File::open(game).ok().and_then(Archive::open) else { return Vec::new() };
+    a.children(0).filter(|&n| !a.is_file(n)).filter_map(|n| a.name(n).map(str::to_string)).collect()
+}
+
 /// `meta/<file>` d'un jeu, selon la forme du fichier principal.
 fn read_meta(game: &Path, file: &str) -> Option<Vec<u8>> {
     match game.extension()?.to_str()?.to_ascii_lowercase().as_str() {
@@ -305,6 +312,10 @@ mod tests {
         let mut a = Archive::open(Cursor::new(archive(b"icone du jeu de base", b"icone de la mise a jour"))).unwrap();
         assert_eq!(a.meta("iconTex.tga").unwrap(), b"icone du jeu de base");
         assert!(a.meta("bootTvTex.tga").is_none());
+        let tmp = tempfile::tempdir().unwrap();
+        let wua = tmp.path().join("jeu.wua");
+        std::fs::write(&wua, archive(b"base", b"maj")).unwrap();
+        assert_eq!(wua_titles(&wua), vec!["0005000e10143600_v32", "0005000010143600_v0"]);
     }
 
     #[test]

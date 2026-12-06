@@ -4,6 +4,7 @@ import { usePlatform } from "./platform";
 import { useSettings } from "./settings";
 import { music } from "./music";
 import { sound } from "./sound";
+import { useGamepad } from "@/input/gamepad";
 
 /**
  * Émulateurs et lancement des jeux (Rust › launcher::commands).
@@ -126,7 +127,9 @@ export const launcherApi = {
   plan: async (gameId: number) => call<LaunchPlan>((await isAndroidAppId(gameId)) ? "android_app_plan" : "launch_plan", { gameId }),
   detect: () => call<Suggestion[]>("emulators_detect"),
   status: () => call<Running | null>("launch_status"),
-  launch: async (gameId: number) => call<Running>((await isAndroidAppId(gameId)) ? "android_app_launch" : "game_launch", { gameId }),
+  // `pads` : manettes connectées, pour qu'iBox les associe dans l'émulateur (docs/MANETTES.md)
+  launch: async (gameId: number) =>
+    call<Running>((await isAndroidAppId(gameId)) ? "android_app_launch" : "game_launch", { gameId, pads: useGamepad.getState().players.length }),
   adoptRunning: () => call<Running | null>("game_adopt_running"),
 
   async pickExe(): Promise<string | null> {
@@ -314,6 +317,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
         sound.play("error");
         set({ phase: "error", error: ended.error, current: null, lastEnded: ended });
       } else {
+        sound.play("gameExit");
         set({ phase: "idle", current: null, lastEnded: ended });
       }
       // l'historique de jeu (dernière partie, temps de jeu) a changé

@@ -126,7 +126,7 @@ fn memstick(exe_dir: &Path) -> Result<(PathBuf, bool), String> {
     Ok((exe_dir.join("memstick"), true))
 }
 
-fn system_dir(memstick: &Path) -> PathBuf {
+pub(crate) fn system_dir(memstick: &Path) -> PathBuf {
     let is_psp = memstick.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("PSP"));
     if is_psp { memstick.to_path_buf() } else { memstick.join("PSP") }.join("SYSTEM")
 }

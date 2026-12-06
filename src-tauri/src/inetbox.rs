@@ -288,6 +288,7 @@ fn route(action: &str, id: Option<&str>) -> Result<(Method, String)> {
         "groupTyping" => (Method::POST, format!("/v1/groups/{id}/typing")),
         "activity" => (Method::GET, "/v1/activity".into()),
         "library" => (Method::PUT, "/v1/library".into()),
+        "libraryStats" => (Method::PUT, "/v1/library/stats".into()),
         "shares" => (Method::GET, "/v1/shares".into()),
         "deleteShare" => (Method::DELETE, format!("/v1/shares/{id}")),
         "react" => (Method::PUT, format!("/v1/shares/{id}/reaction")),

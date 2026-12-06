@@ -39,10 +39,10 @@ export function JinglePicker({ dbId, title }: { dbId?: number; title: string }) 
     try { await invoke("game_sound_remove_custom", { gameId: dbId }); refresh(); } finally { setBusy(false); }
   };
 
-  // touches discrètes à l'encre : le jingle est un réglage, pas une action principale
+  // touches discrètes à l'encre, dans la petite fenêtre de la touche « Jingle » de la fiche
   const pill = "!h-9 !px-3 !text-[0.85rem]";
   return (
-    <div className="mt-2 -ml-3 flex flex-wrap items-center gap-1">
+    <div className="flex flex-wrap items-center gap-1">
       <Button variant="ghost" icon="sound" cue={null} disabled={busy} onClick={() => void pick()} className={pill} title="Choisir un fichier audio pour ce jeu">
         {custom ? "Changer le jingle" : "Mon jingle"}
       </Button>

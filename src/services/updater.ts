@@ -56,7 +56,7 @@ export const useUpdater = create<UpdaterState>((set, get) => ({
       const error = e instanceof Error ? e.message : String(e);
       set({ error });
       const hint = usePlatform.getState().android ? "Touchez pour réessayer." : "Cliquez pour réessayer ; l’installeur est aussi téléchargeable dans Paramètres › Système.";
-      notify({ icon: "download", tone: "warn", title: "Mise à jour non installée", body: `${error} ${hint}`, link: { kind: "update" } });
+      notify({ icon: "update", tone: "warn", title: "Mise à jour non installée", body: `${error} ${hint}`, link: { kind: "update" } });
     } finally {
       set({ installing: false, progress: null });
     }
@@ -70,7 +70,7 @@ function announce(version: string) {
   if (last === version) return;
   try { sessionStorage.setItem(ANNOUNCED_KEY, version); } catch { /* stockage indisponible */ }
   notify({
-    icon: "download",
+    icon: "update",
     tone: "info",
     title: `iBox ${version} est disponible`,
     body: usePlatform.getState().android

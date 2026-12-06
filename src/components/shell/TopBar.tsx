@@ -4,7 +4,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { Icon } from "@/components/ui/Icon";
 import { NotificationsButton, UpdateChip } from "./NotificationsButton";
 import { PlayersIndicator } from "./Players";
-import { UserSwitcher } from "@/components/home/HomeQuickBar";
 import { FriendsButton } from "./FriendsButton";
 import { Avatar } from "@/components/profile/Avatar";
 import { MinimizeButton, PowerButton } from "./PowerButton";
@@ -16,6 +15,7 @@ import { useSettings } from "@/services/settings";
 import { sound } from "@/services/sound";
 import { useConsoleMode } from "@/services/interactionMode";
 import { useCommands } from "@/input/commands";
+import { BrandIcon } from "@/components/ui/BrandIcon";
 
 // Profil de l'accueil ↔ retour et titre : au même endroit, les deux textes ne se croisent pas
 // (« ParamètresJoueur » pendant le fondu) ; l'un part vite, l'autre arrive juste après.
@@ -71,7 +71,8 @@ export function TopBar() {
             transition={{ ...SPRING.smooth, opacity: SWAP_IN }}
             className="flex items-center gap-3"
           >
-            {!consoleMode && <UserSwitcher />}
+            {/* photo et pseudo à la hauteur des autres touches de la barre (3,125rem) ; changer de
+                joueur passe par le centre de contrôle */}
             <button
               data-focusable
               onClick={() => {
@@ -80,10 +81,11 @@ export function TopBar() {
               }}
               aria-label={`${profile} — centre de contrôle`}
               title="Centre de contrôle"
-              className="ibox-focusable ibox-lift flex items-center gap-3 rounded-full py-1 pr-4 pl-1 [--ring-radius:999px] hover:bg-[color-mix(in_srgb,var(--accent)_16%,transparent)]"
+              className="ibox-focusable ibox-lift flex h-[3.125rem] items-center gap-3 rounded-full pr-5 pl-0 [--ring-radius:999px] hover:bg-[color-mix(in_srgb,var(--accent)_16%,transparent)]"
             >
-              <Avatar size={48} />
-              <span className="font-display text-[1.15rem] font-semibold text-ink">{profile}</span>
+              {/* photo plus grande que la barre : elle déborde un peu en haut et en bas sans la grandir */}
+              <Avatar size={64} className="-my-[0.45rem] shrink-0" />
+              <span data-no-i18n className="max-w-[14rem] truncate font-display text-[1.45rem] leading-none font-bold text-ink">{profile}</span>
             </button>
             <HomeTabs />
             <CustomizeHomeButton />
@@ -104,9 +106,9 @@ export function TopBar() {
                 back();
               }}
               aria-label="Retour"
-              className="ibox-focusable ibox-key grid h-11 w-11 shrink-0 place-items-center"
+              className="ibox-focusable ibox-key grid h-[3.125rem] w-[3.125rem] shrink-0 place-items-center"
             >
-              <Icon name="back" size="1.4em" />
+              <Icon name="back" size="1.9rem" />
             </button>
             <div className="truncate font-display text-[1.25rem] font-semibold text-ink">{title}</div>
           </motion.div>
@@ -126,7 +128,7 @@ export function TopBar() {
         <NowPlayingPill />
         <BatteryIndicator />
         {/* l'heure en grand, dans la police de la marque (Cal Sans) */}
-        <div className="ibox-topbar-clock mr-2 ml-1 font-clock text-[1.7rem] leading-none tracking-[0.01em] text-ink tabular-nums">{time}</div>
+        <div className="ibox-topbar-clock mr-2 ml-[0.85rem] font-clock text-[1.7rem] leading-none tracking-[0.01em] text-ink tabular-nums">{time}</div>
         </motion.div>
         {!isHome && (
           <button
@@ -136,9 +138,9 @@ export function TopBar() {
               sound.play("home");
               useNav.getState().home();
             }}
-            className="ibox-focusable ibox-key grid h-11 w-11 place-items-center"
+            className="ibox-focusable ibox-key grid h-[3.125rem] w-[3.125rem] place-items-center"
           >
-            <Icon name="home" size="1.3em" />
+            <Icon name="home" size="1.9rem" />
           </button>
         )}
         <motion.div
@@ -161,9 +163,9 @@ export function TopBar() {
               sound.play("settings");
               go({ name: "settings" });
             }}
-            className="ibox-focusable ibox-key grid h-11 w-11 place-items-center"
+            className="ibox-focusable ibox-key grid h-[3.125rem] w-[3.125rem] place-items-center"
           >
-            <Icon name="gear" size="1.35em" />
+            <BrandIcon name="settings" size="2.1rem" />
           </button>
         )}
         {!consoleMode && <MinimizeButton />}

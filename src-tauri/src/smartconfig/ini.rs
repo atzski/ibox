@@ -103,6 +103,64 @@ impl Ini {
         }
     }
 
+    /// Nouveau fichier en fins de ligne `\n` (Dolphin, PCSX2, DuckStation écrivent ainsi).
+    pub fn empty_lf() -> Self {
+        Self { crlf: false, ..Self::empty() }
+    }
+
+    /// Paires `clé = valeur` de la première section `name`, dans l'ordre (clés répétées comprises).
+    pub fn entries(&self, section: &str) -> Vec<(String, String)> {
+        let Some((a, b)) = self.section_range(section) else { return Vec::new() };
+        self.lines[a..b].iter().filter_map(|l| Self::key_of(l).map(|(k, v)| (k.to_string(), v.to_string()))).collect()
+    }
+
+    /// Ajoute une ligne `key = value` même si la clé existe déjà : PCSX2 et DuckStation lisent
+    /// toutes les lignes d'une même clé (`GetStringList`), une par association.
+    pub fn append(&mut self, section: &str, key: &str, value: &str) {
+        debug_assert!(!value.contains(['\r', '\n']) && !key.contains(['=', '[', ']', '\r', '\n']));
+        let line = if self.compact { format!("{key}={value}") } else { format!("{key} = {value}") };
+        match self.section_range(section) {
+            Some((a, b)) => {
+                let mut at = b;
+                while at > a && self.lines[at - 1].trim().is_empty() {
+                    at -= 1;
+                }
+                self.lines.insert(at, line);
+            }
+            None => self.set(section, key, value),
+        }
+    }
+
+    /// Remplace tout le corps de `section` (créée si absente) par `entries`.
+    pub fn replace_section(&mut self, section: &str, entries: &[(String, String)]) {
+        match self.section_range(section) {
+            Some((a, b)) => {
+                // garde la ligne vide qui sépare de la section suivante
+                let mut end = b;
+                while end > a && self.lines[end - 1].trim().is_empty() {
+                    end -= 1;
+                }
+                self.lines.drain(a..end);
+            }
+            None => {
+                if self.lines.last().is_some_and(|l| !l.trim().is_empty()) {
+                    self.lines.push(String::new());
+                }
+                self.lines.push(format!("[{section}]"));
+            }
+        }
+        for (k, v) in entries.iter().rev() {
+            self.append_after_header(section, k, v);
+        }
+    }
+
+    fn append_after_header(&mut self, section: &str, key: &str, value: &str) {
+        let line = if self.compact { format!("{key}={value}") } else { format!("{key} = {value}") };
+        if let Some((a, _)) = self.section_range(section) {
+            self.lines.insert(a, line);
+        }
+    }
+
     /// Retire `key` de `section` (et la section si elle devient vide).
     pub fn remove(&mut self, section: &str, key: &str) {
         let Some((a, b)) = self.section_range(section) else { return };
@@ -132,6 +190,17 @@ mod tests {
         assert_eq!(ini.get("core", "cputhread").as_deref(), Some("False"));
         // les lignes de codes ($, +, *) ne sont jamais prises pour des clés
         assert_eq!(ini.get("OnFrame", "$Infinite lives"), None);
+    }
+
+    #[test]
+    fn cles_repetees_et_section_remplacee() {
+        let mut ini = Ini::parse(b"[Pad1]\nCross = Keyboard/X\n\n[Hotkeys]\nA = 1\n").unwrap();
+        ini.append("Pad1", "Cross", "SDL-0/A");
+        assert_eq!(ini.entries("Pad1"), vec![("Cross".into(), "Keyboard/X".into()), ("Cross".into(), "SDL-0/A".into())]);
+        ini.replace_section("Hotkeys", &[("B".into(), "2".into()), ("C".into(), "3".into())]);
+        ini.replace_section("New", &[("D".into(), "4".into())]);
+        assert_eq!(String::from_utf8(ini.to_bytes()).unwrap(), "[Pad1]\nCross = Keyboard/X\nCross = SDL-0/A\n\n[Hotkeys]\nB = 2\nC = 3\n\n[New]\nD = 4\n");
+        assert!(Ini::empty_lf().to_bytes().is_empty());
     }
 
     #[test]

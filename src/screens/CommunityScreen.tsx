@@ -9,7 +9,8 @@ import { takePendingShare } from "@/services/links";
 import { useReducedMotion, useScreenChrome } from "@/app/shellState";
 import { Avatar } from "@/components/profile/Avatar";
 import { Button, Segmented } from "@/components/ui/Button";
-import { Icon } from "@/components/ui/Icon";
+import { Icon, type IconName } from "@/components/ui/Icon";
+import { BrandIcon } from "@/components/ui/BrandIcon";
 import { Modal } from "@/components/ui/Modal";
 import { getPlatform } from "@/domain/platforms";
 import { relativeDay } from "@/domain/text";
@@ -32,7 +33,7 @@ type Tab = "feed" | "mine" | "moderation";
  */
 export function CommunityScreen() {
   useScreenChrome({
-    title: "Communauté",
+    title: "iBox Community",
     hints: [
       { keys: ["↑", "↓", "←", "→"], label: "Naviguer" },
       { keys: ["Entrée"], label: "Ouvrir" },
@@ -66,11 +67,12 @@ export function CommunityBody({ embedded = false }: { embedded?: boolean }) {
           <div className="min-w-0">
             <div className="flex items-center gap-3.5">
               <motion.span aria-hidden initial={{ opacity: 0, scale: 0.6, rotate: -14 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={SPRING.pop}
-                className="ibox-community-badge grid size-14 shrink-0 place-items-center rounded-2xl bg-[var(--brand)] text-[var(--brand-on)] shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line),0_4px_0_var(--key-line)] [--icon-facet:#ffffffa0]">
-                <Icon name="community" size="2rem" />
+                // l'icône de l'onglet iBox Community, en couleur (dégradé vert), sur une touche de la barre
+                className="ibox-community-badge ibox-frame grid size-14 shrink-0 place-items-center rounded-2xl">
+                <BrandIcon name="community" size="2.3rem" />
               </motion.span>
               <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={SPRING.smooth}
-                className="font-display text-ink text-[2.3rem] leading-tight font-semibold">La communauté iBox</motion.h1>
+                className="font-display text-ink text-[2.3rem] leading-tight font-semibold">iBox Community</motion.h1>
             </div>
             <p className="mt-2 max-w-[38rem] text-[0.95rem] font-semibold text-ink-soft">Partagez vos plus beaux moments de jeu avec toute la communauté iBox et réagissez à ceux des autres joueurs.</p>
             <div className="mt-3 flex flex-wrap items-center gap-2.5">
@@ -81,7 +83,7 @@ export function CommunityBody({ embedded = false }: { embedded?: boolean }) {
           <div className="flex flex-wrap items-center gap-3">
           {local && <Button variant="primary" icon="plus" onClick={() => { sound.play("open"); setCompose({ start: null }); }}>Publier</Button>}
           {(local || role) && <Segmented<Tab>
-            label="Communauté"
+            label="iBox Community"
             value={shown}
             onChange={(v) => { sound.play("tab"); setTab(v); }}
             options={[
@@ -447,21 +449,21 @@ function Viewer({ source, title, subtitle, caption, onClose, children, after }: 
   );
 }
 
-/** Pluie d'émojis au moment du partage (une seconde et demie). */
+/** Pluie de dessins iBox (cotillons, étoiles, coeurs…) au moment du partage (une seconde et demie). */
 function Burst() {
   const reduced = useReducedMotion();
   if (reduced) return null;
-  const bits = ["🎉", "✨", "🎮", "⭐", "💜", "🔥", "🎉", "✨", "🏆", "💫", "⭐", "🎊"];
+  const bits: IconName[] = ["party", "sparkle", "gamepad", "star", "heartFull", "flame", "party", "sparkle", "trophy", "star", "heartFull", "party"];
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 z-[90] overflow-hidden">
       {bits.map((b, i) => {
         const angle = (i / bits.length) * Math.PI * 2;
         return (
-          <motion.span key={i} className="absolute top-1/2 left-1/2 text-[1.8rem]"
+          <motion.span key={i} className="absolute top-1/2 left-1/2"
             initial={{ x: 0, y: 0, scale: 0.3, opacity: 1 }}
             animate={{ x: Math.cos(angle) * (220 + (i % 3) * 70), y: Math.sin(angle) * (160 + (i % 2) * 60) + 120, scale: 1.1, opacity: 0, rotate: (i % 2 ? 1 : -1) * 120 }}
             transition={{ duration: 1.4, ease: [0.2, 0.7, 0.3, 1] }}>
-            {b}
+            <Icon name={b} size={34} />
           </motion.span>
         );
       })}

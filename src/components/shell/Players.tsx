@@ -68,7 +68,7 @@ export function PlayersIndicator() {
         aria-label={`${players.length} manettes connectées`}
         title={`${players.length} manettes connectées`}
         onClick={() => {
-          sound.play(open ? "back" : "open");
+          sound.play(open ? "back" : "panelSlide");
           setOpen((v) => !v);
         }}
         className="ibox-focusable flex h-12 items-center gap-1.5 rounded-full bg-white pr-3 pl-1.5 shadow-sm [--ring-radius:999px]"
@@ -122,7 +122,7 @@ export function PlayerJoinedOverlay() {
   useEffect(() => {
     if (!joined || Date.now() - joined.at > 4000) return;
     setShown(joined);
-    sound.play("open");
+    sound.play("player2");
     const t = window.setTimeout(() => setShown(null), 3200);
     return () => window.clearTimeout(t);
   }, [joined]);

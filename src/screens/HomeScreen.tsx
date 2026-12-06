@@ -48,8 +48,9 @@ import { useSoftenedImage } from "@/art/soften";
 import { platformOnDevice } from "@/services/capabilities";
 import { PlatformsLogo } from "@/components/home/PlatformsLogo";
 
-// onglet Communauté : chargé à la demande, comme l'écran du même nom (`App`)
+// onglets iBox Community et Succès : chargés à la demande, comme l'écran du même nom (`App`)
 const CommunityBody = preloadable(() => import("@/screens/CommunityScreen"), (m) => m.CommunityBody).Component;
+const AchievementsBody = preloadable(() => import("@/screens/AchievementsScreen"), (m) => m.AchievementsBody).Component;
 
 export function HomeScreen() {
   const games = useLibrary((s) => s.games);
@@ -116,7 +117,7 @@ export function HomeScreen() {
     return () => window.removeEventListener(CUSTOMIZE_HOME, open);
   }, [setTab]);
 
-  // LB / RB (Q / E) : onglets Accueil, Consoles et Communauté (en boucle)
+  // LB / RB (Q / E) : onglets Accueil, Consoles, iBox Community et Succès (en boucle)
   useEffect(() => {
     // en croix, LB / RB changent de catégorie (`XmbHome`)
     if (editing || !shown || (xmb && tab === "home")) return;
@@ -154,7 +155,7 @@ export function HomeScreen() {
           { keys: ["Échap"], label: "Terminé" },
         ]
       : [
-          { keys: ["Q", "E"], label: xmb && tab === "home" ? "Catégorie" : "Accueil, Consoles, Communauté" },
+          { keys: ["Q", "E"], label: xmb && tab === "home" ? "Catégorie" : "Accueil, Consoles, iBox Community, Succès" },
           { keys: ["Entrée"], label: "Ouvrir" },
           ...(homeKind === "pad" && tab === "home" ? [{ keys: ["F"], label: padView === "plaza" ? "Retour au menu" : "La place" }] : []),
           ...(onGame
@@ -209,7 +210,7 @@ export function HomeScreen() {
   };
 
   // page affichée (la personnalisation ramène toujours la grille) et sens du glissement : la page
-  // arrive du côté de l'onglet choisi (ordre de `HOME_TABS`, Communauté tout à droite)
+  // arrive du côté de l'onglet choisi (ordre de `HOME_TABS`, Succès tout à droite)
   const page = editing ? "home" : tab;
   const lastPage = useRef(page);
   const slide = useRef<1 | -1>(1);
@@ -258,7 +259,7 @@ export function HomeScreen() {
           onSave={(ordered) => useSettings.getState().set("favoriteOrder", ordered.map((g) => g.id))}
         />
       )}
-      {/* Accueil ↔ Consoles ↔ Communauté : la page glisse du côté de l'onglet choisi */}
+      {/* Accueil ↔ Consoles ↔ iBox Community ↔ Succès : la page glisse du côté de l'onglet choisi */}
       <AnimatePresence mode="popLayout" initial={false} custom={slide.current}>
         <motion.div
           key={page}
@@ -278,6 +279,8 @@ export function HomeScreen() {
           ) : page === "community" ? (
             // suspendu sur place au premier chargement : le reste de l'accueil ne s'efface pas
             <Suspense fallback={null}><CommunityBody embedded /></Suspense>
+          ) : page === "achievements" ? (
+            <Suspense fallback={null}><AchievementsBody embedded /></Suspense>
           ) : (
             <HomeGrid renderTile={renderTile} editing={editing} onEditingChange={setEditing} />
           )}

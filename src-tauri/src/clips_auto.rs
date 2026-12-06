@@ -242,7 +242,7 @@ fn save(app: &AppHandle, how: &'static str) {
             "kind": "clip", "friendId": "", "name": c.game.clone().unwrap_or_else(|| "Bureau".into()),
             "gameTitle": c.game, "platformId": c.platform_id, "body": body(how), "clip": c.name,
         })),
-        Err(e) => toast(app, "Clip impossible", &e, "play", "warn"),
+        Err(e) => toast(app, "Clip impossible", &e, "video", "warn"),
     }
 }
 
@@ -312,7 +312,7 @@ fn heard(app: &AppHandle) {
             if let Ok(mut v) = VOICE_CLIPS.lock() { v.clear(); }
             toast(&app, "« Clip ça ! » en pause",
                 "Six clips à la voix en moins de 2 min : l'écoute fait une pause de 2 min, au cas où un son du PC ressemblerait à la phrase.",
-                "sound", "warn");
+                "mic", "warn");
         }
     });
 }
@@ -361,7 +361,7 @@ fn voice_thread(app: &AppHandle) {
                         listener = Some((l, ui, mic));
                         set_listening(&app, true);
                         if PLAYING.load(Ordering::Relaxed) && TEST_UNTIL.load(Ordering::Relaxed) <= now() {
-                            toast(&app, "« Clip ça ! » vous écoute", "Le micro écoute pour « Clip ça ! », sur ce PC seulement.", "sound", "info");
+                            toast(&app, "« Clip ça ! » vous écoute", "Le micro écoute pour « Clip ça ! », sur ce PC seulement.", "mic", "info");
                         }
                     }
                     Err(e) => {

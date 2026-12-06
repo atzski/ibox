@@ -304,6 +304,40 @@ html[data-motion="reduced"] *::after {
   transition-duration: 0.001ms !important;
 }
 
+/* Icônes communes en couleur (iconArt.tsx) : sur un fond plein (touche principale, pastille ou
+   texte blancs), elles passent en blanc avec un relief sombre, comme l'onglet choisi de l'accueil */
+:is(.ibox-btn-primary, .ibx2-btn-primary, .ibx2-btn[aria-pressed="true"], .text-white, .text-\[\#fff\], .text-on-accent, [class*="-on)]"]) .ibox-ico,
+.ibox-ico:is(.text-white, .text-\[\#fff\], .text-on-accent, [class*="-on)]"]) {
+  --ico-face: #ffffff;
+  --ico-fill: rgba(255, 255, 255, 0.18);
+  --ico-depth: rgba(120, 20, 40, 0.35);
+}
+/* …sauf sur un choix sélectionné (onglet, catégorie des Réglages, option d'un sélecteur) : l'icône
+   garde ses couleurs partout, comme les onglets de l'accueil. `initial` rend aux variables leur
+   valeur par défaut, le dégradé de l'icône. Spécificité (0,4,0), au-dessus de la règle ci-dessus. */
+:is([role="radio"][aria-checked="true"], [role="tab"][aria-selected="true"], [aria-current="page"]):not(.ibox-btn-primary, .ibx2-btn-primary) .ibox-ico {
+  --ico-face: initial;
+  --ico-fill: initial;
+  --ico-depth: initial;
+}
+
+/* Cloche des notifications (BrandIcon « bellRing ») : elle se balance de droite à gauche, puis se
+   repose un moment avant de recommencer, tant qu'il reste des notifications non lues */
+.ibox-bell-swing {
+  animation: ibox-bell-swing 2.4s ease-in-out infinite;
+}
+@keyframes ibox-bell-swing {
+  0%, 55%, 100% { rotate: 0deg; }
+  8% { rotate: 16deg; }
+  18% { rotate: -14deg; }
+  28% { rotate: 10deg; }
+  38% { rotate: -7deg; }
+  47% { rotate: 3deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ibox-bell-swing { animation: none; }
+}
+
 /* Dérive lente des halos d'arrière-plan */
 .ibox-drift-a {
   animation: ibox-drift-a 26s ease-in-out infinite alternate;
@@ -431,7 +465,7 @@ html[data-input="pointer"] :hover > .ibox-tilt {
 }
 
 html[data-motion="reduced"] :is(.ibox-shine, .ibox-shine-loop)::after,
-html[data-motion="reduced"] :is(.ibox-kenburns, .ibox-badge-pop, .ibox-stripes, .ibox-pattern-drift, .ibox-float, .ibox-float-shadow, .ibox-sc-pulse) {
+html[data-motion="reduced"] :is(.ibox-bell-swing, .ibox-kenburns, .ibox-badge-pop, .ibox-stripes, .ibox-pattern-drift, .ibox-float, .ibox-float-shadow, .ibox-sc-pulse) {
   animation: none !important;
 }
 
@@ -698,6 +732,8 @@ body::before {
     --ring-radius: var(--radius-key);
     font-family: var(--font-display);
     font-weight: 600;
+    /* touches d'une ligne : un libellé long (« Full width ») ne passe jamais à la ligne hors de la touche */
+    white-space: nowrap;
     transition:
       transform 220ms var(--ease-spring),
       box-shadow 220ms var(--ease-spring),
@@ -717,6 +753,10 @@ body::before {
     background: var(--tone);
     color: var(--tone-on);
     box-shadow: inset 0 0 0 var(--key-stroke) var(--line), var(--shine), 0 var(--lip) 0 var(--lip-color);
+  }
+  /* palettes d'iBox et consoles : léger dégradé, du haut clair vers la couleur d'action (aucun dans les thèmes complets) */
+  .ibox-btn-primary:not(.tone-red) {
+    background-image: var(--accent-key-gradient, none);
   }
   .ibox-btn-primary.tone-red {
     --tone: var(--tone-red);
@@ -738,6 +778,15 @@ body::before {
     background: var(--key-surface, var(--ibox-white));
     color: var(--key-ink, var(--ibox-ink));
     box-shadow: inset 0 0 0 var(--key-stroke) var(--line), var(--shine), 0 var(--lip) 0 var(--lip-color);
+  }
+  /* cadre des groupes de la barre (onglets de l'accueil, musique) : surface et filet d'une touche,
+     sans le saut au survol (ce sont les boutons à l'intérieur qui réagissent) */
+  .ibox-frame {
+    --line: var(--key-line-soft);
+    background: var(--key-surface, var(--ibox-white));
+    color: var(--key-ink, var(--ibox-ink));
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 var(--key-stroke) var(--line), var(--key-shine), 0 var(--key-lip) 0 var(--key-line);
   }
   .ibox-btn-soft > svg,
   .ibox-btn-ghost > svg,
@@ -967,6 +1016,19 @@ html[data-motion="reduced"] :is(.ibox-shelf3d-spin, .ibox-shelf3d-hop, .ibox-she
   50% { rotate: 0.8deg; }
 }
 html[data-motion="reduced"] .ibox-organize-wiggle {
+  animation: none;
+}
+
+/* Étoile des favoris : petit rebond quand on ajoute le jeu */
+.ibox-fav-pop {
+  animation: ibox-fav-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes ibox-fav-pop {
+  0% { scale: 0.5; rotate: -25deg; }
+  55% { scale: 1.3; rotate: 8deg; }
+  100% { scale: 1; rotate: 0deg; }
+}
+html[data-motion="reduced"] .ibox-fav-pop {
   animation: none;
 }
 

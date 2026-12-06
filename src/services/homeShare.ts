@@ -12,7 +12,7 @@ import type { Game } from "@/domain/types";
 import type { Collection, CollectionStyle, SmartRule } from "./extras";
 import { MAX_IMAGE, TILE_SIZES, type GameVisual, type HomeLayout, type ImageScale, type Tile, type TileConfig, type TileSize, type TileType } from "./homeTiles";
 import type { CollectionBackground, HomeBackground, HomeBlur, SettingsState } from "./settings";
-import { PALETTES } from "@/theme/appThemes";
+import { PALETTES, paletteId } from "@/theme/appThemes";
 
 export const HOME_SHARE_EXT = "ibxhome";
 export const HOME_SHARE_FORMAT = 1;
@@ -202,7 +202,8 @@ export interface ShareSource {
 export function lookOf(s: Pick<SettingsState, "theme" | "appTheme" | "themePack" | "paletteBeforePack" | "uiScale" | "backgroundStyle" | "backdropVisibility" | "clearSheet" | "consoleFrames" | "classicCases" | "animatedBackground" | "libraryView" | "coverZoom" | "librarySort">): ShareLook {
   const look: ShareLook = { theme: s.theme, uiScale: s.uiScale, consoleFrames: s.consoleFrames, animatedBackground: s.animatedBackground, libraryView: s.libraryView, librarySort: s.librarySort };
   if (s.coverZoom !== undefined) look.coverZoom = s.coverZoom;
-  const palette = s.themePack ? s.paletteBeforePack : s.appTheme;
+  const saved = s.themePack ? s.paletteBeforePack : s.appTheme;
+  const palette = saved ? paletteId(saved) : saved;
   if (palette && PALETTES.some((t) => t.id === palette)) look.palette = palette;
   // un fond « image » tient à une image de ce PC : il ne part pas
   if (s.backgroundStyle !== "image") look.backgroundStyle = s.backgroundStyle;
@@ -460,7 +461,8 @@ function parseLook(v: unknown): ShareLook | undefined {
   const look: ShareLook = {};
   const theme = oneOf(v.theme, ["light", "dark", "system"] as const);
   if (theme) look.theme = theme;
-  if (typeof v.palette === "string" && PALETTES.some((t) => t.id === v.palette)) look.palette = v.palette;
+  // accueil partagé avant décembre 2026 : une palette retirée mène à la plus proche
+  if (typeof v.palette === "string" && PALETTES.some((t) => t.id === paletteId(v.palette as string))) look.palette = paletteId(v.palette);
   const scale = within(v.uiScale, 0.9, 1.25);
   if (scale !== undefined) look.uiScale = scale;
   const bg = oneOf(v.backgroundStyle, ["ambient", "calm"] as const);
@@ -733,4 +735,69 @@ export interface HomeBefore {
   importedMusic?: string;
   /** collections et médias créés par l'import : retirés au retour */
   created: number[];
+  /** images posées par l'import sur des collections d'ici reprises par leur nom : retirées au retour */
+  reusedArt?: { id: number; kinds: ShareArt[] }[];
+}
+
+const STAMP = { logo: "logoStamp", hero: "heroStamp", icon: "iconStamp" } as const;
+
+/**
+ * Collection d'ici reprise par son nom (« Pokémon ») : elle prend les images du fichier qui lui manquent
+ * (une icône iiDB choisie là-bas, par exemple) et garde celles qu'elle a déjà.
+ */
+export function missingArt(planned: PlannedCollection, style: CollectionStyle | undefined): ShareArt[] {
+  if (planned.reuse === undefined) return [];
+  return planned.source.art.filter((kind) => !style?.[STAMP[kind]]);
+}
+
+/** Style d'une collection reprise, avec les images reçues (`art`) datées de `now`. */
+export function withArt(style: CollectionStyle | undefined, art: readonly ShareArt[], now: number): CollectionStyle {
+  const out: CollectionStyle = { ...style };
+  for (const kind of art) out[STAMP[kind]] = now;
+  return out;
+}
+
+/** Retire d'un style les images posées par un import (retour à l'accueil d'avant). */
+export function withoutArt(style: CollectionStyle | undefined, art: readonly ShareArt[]): CollectionStyle {
+  const out: CollectionStyle = { ...style };
+  for (const kind of art) delete out[STAMP[kind]];
+  return out;
+}
+
+// ——— choix des jeux (images et manuels choisis à la main, `game_choices.rs`) ———
+
+/** Un jeu de `games.json`, tel que le natif l'a relu et vérifié. */
+export interface SharedGameChoice {
+  platform: string;
+  title: string;
+  media: { kind: string; source: string; url?: string }[];
+  manual?: { type: "file" | "source" | "none" };
+}
+
+/** Ce que les choix des jeux d'un fichier donneront ici. */
+export interface GameChoicesPlan {
+  /** jeu du fichier (sa place dans la liste) → jeu de la bibliothèque */
+  targets: { key: number; gameId: number }[];
+  /** jeux du fichier qui ont des choix */
+  total: number;
+  /** images et manuels pour les jeux retrouvés */
+  images: number;
+  manuals: number;
+}
+
+/** Retrouve ici les jeux d'un `games.json` reçu (console et titre, comme les cases Jeu). Un jeu d'ici ne reçoit qu'une fois. */
+export function planGameChoices(choices: readonly SharedGameChoice[], games: readonly Game[]): GameChoicesPlan {
+  const plan: GameChoicesPlan = { targets: [], total: 0, images: 0, manuals: 0 };
+  const taken = new Set<number>();
+  choices.forEach((c, key) => {
+    if (!c.platform || !c.title) return;
+    plan.total += 1;
+    const dbId = findGame(games, { platform: c.platform, title: c.title })?.dbId;
+    if (dbId === undefined || taken.has(dbId)) return;
+    taken.add(dbId);
+    plan.targets.push({ key, gameId: dbId });
+    plan.images += c.media.length;
+    if (c.manual && c.manual.type !== "none") plan.manuals += 1;
+  });
+  return plan;
 }

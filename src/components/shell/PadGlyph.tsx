@@ -1,3 +1,4 @@
+import type React from "react";
 import { confirmButton, type ConfirmSide, type PadFamily } from "@/input/gamepad";
 
 /**
@@ -76,78 +77,93 @@ function resolveFace(key: PadKey, family: PadFamily, side: ConfirmSide): Face | 
   return key === "south" || key === "east" || key === "west" || key === "north" ? key : null;
 }
 
-const BODY = "#23272F";
+/**
+ * Gabarit commun : toutes les touches ont la hauteur `size` ; rondes (faces, sticks, Start, Select,
+ * bouton central) et croix en carré, gâchettes et tranches en 1,5 × size. Chaque contenu est dessiné
+ * dans un SVG qui couvre toute la touche (repère de 24 de haut), donc centré au point près, quelle que
+ * soit la police : lettres en Fredoka posées sur leur hauteur de capitale, symboles PlayStation tracés.
+ */
+const KEY_BG = "linear-gradient(#454B58, #1F232B)";
+const KEY_MID = "#31353F";
+const keyShadow = (ring = "inset 0 0 0 1.5px rgba(255,255,255,0.22)") =>
+  `${ring}, inset 0 1.5px 0 rgba(255,255,255,0.18), 0 2.5px 0 #0D0F14`;
+const FONT = "'Fredoka Variable', 'Fredoka', 'Nunito Variable', system-ui, sans-serif";
+
+/** texte centré dans un repère de `w` × 24 : ligne de base = milieu + demi-hauteur de capitale */
+const Label = ({ text, w, fs, color = "#fff" }: { text: string; w: number; fs: number; color?: string }) => (
+  <text x={w / 2} y={12 + fs * 0.35} textAnchor="middle" fontSize={fs} fontWeight={700} fontFamily={FONT} fill={color}>{text}</text>
+);
+
+/** symboles PlayStation tracés (les caractères ✕ ○ □ △ n'ont ni la même taille ni la même ligne dans les polices) */
+const PS: Record<Face, (c: string) => React.ReactNode> = {
+  south: (c) => <path d="M8.2 8.2l7.6 7.6M15.8 8.2l-7.6 7.6" stroke={c} strokeWidth={2.4} strokeLinecap="round" fill="none" />,
+  east: (c) => <circle cx="12" cy="12" r="4.6" stroke={c} strokeWidth={2.2} fill="none" />,
+  west: (c) => <rect x="7.8" y="7.8" width="8.4" height="8.4" rx="1.2" stroke={c} strokeWidth={2.2} fill="none" />,
+  north: (c) => <path d="M12 7.2l5.2 9H6.8z" stroke={c} strokeWidth={2.2} strokeLinejoin="round" fill="none" />,
+};
 
 export function PadGlyph({ k, family, side, size = 28 }: { k: PadKey; family: PadFamily; side: ConfirmSide; size?: number }) {
   const name = padKeyName(k, family, side);
   const face = resolveFace(k, family, side);
-  const box = { width: size, height: size };
-  const common = "inline-grid shrink-0 place-items-center font-body font-extrabold leading-none shadow-[0_2px_0_rgba(0,0,0,0.25)] outline outline-1 -outline-offset-1 outline-white/15";
+
+  /** touche : `wide` pour les gâchettes, `radius` en fraction de la hauteur ou en CSS */
+  const keyShell = (label: string, content: React.ReactNode, opts: { wide?: boolean; radius?: string; ring?: string } = {}) => {
+    const w = opts.wide ? 36 : 24;
+    return (
+      <span role="img" aria-label={label} className="inline-grid shrink-0 place-items-center"
+        style={{ width: (size * w) / 24, height: size, borderRadius: opts.radius ?? "999px", background: KEY_BG, boxShadow: keyShadow(opts.ring) }}>
+        <svg viewBox={`0 0 ${w} 24`} width={(size * w) / 24} height={size} aria-hidden style={{ display: "block" }}>{content}</svg>
+      </span>
+    );
+  };
+  // contenu réduit autour du centre (dessins faits pour un repère de 24)
+  const shrink = (k2: number, node: React.ReactNode) => <g transform={`translate(${12 - 12 * k2} ${12 - 12 * k2}) scale(${k2})`}>{node}</g>;
 
   if (face) {
     if (family === "generic") {
       // position du bouton parmi les quatre : celui à presser est plein
       const pos: Record<Face, [number, number]> = { north: [12, 5], east: [19, 12], south: [12, 19], west: [5, 12] };
-      return (
-        <span role="img" aria-label={name} className={`${common} rounded-full`} style={{ ...box, background: BODY }}>
-          <svg viewBox="0 0 24 24" width={size * 0.78} height={size * 0.78} aria-hidden>
-            {(Object.keys(pos) as Face[]).map((f) => (
-              <circle key={f} cx={pos[f][0]} cy={pos[f][1]} r={3.6} fill={f === face ? "#fff" : "none"} stroke="#fff" strokeOpacity={f === face ? 1 : 0.45} strokeWidth={1.4} />
-            ))}
-          </svg>
-        </span>
-      );
+      return keyShell(name, shrink(0.74, (Object.keys(pos) as Face[]).map((f) => (
+        <circle key={f} cx={pos[f][0]} cy={pos[f][1]} r={3.6} fill={f === face ? "#fff" : "none"} stroke="#fff" strokeOpacity={f === face ? 1 : 0.45} strokeWidth={1.6} />
+      ))));
     }
     const f = FACES[family][face];
-    const symbol = family === "playstation";
-    return (
-      <span role="img" aria-label={name} className={`${common} rounded-full`} style={{ ...box, background: BODY, color: f.color, fontSize: size * (symbol ? 0.62 : 0.5) }}>
-        <span aria-hidden className={symbol ? "-mt-px" : ""}>{f.label}</span>
-      </span>
-    );
+    return keyShell(name, family === "playstation" ? PS[face](f.color) : <Label text={f.label} w={24} fs={12.5} color={f.color} />);
   }
 
   if (k === "dpad" || k === "dpadV" || k === "dpadH") {
     const v = k !== "dpadH";
     const h = k !== "dpadV";
-    return (
-      <span role="img" aria-label={name} className={`${common} rounded-lg`} style={{ ...box, background: BODY }}>
-        <svg viewBox="0 0 24 24" width={size * 0.8} height={size * 0.8} aria-hidden>
-          <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="#4A515E" />
-          {v && <path d="M9.6 3.6h4.8v5.4H9.6zM9.6 15h4.8v5.4H9.6z" fill="#fff" />}
-          {h && <path d="M3.6 9.6H9v4.8H3.6zM15 9.6h5.4v4.8H15z" fill="#fff" />}
-        </svg>
-      </span>
-    );
+    return keyShell(name, shrink(0.78, (
+      <>
+        <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="#5A6170" />
+        {v && <path d="M9.6 3.6h4.8v5.4H9.6zM9.6 15h4.8v5.4H9.6z" fill="#fff" />}
+        {h && <path d="M3.6 9.6H9v4.8H3.6zM15 9.6h5.4v4.8H15z" fill="#fff" />}
+      </>
+    )), { radius: `${size * 0.3}px` });
   }
 
   if (k === "lb" || k === "rb" || k === "lt" || k === "rt") {
     const trigger = k === "lt" || k === "rt";
     const left = k === "lb" || k === "lt";
-    const radius = trigger ? (left ? "10px 6px 5px 5px" : "6px 10px 5px 5px") : left ? "9px 5px 5px 9px" : "5px 9px 9px 5px";
-    return (
-      <span role="img" aria-label={name} className={common}
-        style={{ height: size, minWidth: size * 1.35, padding: "0 6px", background: BODY, color: "#fff", borderRadius: radius, fontSize: size * 0.4 }}>
-        <span aria-hidden>{name}</span>
-      </span>
-    );
+    const big = `${size * 0.42}px`;
+    const small = `${size * 0.2}px`;
+    // tranche : arrondie du côté extérieur ; gâchette : bombée en haut du côté extérieur
+    const radius = trigger ? (left ? `${big} ${small} ${small} ${small}` : `${small} ${big} ${small} ${small}`) : left ? `${big} ${small} ${small} ${big}` : `${small} ${big} ${big} ${small}`;
+    return keyShell(name, <Label text={name} w={36} fs={name.length > 1 ? 10.5 : 12.5} />, { wide: true, radius });
   }
 
   if (k === "ls" || k === "rs" || k === "rsH" || k === "l3" || k === "r3") {
     const click = k === "l3" || k === "r3";
     // stick droit poussé à gauche ou à droite (recul de la grille de jaquettes) : deux flèches sur ses bords
     const sideways = k === "rsH";
-    return (
-      <span role="img" aria-label={click ? `${name} (appuyer)` : name} className={`${common} relative rounded-full`}
-        style={{ ...box, background: BODY, color: "#fff", fontSize: size * (sideways ? 0.3 : 0.36), boxShadow: `inset 0 0 0 ${click ? 3 : 2}px #5A6270, 0 2px 0 rgba(0,0,0,0.25)` }}>
-        <span aria-hidden>{SHOULDERS[family][sideways ? "rs" : k]}</span>
-        {sideways && (
-          <svg aria-hidden viewBox="0 0 24 24" width={size} height={size} className="absolute inset-0">
-            <path d="M3.6 12 7 9.2v5.6zM20.4 12 17 9.2v5.6z" fill="#fff" />
-          </svg>
-        )}
-      </span>
-    );
+    const text = SHOULDERS[family][sideways ? "rs" : k];
+    return keyShell(click ? `${name} (appuyer)` : name, (
+      <>
+        <Label text={text} w={24} fs={sideways ? 7.5 : 9} />
+        {sideways && <path d="M3.4 12 6.4 9.6v4.8zM20.6 12l-3 -2.4v4.8z" fill="#fff" />}
+      </>
+    ), { ring: `inset 0 0 0 ${click ? 3 : 2}px #6A7282` });
   }
 
   // Start, Select, bouton central
@@ -157,13 +173,9 @@ export function PadGlyph({ k, family, side, size = 28 }: { k: PadKey; family: Pa
         : <path d="M6 8h12M6 12h12M6 16h12" stroke="#fff" strokeWidth={2} strokeLinecap="round" />
     ) : k === "select" ? (
       family === "nintendo" ? <path d="M6 12h12" stroke="#fff" strokeWidth={2.4} strokeLinecap="round" />
-        : <g fill="none" stroke="#fff" strokeWidth={1.8}><rect x="5" y="5" width="9" height="9" rx="1.5" /><rect x="10" y="10" width="9" height="9" rx="1.5" fill={BODY} /></g>
+        : <g fill="none" stroke="#fff" strokeWidth={1.8}><rect x="5" y="5" width="9" height="9" rx="1.5" /><rect x="10" y="10" width="9" height="9" rx="1.5" fill={KEY_MID} /></g>
     ) : (
       <path d="M5 11.5 12 5.5l7 6M7.5 10v8h9v-8" fill="none" stroke="#fff" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" />
     );
-  return (
-    <span role="img" aria-label={name} className={`${common} rounded-full`} style={{ ...box, background: BODY }}>
-      <svg viewBox="0 0 24 24" width={size * 0.66} height={size * 0.66} aria-hidden>{icon}</svg>
-    </span>
-  );
+  return keyShell(name, shrink(0.66, icon));
 }

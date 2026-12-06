@@ -1,8 +1,7 @@
 import { SPRING } from "@/motion/tokens";
 import { interfaceAsleep } from "@/services/attention";
 import { Achievements } from "@/components/game/Achievements";
-import { JinglePicker } from "@/components/game/JinglePicker";
-import { PlayJournalChip } from "@/components/game/PlayJournal";
+import { PlayJournalFact } from "@/components/game/PlayJournal";
 import { SavesPanel } from "@/components/extras/SavesPanel";
 import { playJingle, stopJingle } from "@/services/jingles";
 import { FriendsWithGame } from "@/components/social/FriendViews";
@@ -34,8 +33,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
-import { ClearSheetKey, CorrectionModal, Dock, DockButton, DockDivider, FavoriteKey, FileDetails, GameTitle, HINT_PILL, Notice, SHEET_SURFACE, SheetTools, Studio, VersionKey, formatSize } from "./GameScreen";
-import { CollectionsModal } from "@/components/extras/CollectionsModal";
+import { ClearSheetKey, CorrectionModal, Dock, DockButton, DockDivider, FavoriteKey, FileDetails, GameTitle, HINT_PILL, Notice, SHEET_SURFACE, SheetTools, VersionKey, formatSize } from "./GameScreen";
 import { useSettings } from "@/services/settings";
 import { humanError } from "@/services/humanError";
 
@@ -62,7 +60,6 @@ export function PcGameSheet({ game }: { game: Game }) {
   const [correcting, setCorrecting] = useState(false);
   const [uninstalling, setUninstalling] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [collecting, setCollecting] = useState(false);
   // zone des touches en verre clair (même réglage que la fiche console)
   const clearSheet = useSettings((s) => s.clearSheet === true);
   const installs = pcInstallsOf(game);
@@ -123,8 +120,8 @@ export function PcGameSheet({ game }: { game: Game }) {
         data-clear={clearSheet || undefined}
       >
         <div className="flex items-center justify-between gap-3">
-          <span className="inline-flex flex-wrap items-center gap-x-1.5 text-[0.88rem] font-bold text-ink-soft">
-            <PlatformGlyph glyph={platform.glyph} size={16} strokeWidth={3} />
+          <span className="inline-flex flex-wrap items-center gap-x-2 text-[1.05rem] font-bold text-ink-soft">
+            <PlatformGlyph glyph={platform.glyph} size={30} strokeWidth={3} />
             PC
             <span aria-hidden>·</span>
             <span className={installed ? "text-ink" : undefined}>{installed ? "Installé" : "Non installé"}</span>
@@ -142,18 +139,13 @@ export function PcGameSheet({ game }: { game: Game }) {
         <motion.div {...enter(0.1)}>
           <GameTitle game={game} />
           <FriendsWithGame title={game.title} platformId={game.platformId} />
-          <JinglePicker dbId={game.dbId} title={game.title} />
-          <Studio game={game} />
           <FactStrip
             facts={[
               { icon: "clock", label: "Temps de jeu", value: playtimeLabel(game) },
               { icon: "play", label: "Dernière partie", value: game.lastPlayedAt ? relativeDay(game.lastPlayedAt) : undefined },
-              { icon: "sparkle", label: "Année", value: game.year },
-              { icon: "grid", label: "Genre", value: game.genre },
-              { icon: "user", label: "Joueurs", value: game.players },
             ]}
             // le détail des parties lancées depuis iBox, au bout des repères
-            extra={<PlayJournalChip game={game} />}
+            extra={<PlayJournalFact game={game} />}
           />
         </motion.div>
 
@@ -195,7 +187,6 @@ export function PcGameSheet({ game }: { game: Game }) {
             <SheetTools
               game={game}
               onUninstall={canUninstall ? () => setUninstalling(true) : undefined}
-              onCollections={() => setCollecting(true)}
               onSaves={() => setSaving(true)}
               onImages={() => setEditingMedia(true)}
               onVersions={() => setMerging(true)}
@@ -235,7 +226,6 @@ export function PcGameSheet({ game }: { game: Game }) {
       {editingMedia && game.dbId !== undefined && <MediaModal game={game} onClose={() => setEditingMedia(false)} />}
       {merging && <MergeVersions game={game} onClose={() => setMerging(false)} />}
       {correcting && <CorrectionModal game={game} onClose={() => setCorrecting(false)} />}
-      {collecting && game.dbId !== undefined && <CollectionsModal game={game} onClose={() => setCollecting(false)} />}
       {uninstalling && <UninstallModal game={game} onClose={() => setUninstalling(false)} />}
       {saving && game.dbId !== undefined && <SavesPanel gameId={game.dbId} title={game.title} pc onClose={() => setSaving(false)} />}
     </div>
@@ -527,10 +517,10 @@ export function FactStrip({ facts, extra }: { facts: { icon: IconName; label: st
   const known = facts.filter((f) => f.value !== undefined && f.value !== null && f.value !== "");
   if (known.length === 0 && !extra) return null;
   return (
-    <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2.5">
+    <dl className="mt-5 flex flex-wrap items-center gap-x-8 gap-y-3">
       {known.map((f) => (
-        <div key={f.label} className="flex items-center gap-2.5">
-          <Icon name={f.icon} size={20} className="shrink-0 text-ink" />
+        <div key={f.label} className="flex items-center gap-3">
+          <Icon name={f.icon} size={28} className="shrink-0 text-ink" />
           <div className="min-w-0">
             <dt className="text-[0.66rem] font-extrabold text-ink-soft">{f.label}</dt>
             <dd className="max-w-[16rem] truncate text-[0.98rem] font-bold text-ink">{f.value}</dd>

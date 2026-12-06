@@ -175,12 +175,13 @@ function ScreenHost({ route, active = true }: { route: Route; active?: boolean }
 // (calculées par la carte graphique) : pas de flou plein écran.
 const screenVariants = {
   enter: (dir: number) => (dir < 0 ? { opacity: 0, x: -22, scale: 1.01 } : { opacity: 0, x: 34, scale: 0.985 }),
-  center: { opacity: 1, x: 0, scale: 1, transition: { ...SPRING.smooth, opacity: { duration: 0.24, ease: EASE.out } } },
+  // retour : fondu enchaîné plus long, l'écran quitté et le fond qui change se croisent en douceur
+  center: (dir: number) => ({ opacity: 1, x: 0, scale: 1, transition: { ...SPRING.smooth, opacity: { duration: dir < 0 ? 0.36 : 0.24, ease: EASE.out } } }),
   exit: (dir: number) => ({
     opacity: 0,
     x: dir < 0 ? 16 : -22,
     scale: dir < 0 ? 0.99 : 1.008,
-    transition: { duration: 0.2, ease: EASE.out },
+    transition: { duration: dir < 0 ? 0.34 : 0.2, ease: dir < 0 ? EASE.inOut : EASE.out },
   }),
 };
 

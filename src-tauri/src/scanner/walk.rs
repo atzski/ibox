@@ -107,7 +107,8 @@ pub fn collect_all(root: &Path, recursive: bool) -> Walk {
                 }
                 let known = formats::extension_of(path).is_some_and(|ext| formats::is_known_extension(&ext));
                 // jeu Switch extrait : exefs/main (sans extension), à côté de main.npdm
-                if !known && !super::is_extracted_main(path) {
+                // repères Wii U (meta/meta.xml, title.tmd) : mises à jour et DLC, voir `addons`
+                if !known && !super::is_extracted_main(path) && !super::addons::is_wiiu_marker(path) {
                     continue;
                 }
                 match e.metadata() {

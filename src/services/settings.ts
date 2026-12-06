@@ -118,6 +118,8 @@ export interface SettingsState {
   profileAvatar: AvatarChoice | null;
   soundEnabled: boolean;
   soundVolume: number;
+  /** Voix des gestes de base : bois (d'origine), bulles ou gamme (le déplacement monte la gamme). */
+  soundStyle?: "bois" | "bulles" | "gamme";
   /** Ambiance sonore des menus (petit air synthétisé, `services/ambience.ts`). */
   ambienceEnabled: boolean;
   ambienceVolume: number;

@@ -23,6 +23,8 @@ import type { CaseManual } from "./CaseModel";
  */
 const SCALE = 10;
 const LITE_HIDDEN = /^(Card|Card_.*|Manual_Clip_.*|Front_Lip|Tray_Rim|Hinge|Sleeve_.*|Insert_.*)$/;
+/** Rugosité minimale du plastique sur l'étagère (voir `sharedMaterials`). */
+const LITE_MIN_ROUGHNESS = 0.42;
 
 type Props = {
   spec: KeepCaseSpec & { glb: string };
@@ -89,12 +91,14 @@ function sharedMaterials(url: string, lite: boolean, source: Object3D): Map<stri
     if (m.name.startsWith("SHELL")) {
       // Plastique translucide. En inspection : transmission réelle ; sur
       // l'étagère (des dizaines de boîtiers) : même teinte, sans passe de
-      // transmission, pour rester fluide.
+      // transmission, pour rester fluide. Le plastique y est aussi moins lisse : sur
+      // l'arrondi des bords, à quelques pixels, un reflet trop net (PC : rugosité 0,2)
+      // s'allume et s'éteint au moindre mouvement ; le film de l'étagère donne déjà le brillant.
       const inner = m.name === "SHELL_INNER";
       out.set(
         m.name,
         lite
-          ? new MeshStandardMaterial({ name: m.name, color: new Color(m.color).multiplyScalar(inner ? 0.92 : 1), roughness: m.roughness })
+          ? new MeshStandardMaterial({ name: m.name, color: new Color(m.color).multiplyScalar(inner ? 0.92 : 1), roughness: Math.max(m.roughness, LITE_MIN_ROUGHNESS) })
           : new MeshPhysicalMaterial({
               name: m.name,
               color: m.color,

@@ -36,7 +36,7 @@ export function PlatformCard({
   const icon = usePlatformArt(platform.id, "platform_icon");
   const logo = usePlatformArt(platform.id, "platform_logo");
   const logoInfo = useImageInfo(logo);
-  const photo = consoleInfo(platform.id)?.photo;
+  const photo = platform.id === "pc" ? undefined : consoleInfo(platform.id)?.photo; // pas de tour pour le PC
   const tone = logoInfo.tone;
   const t = platform.theme;
   const games = count > 0 ? `${count} jeu${count > 1 ? "x" : ""}` : "Aucun jeu";

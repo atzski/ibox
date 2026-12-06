@@ -54,7 +54,7 @@ const DESTINATIONS: { label: string; icon: IconName; route?: Route; action?: "se
   { label: "Toute la collection", icon: "shelf", route: { name: "library", platformId: "all" } },
   { label: "iBox Platforms", icon: "gamepad", route: { name: "platforms" }, needs: "platforms" },
   { label: "Succès", icon: "trophy", route: { name: "achievements" } },
-  { label: "Communauté", icon: "community", route: { name: "community" } },
+  { label: "iBox Community", icon: "community", route: { name: "community" } },
   { label: "SmartConfig", icon: "tune", route: { name: "smartconfig" }, needs: "smartConfig" },
   { label: "Au hasard", icon: "dice", action: "draw" },
   { label: "Recherche", icon: "search", action: "search" },

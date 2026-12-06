@@ -339,8 +339,10 @@ function GameBackdrop({ slow = false, ambient = false, src, hero, stage, dark, r
       animate={{ opacity }}
       // fondu enchaîné : l'image suivante se pose par-dessus, celle-ci ne s'efface qu'ensuite
       // (les deux en même temps assombrissaient l'écran au milieu du fondu)
-      // (attente courte : en parcourant vite la bibliothèque, les images floues ne s'empilent pas)
-      exit={{ opacity: 0, transition: { duration: reduced ? 0 : slow ? 1 : 0.4, delay: reduced ? 0 : slow ? 0.35 : 0.2, ease: EASE.out } }}
+      // (attente courte : en parcourant vite la bibliothèque, les images floues ne s'empilent pas).
+      // Sortie lente et douce : au retour d'une fiche, son image s'efface pendant que l'écran
+      // précédent revient, au lieu de disparaître d'un coup
+      exit={{ opacity: 0, transition: { duration: reduced ? 0 : slow ? 1 : 0.85, delay: reduced ? 0 : slow ? 0.35 : 0.08, ease: EASE.inOut } }}
       transition={{ duration: reduced ? 0 : slow ? 1.2 : 0.65, ease: slow ? EASE.inOut : EASE.out }}
     >
       <div className="h-full w-full" style={{ transform: hero ? (blur ? "scale(1.04)" : undefined) : "scale(1.25)" }}>
@@ -350,7 +352,10 @@ function GameBackdrop({ slow = false, ambient = false, src, hero, stage, dark, r
           draggable={false}
           className={`h-full w-full object-cover ${reduced ? "" : "ibox-kenburns"}`}
           style={{
-            filter: baked ? undefined : blur ? `blur(${blur}px) saturate(1.15)` : "saturate(1.05)",
+            // même filtre des deux côtés (flou 0 au lieu d'aucun) : le passage net ↔ flou (fiche, retour)
+            // se fond au lieu de sauter
+            filter: baked ? undefined : `blur(${blur}px) saturate(${blur ? 1.15 : 1.05})`,
+            transition: reduced ? undefined : "filter 700ms cubic-bezier(0.22, 1, 0.36, 1)",
             maskImage: vivid
               ? "linear-gradient(to bottom, black 0%, black 70%, rgba(0,0,0,0.55) 100%)"
               : hero && stage

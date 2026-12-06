@@ -7,6 +7,8 @@ import { useSettings, type AvatarChoice } from "./settings";
 import { useLibrary } from "./library";
 import { getArtCanvas } from "@/art/covers";
 import type { Game } from "@/domain/types";
+import { storePlaytime } from "./pc";
+import { matchRaProgress, syncRaProgress } from "./achievementProgress";
 
 /**
  * Social « vivant » : photo de profil visible des amis, jeux en commun (si
@@ -180,11 +182,47 @@ function syncLibrary() {
     const user = useInetbox.getState().user;
     if (!user?.privacy.shareLibrary || !useInetbox.getState().socialSupported) { lastLibrary = ""; return; }
     const games = [...new Set(useLibrary.getState().realGames.map((g: Game) => gameKey(g.platformId, g.title)))].slice(0, 5000);
-    const json = JSON.stringify(games);
+    // le temps de jeu compte aussi : une partie de plus renvoie les statistiques
+    const json = JSON.stringify([games, useLibrary.getState().realGames.map((g: Game) => Math.round((g.playSeconds ?? 0) / 60))]);
     if (json === lastLibrary) return;
     lastLibrary = json;
-    call("library", { games }).catch(() => { lastLibrary = ""; });
+    call("library", { games })
+      // puis temps de jeu et succès (un iNetbox plus ancien ne connaît pas cette route : ignoré)
+      .then(() => libraryStatsFor(useLibrary.getState().realGames))
+      .then((stats) => (stats.length ? call("libraryStats", { stats }) : undefined))
+      .catch(() => { lastLibrary = ""; });
   }, 3000);
+}
+
+type LibraryStat = [key: string, seconds: number, earned: number | null, total: number | null];
+
+/**
+ * Temps de jeu et succès RetroAchievements de chaque jeu partagé (fiche d'un jeu : les amis qui
+ * l'ont aussi). Plusieurs versions du même jeu : le plus long temps, la meilleure progression.
+ */
+export function libraryStats(games: Game[], ra: Parameters<typeof matchRaProgress>[0] = []): LibraryStat[] {
+  const out = new Map<string, LibraryStat>();
+  for (const g of games) {
+    const key = gameKey(g.platformId, g.title);
+    const store = g.platformId === "pc" ? (storePlaytime(g) ?? 0) * 60 : 0;
+    const seconds = Math.max(0, Math.round(Math.max(g.playSeconds ?? 0, store)));
+    const progress = matchRaProgress(ra, g.platformId, g.title);
+    const prev = out.get(key);
+    const earned = progress ? progress.earned : null;
+    out.set(key, [
+      key,
+      Math.max(seconds, prev?.[1] ?? 0),
+      earned !== null && (prev?.[2] ?? -1) < earned ? earned : (prev?.[2] ?? null),
+      earned !== null && (prev?.[2] ?? -1) < earned ? progress!.total : (prev?.[3] ?? null),
+    ]);
+  }
+  return [...out.values()].filter((s) => s[1] > 0 || s[2] !== null).slice(0, 5000);
+}
+
+async function libraryStatsFor(games: Game[]): Promise<LibraryStat[]> {
+  const user = useSettings.getState().raUsername;
+  const ra = user ? await syncRaProgress(user).catch(() => []) : [];
+  return libraryStats(games, ra);
 }
 
 function syncToasts() {

@@ -50,6 +50,10 @@ impl ManualState {
     pub fn set_root(&self, root: std::path::PathBuf) {
         self.store.set_root(root);
     }
+
+    pub fn store(&self) -> &ManualStore {
+        &self.store
+    }
 }
 
 /// Travail bloquant avec sa propre connexion à la base.
@@ -165,7 +169,7 @@ pub struct SearchOut {
 }
 
 /// Interroge toutes les sources activées, dans l'ordre de fiabilité.
-fn search_all(http: &Http, game: &super::GameInfo, opts: &ManualOptions, stop_at_exact: bool) -> (Vec<Found>, Vec<String>) {
+pub(crate) fn search_all(http: &Http, game: &super::GameInfo, opts: &ManualOptions, stop_at_exact: bool) -> (Vec<Found>, Vec<String>) {
     let mut found = Vec::new();
     let mut errors = Vec::new();
     let mut run = |name: &str, r: Result<Vec<Found>, MetaError>, found: &mut Vec<Found>| match r {
@@ -228,7 +232,9 @@ pub async fn manual_apply(app: AppHandle, game_id: i64, token: String) -> Res<Ma
             .filter(|(g, _)| *g == game_id)
             .map(|(_, f)| f.clone())
             .ok_or(MetaError::NotFound)?;
-        st.store.download(c, http, game_id, &found)
+        let info = st.store.download(c, http, game_id, &found)?;
+        st.store.mark_chosen(c, game_id)?;
+        Ok(info)
     })
     .await?;
     changed(&app, game_id);

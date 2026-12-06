@@ -280,7 +280,7 @@ export const useGameArtSync = create<GameArtState>((set, get) => ({
     try {
       const report = await gameArtApi.sync();
       set({ running: false, report });
-      if (report.downloaded > 0 || report.needsChoice > 0) notify({ icon: "download", tone: "ok", title: "Images des jeux", body: `${report.downloaded} ajoutée${report.downloaded > 1 ? "s" : ""}${report.needsChoice ? ` · ${report.needsChoice} jeux à associer` : ""}`, link: { kind: "settings", category: "images" } });
+      if (report.downloaded > 0 || report.needsChoice > 0) notify({ icon: "image", tone: "ok", title: "Images des jeux", body: `${report.downloaded} ajoutée${report.downloaded > 1 ? "s" : ""}${report.needsChoice ? ` · ${report.needsChoice} jeux à associer` : ""}`, link: { kind: "settings", category: "images" } });
     } catch (e) {
       set({ running: false, error: e instanceof Error ? e.message : String(e) });
     } finally {

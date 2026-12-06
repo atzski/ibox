@@ -35,6 +35,7 @@ import { useGamepad } from "@/input/gamepad";
 import { useSettings } from "@/services/settings";
 import { setFullscreen } from "@/services/native";
 import { sound } from "@/services/sound";
+import { music } from "@/services/music";
 import { isLinux } from "@/services/platform";
 import { guestEngine, knownGuestEngine, NativeGuestSession, type GuestEngine } from "@/services/nativeGuest";
 import { allowInFirewall, explainFailure, firewallStatus, type FirewallStatus } from "@/services/remotePlayNetwork";
@@ -128,9 +129,7 @@ function CheckCard({ checked, onChange, tone = "neutral", children }: { checked:
           checked ? (tone === "warn" ? "scale-100 bg-peach-deep text-white" : "scale-100 bg-accent text-on-accent") : "bg-white/80 ring-2 ring-ink/20"
         }`}
       >
-        <svg viewBox="0 0 16 16" className={`size-3.5 transition-[opacity,transform] duration-200 ${checked ? "scale-100 opacity-100" : "scale-50 opacity-0"}`} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3.5 8.5l3 3 6-7" />
-        </svg>
+        <Icon name="check" className={`size-4 transition-[opacity,transform] duration-200 ${checked ? "scale-100 opacity-100" : "scale-50 opacity-0"}`} />
       </span>
       <span className="min-w-0 leading-snug">{children}</span>
     </button>
@@ -617,6 +616,8 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
     if (!engine) return;
     // la scène 3D s'arrête pendant la session : le fil principal reste au décodage
     useScenePause.setState({ paused: true });
+    // la musique des menus se tait aussi : on entend le jeu de l'hôte, pas l'air d'iBox
+    const restoreMusic = music.hush();
     let s: GuestSession | NativeGuestSession;
     let unmute: (() => void) | null = null;
     let failTimer = 0;
@@ -685,6 +686,7 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
     return () => {
       window.clearTimeout(failTimer);
       useScenePause.setState({ paused: false });
+      restoreMusic();
       useRemoteLatency.setState({ latency: null });
       if (unmute) {
         window.removeEventListener("pointerdown", unmute, true);
@@ -730,7 +732,7 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
     const name = join.hostName;
     const t = window.setTimeout(() => {
       leaveRef.current();
-      notify(mypc ? { title: tr("Depuis mon PC"), body: tr(`Partie terminée sur ${name}.`), icon: "close", tone: "info" } : { title: "Remote Play", body: `${name} a terminé la session.`, icon: "close", tone: "info" });
+      notify(mypc ? { title: tr("Depuis mon PC"), body: tr(`Partie terminée sur ${name}.`), icon: "remote", tone: "info" } : { title: "Remote Play", body: `${name} a terminé la session.`, icon: "remote", tone: "info" });
     }, 900);
     return () => window.clearTimeout(t);
   }, [finished, join.hostName]);
@@ -1255,9 +1257,9 @@ function FirewallFixButton({ onFixed }: { onFixed: (s: FirewallStatus) => void }
     void allowInFirewall()
       .then((s) => {
         onFixed(s);
-        if (!s.blocked) notify({ title: "Remote Play", body: tr("iBox est autorisé dans le pare-feu Windows. Relancez la session."), icon: "check", tone: "ok" });
+        if (!s.blocked) notify({ title: "Remote Play", body: tr("iBox est autorisé dans le pare-feu Windows. Relancez la session."), icon: "remote", tone: "ok" });
       })
-      .catch((e) => notify({ title: "Remote Play", body: errText(e), icon: "alert", tone: "warn" }))
+      .catch((e) => notify({ title: "Remote Play", body: errText(e), icon: "remote", tone: "warn" }))
       .finally(() => setBusy(false));
   };
   return (

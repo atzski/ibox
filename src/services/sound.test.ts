@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PARENT, SOUND_CUES, VOICES, type Tone, type Voice } from "./sound";
+import { SHARED_VOICE, SOUND_CUES, VOICES, type Tone, type Voice } from "./sound";
 
 const isTone = (v: Voice): v is Tone => !("noise" in v);
 const length = (cue: (typeof SOUND_CUES)[number]) => Math.max(...VOICES[cue].map((v) => v.at + v.dur));
@@ -9,14 +9,14 @@ const degree = (freq: number) => ((Math.round(12 * Math.log2(freq / 293.66)) % 1
 describe("sons d'interface", () => {
   it("chaque cue a au moins une voix", () => {
     for (const cue of SOUND_CUES) expect(VOICES[cue].length, cue).toBeGreaterThan(0);
-    // cues précises : la voix de leur cue générale, rien de nouveau à l'oreille sans pack
-    for (const [cue, parent] of Object.entries(PARENT)) expect(VOICES[cue as keyof typeof PARENT], cue).toBe(VOICES[parent]);
+    // cues sans voix à elles : celle de leur cue générale
+    for (const [cue, parent] of Object.entries(SHARED_VOICE)) expect(VOICES[cue as keyof typeof SHARED_VOICE], cue).toBe(VOICES[parent]);
   });
 
   it("des signaux, pas des musiques : tout tient en moins de 1,3 s", () => {
     for (const cue of SOUND_CUES) expect(length(cue), cue).toBeLessThanOrEqual(1.3);
     // les gestes les plus répétés restent très brefs
-    for (const cue of ["move", "tap", "tab", "toggle"] as const) expect(length(cue), cue).toBeLessThanOrEqual(0.2);
+    for (const cue of ["move", "tap", "tab", "toggle", "moveDrop", "moveScale", "scrollFast", "typeKey", "sliderTick", "hoverCard"] as const) expect(length(cue), cue).toBeLessThanOrEqual(0.2);
   });
 
   it("aucune saturation possible : la somme des niveaux reste sous 1", () => {

@@ -59,11 +59,6 @@ export function playerLevel(earned: number) {
  * entre amis, et une page par jeu avec ses médailles.
  */
 export function AchievementsScreen({ gameId }: { gameId?: string }) {
-  const user = useSettings((s) => s.raUsername);
-  const games = useLibrary((s) => s.realGames);
-  const [view, setView] = useState<View>({ kind: "hub" });
-  const steamGames = useMemo(() => games.filter((g) => g.platformId === "pc" && steamAppId(g)), [games]);
-
   useScreenChrome({
     title: "Succès",
     hints: [
@@ -73,6 +68,18 @@ export function AchievementsScreen({ gameId }: { gameId?: string }) {
       { keys: ["Échap"], label: "Retour" },
     ],
   });
+  return <AchievementsBody gameId={gameId} />;
+}
+
+/**
+ * Contenu des Succès : la page à part entière, ou l'onglet Succès de l'accueil (`embedded` : sans
+ * zone de défilement propre, c'est l'accueil qui défile, et sans habillage d'écran).
+ */
+export function AchievementsBody({ gameId, embedded = false }: { gameId?: string; embedded?: boolean }) {
+  const user = useSettings((s) => s.raUsername);
+  const games = useLibrary((s) => s.realGames);
+  const [view, setView] = useState<View>({ kind: "hub" });
+  const steamGames = useMemo(() => games.filter((g) => g.platformId === "pc" && steamAppId(g)), [games]);
 
   // ouverture sur un jeu : depuis sa fiche (« lib-… ») ou une notification (« ra-… », « steam-… »)
   useEffect(() => {
@@ -95,11 +102,11 @@ export function AchievementsScreen({ gameId }: { gameId?: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameId]);
 
-  if (!user && steamGames.length === 0) return <Onboarding />;
+  if (!user && steamGames.length === 0) return <Onboarding embedded={embedded} />;
 
   const openEntry = (source: Source, id: number) => { sound.play("open"); setView({ kind: "game", source, id }); };
   return (
-    <div className="h-full overflow-y-auto px-[3rem] pb-10 [mask-image:linear-gradient(to_bottom,transparent_0,black_1rem,black_calc(100%-1.5rem),transparent)]">
+    <div className={embedded ? "px-[3rem] pb-10" : "h-full overflow-y-auto px-[3rem] pb-10 [mask-image:linear-gradient(to_bottom,transparent_0,black_1rem,black_calc(100%-1.5rem),transparent)]"}>
       <AnimatePresence mode="wait">
         <motion.div
           key={view.kind === "game" ? `${view.source}${view.id}` : view.kind}
@@ -117,11 +124,11 @@ export function AchievementsScreen({ gameId }: { gameId?: string }) {
   );
 }
 
-function Onboarding() {
+function Onboarding({ embedded }: { embedded: boolean }) {
   // Android : pas de jeux PC, donc pas de clé Steam
   const pcGames = useCapability("pcGames");
   return (
-    <div className="grid h-full place-items-center px-[3rem]">
+    <div className={`grid place-items-center px-[3rem] ${embedded ? "min-h-[60vh] pb-10" : "h-full"}`}>
       <div className="max-w-[36rem] rounded-[2.2rem] bg-white p-9 text-center shadow-[var(--shadow-slab)]">
         <motion.span
           initial={{ scale: 0.4, rotate: -14 }} animate={{ scale: 1, rotate: 0 }} transition={SPRING.pop}

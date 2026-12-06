@@ -60,7 +60,7 @@ const DESTINATIONS: Destination[] = [
   { label: "Toute la collection", hint: "Tous vos jeux, sur l'étagère", icon: "shelf", route: { name: "library", platformId: "all" } },
   { label: "iBox Platforms", hint: "Les consoles et leurs émulateurs", icon: "gamepad", route: { name: "platforms" }, needs: "platforms" },
   { label: "Succès", hint: "Votre salle des trophées", icon: "trophy", route: { name: "achievements" } },
-  { label: "Communauté", hint: "Captures et clips partagés", icon: "community", route: { name: "community" } },
+  { label: "iBox Community", hint: "Captures et clips partagés", icon: "community", route: { name: "community" } },
   { label: "SmartConfig", hint: "Réglages adaptés à votre PC", icon: "tune", route: { name: "smartconfig" }, needs: "smartConfig" },
 ];
 

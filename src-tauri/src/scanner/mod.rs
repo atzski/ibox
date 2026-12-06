@@ -6,6 +6,7 @@
 //! Garantie : aucun fichier de jeu n'est jamais déplacé, modifié ni supprimé.
 //! Tous les accès disque de ce module sont en lecture seule.
 
+pub mod addons;
 pub mod archive;
 pub mod filename;
 pub mod fingerprint;

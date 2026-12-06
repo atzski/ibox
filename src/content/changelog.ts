@@ -10,6 +10,21 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.63",
+    date: "2026-12-06",
+    highlights: [
+      { icon: "sparkle", title: "Un nouveau visage pour iBox", text: "De nouvelles icônes partout, en couleur et en relief : onglets, barre du haut, consoles, boutons de manette, Music in the Box et réactions de la Communauté. Le thème par défaut passe en noir et blanc, avec sept palettes pastel au choix, et le thème sombre est lisible partout." },
+      { icon: "trophy", title: "Succès automatiques", text: "Connectez vos émulateurs à RetroAchievements une seule fois, dès la première configuration ou dans Services connectés : DuckStation, PCSX2, Dolphin, PPSSPP et RetroArch débloquent vos succès tout seuls. Un onglet Succès arrive aussi sur l’accueil." },
+      { icon: "gamepad", title: "Manettes prêtes au lancement", text: "Avant d’ouvrir un jeu, iBox associe votre manette (et celle du joueur 2) dans PCSX2, DuckStation, Dolphin, RPCS3 et Cemu, sans jamais remplacer une manette déjà réglée." },
+      { icon: "download", title: "Mises à jour et DLC Wii U et Switch", text: "Les mises à jour et contenus téléchargeables trouvés dans vos dossiers sont rattachés à leur jeu au lieu d’apparaître comme des jeux à part. La fiche du jeu les liste et les installe dans Cemu ou Eden." },
+      { icon: "globe", title: "Notifications et sons refaits", text: "Les notifications ont une nouvelle allure, avec une icône par sujet, et le centre de notifications aussi. Les sons gagnent un écho doux et cinquante nouveaux sons, avec trois styles au choix dans Son › Style des effets." },
+      { icon: "user", title: "Vos amis, plus simplement", text: "Votre statut se choisit en un geste : En ligne, Ne pas déranger ou Invisible. Un seul réglage montre ou cache vos jeux, et la fiche d’un jeu liste les amis qui l’ont avec leur temps de jeu et leurs succès. Votre carte de joueur prend une allure de verre." },
+      { icon: "front", title: "Fiches de jeu épurées", text: "Les fiches vont à l’essentiel : temps de jeu, dernière partie et journal bien alignés, Jingle dans les outils. Les retours en arrière se font en douceur, en fondu." },
+      { icon: "copy", title: "Accueils partagés plus complets", text: "Le fichier d’accueil emporte aussi les jaquettes et manuels choisis à la main, et l’icône choisie pour une collection arrive bien chez celui qui l’importe." },
+      { icon: "power", title: "Corrections", text: "iBox se rouvre toujours, même fermé sans l’option Arrière-plan. Les jeux NES, Master System, Mega Drive et Game Gear en .zip sont reconnus. La musique des menus se tait en Remote Play invité. Les reflets de l’étagère 3D ne scintillent plus, et l’étoile des favoris se remplit de nouveau. Sous Linux sans Flatpak, iBox donne la commande d’installation de votre distribution." },
+    ],
+  },
+  {
     version: "1.0.62",
     date: "2026-12-05",
     highlights: [

@@ -167,6 +167,10 @@ pub fn switch_platform(title_id: u64) -> Option<&'static str> {
 /// NSP / NSZ (PFS0) : la table des noms contient le ticket « <titre><clé>.tik »
 /// (ou le certificat .cert) dont les 16 premiers chiffres sont l'identifiant du titre.
 fn nsp(src: &mut dyn Source, head: &[u8]) -> HeaderInfo {
+    // paquet tronqué (copie interrompue) : pas d'en-tête complet à lire
+    if head.len() < 0x10 {
+        return HeaderInfo::new("switch");
+    }
     let files = le32(head, 4) as usize;
     let names_size = le32(head, 8) as usize;
     let names_at = 0x10 + files * 0x18;

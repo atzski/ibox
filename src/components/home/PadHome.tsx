@@ -483,7 +483,7 @@ function PadRow({ editing, onFriends, onCommunity, onLibrary, onSearch, onCustom
   return (
     <nav data-nav-group="pad-row" className="ibox-pad-row">
       <PadKey slot="rowFriends" label="Amis" icon="user" color="var(--pad-orange)" onClick={onFriends} badge={waiting} off={editing} />
-      <PadKey slot="rowCommunity" label="Communauté" icon="community" color="var(--pad-green)" onClick={onCommunity} off={editing} />
+      <PadKey slot="rowCommunity" label="iBox Community" icon="community" color="var(--pad-green)" onClick={onCommunity} off={editing} />
       <PadKey slot="rowLibrary" label="Bibliothèque" icon="shelf" color="var(--pad-yellow)" onClick={onLibrary} off={editing} />
       <PadKey slot="rowSearch" label="Rechercher" icon="search" color="var(--pad-blue)" onClick={onSearch} off={editing} />
       {onCustomize && <PadKey slot="rowCustomize" label={editing ? "Terminé" : "Personnaliser l'accueil"} caption={editing ? "Terminé" : "Personnaliser"} icon={editing ? "check" : "edit"} color="var(--pad-teal)" onClick={onCustomize} pressed={editing} />}

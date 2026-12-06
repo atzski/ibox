@@ -35,25 +35,36 @@ uniform float uDim;
 uniform float uSheen;
 varying vec2 vUv;
 
-float band(float s, float c, float w) { float d = (s - c) / w; return exp(-d * d); }
+// Bande gaussienne filtrée : jamais plus fine qu'un pixel et demi (px = taille d'un pixel le
+// long de la bande). Sinon, sur un boîtier petit à l'écran, elle saute d'un pixel à l'autre
+// quand le boîtier bouge et scintille. Son aire est conservée : elle s'élargit en pâlissant.
+float band(float s, float c, float w, float px) {
+  float we = sqrt(w * w + px * px);
+  float d = (s - c) / we;
+  return exp(-d * d) * (w / we);
+}
 
 void main() {
   vec2 p = (vUv - 0.5) * uSize;
+  // position le long d'une ligne inclinée (≈ 104°), en largeurs de face ; dérivées prises
+  // avant tout discard
+  float s = (p.x * 0.97 - p.y * 0.24) / uSize.x;
+  float sx = (p.x - p.y * 0.25) / uSize.x;
+  float px = fwidth(s) * 1.5;
+  float pxs = fwidth(sx) * 1.5;
+
   vec2 q = abs(p) - (uSize * 0.5 - uRadius);
   float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
   float mask = 1.0 - smoothstep(-0.006, 0.0, d);
   if (mask <= 0.0) discard;
 
-  // position le long d'une ligne inclinée (≈ 104°), en largeurs de face
-  float s = (p.x * 0.97 - p.y * 0.24) / uSize.x;
-  float g = 0.30 * band(s, uShift, 0.035) + 0.075 * band(s, uShift, 0.13) + 0.11 * band(s, uShift + 0.105, 0.016);
+  float g = 0.30 * band(s, uShift, 0.035, px) + 0.075 * band(s, uShift, 0.13, px) + 0.11 * band(s, uShift + 0.105, 0.016, px);
   // liseré clair le long du bord supérieur
   float top = 1.0 - vUv.y;
   g += mix(0.15, 0.04, smoothstep(0.0, 0.18, top)) * (1.0 - smoothstep(0.18, 0.34, top));
   g *= uGlare;
   // éclat de sélection : une large bande qui traverse la jaquette
-  float sx = (p.x - p.y * 0.25) / uSize.x;
-  g += 0.55 * band(sx, uSheen, 0.16) * step(-1.5, uSheen) * step(uSheen, 1.5);
+  g += 0.55 * band(sx, uSheen, 0.16, pxs) * step(-1.5, uSheen) * step(uSheen, 1.5);
 
   // bords latéraux un peu plus sombres (épaisseur du plastique) et voile
   float edge = 0.14 * (1.0 - smoothstep(0.0, 0.1, vUv.x)) + 0.18 * smoothstep(0.88, 1.0, vUv.x);

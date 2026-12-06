@@ -2,6 +2,7 @@ import { compat } from "@/theme/cssCompat";
 import { SPRING } from "@/motion/tokens";
 import { useSettings } from "@/services/settings";
 import { motion } from "motion/react";
+import { useId } from "react";
 import { useInetbox, type InetFriend } from "@/services/inetbox";
 import { Icon } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
@@ -26,45 +27,53 @@ export function StatusDot({ color, size = 14 }: { color: string; size?: number }
   );
 }
 
+type Presence = "online" | "dnd" | "invisible";
+const PRESENCES: { v: Presence; label: string; dot: string; pill: string }[] = [
+  { v: "online", label: "En ligne", dot: STATUS_COLOR.online, pill: "bg-mint-soft ring-mint-deep/40" },
+  { v: "dnd", label: "Ne pas déranger", dot: STATUS_COLOR.dnd, pill: "bg-[color-mix(in_oklab,#E0605A_20%,var(--ibox-white))] ring-[#E0605A]/45" },
+  { v: "invisible", label: "Invisible", dot: "currentColor", pill: "bg-white ring-ink/25" },
+];
+
 /**
- * Choix « En ligne » / « Invisible » : deux pastilles, celle choisie se
- * remplit. Invisible = vos amis ne voient ni votre présence ni votre jeu.
+ * Statut, façon console : « En ligne », « Ne pas déranger » (visible, mais
+ * pop-ups et sons coupés) ou « Invisible » (vos amis ne voient ni votre
+ * présence ni votre jeu). La pastille choisie se remplit.
  */
 export function PresencePicker({ wide = false }: { wide?: boolean }) {
   const user = useInetbox((s) => s.user);
   const busy = useInetbox((s) => s.busy);
-  const cooling = useInetbox((s) => s.presenceCooling);
   const act = useInetbox((s) => s.act);
+  const dnd = useSettings((s) => !!s.doNotDisturb);
+  const setSetting = useSettings((s) => s.set);
+  const pill = useId();
   if (!user) return null;
   const visible = user.privacy.shareOnline;
-  const set = (v: boolean) => {
-    if (v === visible || busy) return;
-    sound.play(v ? "on" : "off");
-    void act("profile", { shareOnline: v });
+  const current: Presence = !visible ? "invisible" : dnd ? "dnd" : "online";
+  const set = (v: Presence) => {
+    if (v === current) return;
+    const show = v !== "invisible";
+    if (show !== visible && busy) return;
+    sound.play(v === "online" ? "on" : "off");
+    setSetting("doNotDisturb", v === "dnd");
+    if (show !== visible) void act("profile", { shareOnline: show });
   };
   return (
-    <div role="radiogroup" aria-label="Mon statut" className={`relative grid-cols-2 rounded-full bg-cream-deep p-1 shadow-xs ring-1 ring-ink/15 ${wide ? "grid w-full" : "inline-grid"}`}>
-      <motion.span
-        aria-hidden
-        className={`absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full shadow-sm ring-1 ${visible ? "bg-mint-soft ring-mint-deep/40" : "bg-white ring-ink/25"}`}
-        animate={{ x: visible ? 0 : "100%" }}
-        transition={SPRING.snappy}
-      />
-      {[
-        { v: true, label: "En ligne" },
-        { v: false, label: "Invisible" },
-      ].map((o) => (
+    // largeurs selon le texte (« Ne pas déranger » est plus long) : la pastille glisse d'un choix à l'autre
+    <div role="radiogroup" aria-label="Mon statut" className={`relative rounded-full bg-cream-deep p-1 shadow-xs ring-1 ring-ink/15 ${wide ? "flex w-full" : "inline-flex"}`}>
+      {PRESENCES.map((o) => (
         <button
-          key={o.label}
+          key={o.v}
           data-focusable
           role="radio"
-          aria-checked={visible === o.v}
-          disabled={busy || (cooling && o.v && !visible)}
+          aria-checked={current === o.v}
+          disabled={busy && (o.v === "invisible") === visible}
+          title={o.v === "dnd" ? "Masque les pop-ups, coupe leurs sons et garde les notifications dans le centre iBox." : undefined}
           onClick={() => set(o.v)}
-          className={`ibox-focusable relative flex ${wide ? "h-10" : "h-8"} items-center justify-center gap-1.5 rounded-full px-3 text-[0.82rem] font-bold [--ring-radius:999px] ${visible === o.v ? "text-ink" : "text-ink-soft"}`}
+          className={`ibox-focusable relative flex ${wide ? "h-10 flex-[1_1_auto]" : "h-8"} items-center justify-center gap-1.5 rounded-full px-3 text-[0.8rem] font-bold whitespace-nowrap [--ring-radius:999px] ${current === o.v ? "text-ink" : "text-ink-soft"}`}
         >
-          <span aria-hidden className={`size-2.5 rounded-full border-2 ${o.v ? "border-mint-deep" : "border-current"} ${visible === o.v ? (o.v ? "bg-mint-deep" : "bg-current") : ""}`} />
-          {o.label}
+          {current === o.v && <motion.span aria-hidden layoutId={pill} className={`absolute inset-0 rounded-full shadow-sm ring-1 ${o.pill}`} transition={SPRING.snappy} />}
+          <span aria-hidden className="relative size-2.5 shrink-0 rounded-full border-2" style={{ borderColor: o.dot, background: current === o.v ? o.dot : undefined }} />
+          <span className="relative">{o.label}</span>
         </button>
       ))}
     </div>
@@ -81,13 +90,14 @@ export function SettingTile({ icon, label, state, on, onClick, disabled, title, 
   return (
     <button type="button" data-focusable role="switch" aria-checked={on} aria-label={label} title={title} disabled={disabled} onClick={onClick}
       className="ibox-focusable group relative flex min-w-0 flex-col items-start gap-1.5 rounded-[1.1rem] bg-white p-2.5 text-left shadow-xs ring-1 ring-ink/10 transition-colors [--ring-radius:1.1rem] disabled:cursor-not-allowed disabled:opacity-50"
-      style={on ? { background: compat(`color-mix(in oklab, ${tint} 16%, white)`), boxShadow: compat(`inset 0 0 0 2px color-mix(in oklab, ${tint} 55%, white)`) } : undefined}>
+      // teinte mêlée à la surface des cartes (et non au blanc) : claire le jour, sombre la nuit, texte toujours lisible
+      style={on ? { background: compat(`color-mix(in oklab, ${tint} 18%, var(--ibox-white))`), boxShadow: compat(`inset 0 0 0 2px color-mix(in oklab, ${tint} 60%, var(--ibox-white))`) } : undefined}>
       <span className="flex w-full items-center justify-between">
-        <span className="grid size-7 place-items-center rounded-lg text-white transition-colors" style={{ background: on ? tint : "#B8BFCB" }}>
+        <span className="grid size-7 place-items-center rounded-lg text-[#fff] transition-colors" style={{ background: on ? tint : compat("color-mix(in oklab, var(--ibox-ink) 35%, var(--ibox-white))") }}>
           <Icon name={icon} size="0.95rem" />
         </span>
-        <span aria-hidden className="relative h-4 w-7 rounded-full transition-colors" style={{ background: on ? tint : "#D5DAE2" }}>
-          <motion.span className="absolute top-0.5 left-0.5 size-3 rounded-full bg-white shadow-sm" animate={{ x: on ? 12 : 0 }} transition={SPRING.snappy} />
+        <span aria-hidden className="relative h-4 w-7 rounded-full transition-colors" style={{ background: on ? tint : compat("color-mix(in oklab, var(--ibox-ink) 22%, var(--ibox-white))") }}>
+          <motion.span className="absolute top-0.5 left-0.5 size-3 rounded-full bg-[#fff] shadow-sm" animate={{ x: on ? 12 : 0 }} transition={SPRING.snappy} />
         </span>
       </span>
       <span className="line-clamp-2 w-full text-[0.8rem] leading-tight font-bold text-ink">{label}</span>
@@ -97,19 +107,13 @@ export function SettingTile({ icon, label, state, on, onClick, disabled, title, 
 }
 
 /** Interrupteur compact « montrer mon jeu ». */
-export function GameShareToggle({ tile = false }: { tile?: boolean }) {
+export function GameShareToggle() {
   const user = useInetbox((s) => s.user);
   const busy = useInetbox((s) => s.busy);
-  const cooling = useInetbox((s) => s.presenceCooling);
   const act = useInetbox((s) => s.act);
   if (!user) return null;
   const on = user.privacy.shareGame;
-  const disabled = busy || !user.privacy.shareOnline || (cooling && !on);
-  const toggle = () => {
-    sound.play(on ? "off" : "on");
-    void act("profile", { shareGame: !on });
-  };
-  if (tile) return <SettingTile icon="gamepad" label="Ma partie" state={on ? "Visible" : "Cachée"} on={on} disabled={disabled} onClick={toggle} tint="#3FA578" title={on ? "Vos amis voient votre jeu" : "Votre jeu reste caché"} />;
+  const disabled = busy || !user.privacy.shareOnline;
   return (
     <button
       data-focusable
@@ -130,17 +134,3 @@ export function GameShareToggle({ tile = false }: { tile?: boolean }) {
   );
 }
 
-export function DoNotDisturbToggle({ tile = false }: { tile?: boolean }) {
-  const on = useSettings((s) => !!s.doNotDisturb);
-  const set = useSettings((s) => s.set);
-  if (tile) return <SettingTile icon="clock" label="Ne pas déranger" state={on ? "Activé" : "Désactivé"} on={on} onClick={() => { sound.play(on ? "off" : "on"); set("doNotDisturb", !on); }} tint={STATUS_COLOR.dnd} title="Masque les pop-ups, coupe leurs sons et garde les notifications dans le centre iBox." />;
-  return (
-    <button type="button" data-focusable role="switch" aria-checked={on}
-      title="Masque les pop-ups, coupe leurs sons et garde les notifications dans le centre iBox."
-      onClick={() => { sound.play(on ? "off" : "on"); set("doNotDisturb", !on); }}
-      className={`ibox-focusable flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.8rem] font-bold shadow-xs ring-1 [--ring-radius:999px] ${on ? "bg-[color-mix(in_srgb,#E0605A_22%,white)] text-ink ring-[#E0605A]/45" : "bg-white text-ink-soft ring-ink/15"}`}>
-      <Icon name="clock" size="1.1em" />
-      Ne pas déranger
-    </button>
-  );
-}

@@ -1,6 +1,6 @@
 [package]
 name = "ibox"
-version = "1.0.62"
+version = "1.0.63"
 description = "iBox — bibliothèque de jeux et frontend d'émulation"
 edition = "2021"
 
@@ -35,6 +35,8 @@ jpeg-encoder = "0.6"
 # Remote Play : identité d'appareil (BSD-3-Clause), empreintes et code de sécurité
 ed25519-dalek = "3"
 sha2 = "0.11"
+# succès : jeton RetroAchievements chiffré comme DuckStation l'attend (AES-128-CBC)
+aes = "0.9"
 getrandom = "0.3"
 base64 = "0.22"
 # son Remote Play : encodeur Opus en Rust pur (BSD-3-Clause, aucune dépendance, pas de C à compiler)

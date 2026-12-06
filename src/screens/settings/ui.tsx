@@ -40,7 +40,7 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
         sound.play(checked ? "off" : "on");
         onChange(!checked);
       }}
-      className={`ibox-focusable relative h-8 w-14 shrink-0 rounded-full shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line-soft)] transition-colors duration-300 [--ring-radius:999px] ${checked ? "bg-[var(--accent-key)]" : "bg-cream-deep"}`}
+      className={`ibox-focusable relative h-8 w-14 shrink-0 rounded-full shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line-soft)] transition-colors duration-300 [--ring-radius:999px] ${checked ? "bg-[var(--accent-key)] [background-image:var(--accent-key-gradient,none)]" : "bg-cream-deep"}`}
     >
       {/* interrupteur bonbon : piste cerclée de prune, bille blanche qui roule */}
       <span
@@ -52,12 +52,14 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
 
 export function VolumeControl({ value, onChange, disabled, label, test }: { value: number; onChange: (v: number) => void; disabled?: boolean; label: string; test?: boolean }) {
   const step = (d: number) => {
-    onChange(Math.min(1, Math.max(0, +(value + d).toFixed(1))));
-    if (test) setTimeout(() => sound.play("select"), 30);
+    const next = Math.min(1, Math.max(0, +(value + d).toFixed(1)));
+    onChange(next);
+    // le niveau s'entend : une note plus haute à chaque cran ; le volume des effets s'écoute à son nouveau niveau
+    setTimeout(() => sound.play("sliderTick", next), test ? 30 : 0);
   };
   return (
     <div className={`flex items-center gap-2 ${disabled ? "pointer-events-none opacity-45" : ""}`}>
-      <RoundButton icon="minus" label={`Baisser ${label}`} onClick={() => step(-0.1)} />
+      <RoundButton icon="minus" label={`Baisser ${label}`} onClick={() => step(-0.1)} silent />
       <div
         role="meter"
         aria-label={`Volume de ${label}`}
@@ -74,13 +76,13 @@ export function VolumeControl({ value, onChange, disabled, label, test }: { valu
           />
         ))}
       </div>
-      <RoundButton icon="plus" label={`Monter ${label}`} onClick={() => step(0.1)} />
+      <RoundButton icon="plus" label={`Monter ${label}`} onClick={() => step(0.1)} silent />
       <span className="w-11 text-right text-[0.85rem] font-bold text-ink-soft tabular-nums">{Math.round(value * 100)} %</span>
     </div>
   );
 }
 
-export function RoundButton({ icon, label, onClick, disabled, rotate = 0 }: { icon: IconName; label: string; onClick: () => void; disabled?: boolean; rotate?: number }) {
+export function RoundButton({ icon, label, onClick, disabled, rotate = 0, silent }: { icon: IconName; label: string; onClick: () => void; disabled?: boolean; rotate?: number; /** Le geste joue déjà son propre son. */ silent?: boolean }) {
   return (
     <button
       data-focusable
@@ -89,7 +91,7 @@ export function RoundButton({ icon, label, onClick, disabled, rotate = 0 }: { ic
       disabled={disabled}
       onClick={() => {
         onClick();
-        sound.play("move");
+        if (!silent) sound.play("move");
       }}
       className="ibox-focusable ibox-key grid h-9 w-9 shrink-0 place-items-center rounded-full! [--ring-radius:999px] disabled:opacity-35"
     >

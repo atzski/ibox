@@ -36,6 +36,31 @@ export function PlayJournalChip({ game, className = "" }: { game: Game; classNam
 }
 
 /**
+ * « Journal » posé parmi les repères de la fiche (temps de jeu, dernière partie) : même icône,
+ * même deux lignes, et le détail des parties au clic.
+ */
+export function PlayJournalFact({ game }: { game: Game }) {
+  const [open, setOpen] = useState(false);
+  if (game.dbId === undefined || !((game.playSeconds ?? 0) > 0 || game.lastPlayedAt)) return null;
+  return (
+    <>
+      <button data-focusable onClick={() => setOpen(true)} title="Voir le détail de vos parties"
+        className="ibox-focusable -my-1 -ml-2 flex items-center gap-3 rounded-2xl py-1 pr-3 pl-2 text-left transition-colors hover:bg-ink/5 [--ring-radius:16px]">
+        <Icon name="history" size={28} className="shrink-0" />
+        <span className="min-w-0">
+          <span className="block text-[0.66rem] font-extrabold text-ink-soft">Journal</span>
+          <span className="flex items-center gap-1 text-[0.98rem] font-bold text-ink">
+            Mes parties
+            <Icon name="chevronRight" size="0.85em" />
+          </span>
+        </span>
+      </button>
+      {open && <PlayJournalModal game={game} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/**
  * Journal de jeu : ce qu'iBox a noté de vos parties sur ce jeu. Les totaux, le
  * rythme des douze dernières semaines, puis les parties une à une.
  */

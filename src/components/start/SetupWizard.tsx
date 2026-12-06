@@ -22,7 +22,7 @@ import { isTauri } from "@/services/native";
 import { sound } from "@/services/sound";
 import { usePlatform } from "@/services/platform";
 
-type StepId = "welcome" | "profile" | "games" | "emulators" | "pc" | "keys" | "saves" | "background" | "done";
+type StepId = "welcome" | "profile" | "games" | "emulators" | "pc" | "keys" | "achievements" | "saves" | "background" | "done";
 const ALL_STEPS: { id: StepId; label: string }[] = [
   { id: "welcome", label: "Bienvenue" },
   { id: "profile", label: "Profil" },
@@ -30,6 +30,7 @@ const ALL_STEPS: { id: StepId; label: string }[] = [
   { id: "emulators", label: "Émulateurs" },
   { id: "pc", label: "PC" },
   { id: "keys", label: "Clés" },
+  { id: "achievements", label: "Succès" },
   { id: "saves", label: "Sauvegardes" },
   { id: "background", label: "Windows" },
   { id: "done", label: "Prêt" },
@@ -48,7 +49,7 @@ export function SetupWizard() {
   // Android : ni émulateurs pour PC, ni jeux PC, ni clés (pas de coffre), ni étape Windows
   const android = usePlatform((p) => p.android === true);
   const STEPS = android
-    ? ALL_STEPS.filter((s) => s.id !== "background" && s.id !== "emulators" && s.id !== "pc" && s.id !== "keys" && s.id !== "saves")
+    ? ALL_STEPS.filter((s) => s.id !== "background" && s.id !== "emulators" && s.id !== "pc" && s.id !== "keys" && s.id !== "achievements" && s.id !== "saves")
     : linux ? ALL_STEPS.filter((s) => s.id !== "background") : ALL_STEPS;
   const [i, setI] = useState(0);
   const [dir, setDir] = useState(1);
@@ -124,6 +125,7 @@ export function SetupWizard() {
               )}
               {step.id === "pc" && <PcStep />}
               {step.id === "keys" && <KeysStep />}
+              {step.id === "achievements" && <AchievementsStep />}
               {step.id === "saves" && <SavesStep />}
               {step.id === "background" && <BackgroundStep />}
               {step.id === "done" && <Done />}
@@ -345,6 +347,8 @@ function KeyCard({
 }
 
 import { GoogleDriveRow } from "@/screens/settings/GoogleDrive";
+import { RetroAchievementsKey } from "@/screens/settings/SystemPage";
+import { RetroAchievementsEmulators } from "@/screens/settings/ServicesPage";
 import { artApi } from "@/services/platformArt";
 import { humanError } from "@/services/humanError";
 
@@ -382,7 +386,36 @@ function PcStep() {
   );
 }
 
-/** Clés gratuites des sources d'images, des succès et des stickers (Windows et Steam Deck). */
+/** Clés gratuites des sources d'images et des stickers (Windows et Steam Deck). */
+/**
+ * Succès RetroAchievements : le compte (pseudo et clé Web API, pour afficher les succès) puis la
+ * connexion des émulateurs (mot de passe envoyé une fois), qui débloquent les succès tout seuls en jeu.
+ */
+function AchievementsStep() {
+  return (
+    <Step
+      icon="trophy"
+      title="Succès automatiques"
+      lead="Avec un compte RetroAchievements gratuit, vos jeux rétro débloquent des succès pendant que vous jouez. Facultatif, modifiable dans Paramètres › Vous › Services connectés."
+    >
+      <div className="flex flex-col gap-6">
+        <div>
+          <p className="font-bold text-ink">1. Votre compte</p>
+          <p className="mb-2 text-[0.88rem] font-semibold text-ink-soft">Votre pseudo et votre clé Web API (retroachievements.org › Paramètres) : vos succès s'affichent dans les fiches de jeux.</p>
+          <RetroAchievementsKey />
+        </div>
+        {isTauri() && (
+          <div>
+            <p className="font-bold text-ink">2. Connecter mes émulateurs</p>
+            <p className="mb-2 text-[0.88rem] font-semibold text-ink-soft">Ce sont les émulateurs qui débloquent les succès. Votre mot de passe sert une seule fois et n'est pas gardé : iBox connecte DuckStation, PCSX2, Dolphin, PPSSPP et RetroArch au lancement d'un jeu.</p>
+            <RetroAchievementsEmulators />
+          </div>
+        )}
+      </div>
+    </Step>
+  );
+}
+
 /** Google Drive (facultatif) : la même ligne que dans Paramètres › Vous › Services connectés. */
 function SavesStep() {
   return (
@@ -401,7 +434,7 @@ function KeysStep() {
   return (
     <Step
       icon="key"
-      title="Images, succès et stickers"
+      title="Images et stickers"
       lead={
         linux
           ? "Des clés gratuites et facultatives pour aller plus loin. Elles restent sur cet appareil, jamais envoyées ailleurs."
@@ -416,18 +449,6 @@ function KeysStep() {
           help={HELP.iidbKey}
           placeholder="Clé API iiDB"
           save={async (key) => { await artApi.connect(key); return "Clé enregistrée."; }}
-        />
-        <KeyCard
-          title="Clé API RetroAchievements"
-          what="Affiche vos succès rétro dans les fiches de jeux."
-          steps={["Ouvrez les paramètres RetroAchievements et copiez votre clé Web API."]}
-          help={HELP.raKey}
-          placeholder="Clé API RetroAchievements"
-          save={async (key) => {
-            const { invoke } = await import("@tauri-apps/api/core");
-            await invoke("achievements_ra_key", { key });
-            return "Clé enregistrée.";
-          }}
         />
         <KeyCard
           title="Clé SteamGridDB"
@@ -464,7 +485,7 @@ function Switch({ checked, onChange, label, note }: { checked: boolean; onChange
       role="switch"
       aria-checked={checked}
       onClick={() => {
-        sound.play(checked ? "off" : "on");
+        sound.play(checked ? "off" : "check");
         onChange(!checked);
       }}
       className="ibox-focusable flex w-full items-center gap-4 rounded-2xl px-2 py-3.5 text-left [--ring-radius:1rem]"

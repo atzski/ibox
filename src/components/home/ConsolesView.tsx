@@ -332,7 +332,8 @@ function ConsoleCard({ platform, count, active, editing, onFocus, onOpen }: {
 }) {
   const logo = usePlatformArt(platform.id, "platform_logo");
   const icon = usePlatformArt(platform.id, "platform_icon");
-  const photo = consoleInfo(platform.id)?.photo;
+  // PC : pas de photo de tour dans le carrousel, son logo ou son nom suffisent
+  const photo = platform.id === "pc" ? undefined : consoleInfo(platform.id)?.photo;
   // le ternissement est un filtre : animé, il repeint la carte à chaque image. Courbe brève, et
   // d'un coup en mode allégé (la taille et la hauteur, elles, restent un ressort)
   const lite = usePerformanceMode();

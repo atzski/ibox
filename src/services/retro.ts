@@ -349,6 +349,8 @@ function announce(a: RaRecent, quiet = false) {
     body: `${a.gameTitle} · ${a.points} point${a.points > 1 ? "s" : ""}${a.hardcore ? " · Hardcore" : ""}`,
     image: raBadge(a.badge),
     link: { kind: "achievements" as const, gameId: `ra-${a.gameId}` },
+    // un succès qui rapporte gros (25 points et plus) sonne plus ample
+    cue: a.points >= 25 ? ("achievementRare" as const) : ("achievement" as const),
   };
   if (quiet) useNotifications.getState().push(n);
   else notify(n);

@@ -37,6 +37,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/024_launchbox_all.sql"),
     include_str!("migrations/025_launchbox_names.sql"),
     include_str!("migrations/026_hidden_games.sql"),
+    include_str!("migrations/027_manual_chosen.sql"),
+    include_str!("migrations/028_addons.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

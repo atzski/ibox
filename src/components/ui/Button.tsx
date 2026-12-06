@@ -136,7 +136,8 @@ function SegmentedOption({ option: o, active, iconOnly, pill, reduced, onPick }:
       {...(iconOnly ? bind : {})}
       onClick={() => { hide(); onPick(); }}
       className={`ibox-btn ibox-focusable relative inline-flex h-9 items-center gap-1.5 text-[0.88rem] font-bold transition-colors duration-200 ${iconOnly ? "w-10 justify-center" : "px-4"} ${
-        active ? "text-[var(--tone-on)]" : "text-ink-soft hover:bg-[color-mix(in_srgb,var(--ibox-ink)_8%,transparent)] hover:text-ink"
+        // texte de l'option choisie : celui de la touche principale, puisque la pastille en est une
+        active ? "text-[var(--accent-key-on)]" : "text-ink-soft hover:bg-[color-mix(in_srgb,var(--ibox-ink)_8%,transparent)] hover:text-ink"
       }`}
     >
       {active && (

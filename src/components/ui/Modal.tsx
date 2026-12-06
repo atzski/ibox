@@ -49,6 +49,9 @@ export function Modal({
 }) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  // une fenêtre qui pose une question (titre en « ? ») s'ouvre sur une quinte en suspens et se referme sans rien faire en « annuler »
+  const asking = useRef(false);
+  asking.current = title.trim().endsWith("?");
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
   const [closing, setClosing] = useState(false);
@@ -57,7 +60,7 @@ export function Modal({
   const requestClose = useCallback(() => {
     if (timer.current !== undefined || lockedRef.current) return;
     setClosing(true);
-    sound.play("close");
+    sound.play(asking.current ? "cancel" : "close");
     timer.current = window.setTimeout(() => {
       closeRef.current();
       // toujours là après onClose (même fenêtre, autre contenu) : elle redevient utilisable
@@ -76,7 +79,7 @@ export function Modal({
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    sound.play("open");
+    sound.play(asking.current ? "ask" : "open");
     const off = input.onBack(() => {
       requestClose();
       return "quiet";

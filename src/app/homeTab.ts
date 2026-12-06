@@ -1,10 +1,10 @@
 import { create } from "zustand";
 
-/** Onglet de l'accueil : vos cases, toutes les consoles, ou la Communauté (LB / RB, icônes de la barre du haut). */
-export type HomeTab = "home" | "consoles" | "community";
+/** Onglet de l'accueil : vos cases, toutes les consoles, iBox Community ou les Succès (LB / RB, icônes de la barre du haut). */
+export type HomeTab = "home" | "consoles" | "community" | "achievements";
 
 /** Ordre des onglets, de gauche à droite (pastille de la barre du haut, LB / RB, sens du glissement). */
-export const HOME_TABS: readonly HomeTab[] = ["home", "consoles", "community"];
+export const HOME_TABS: readonly HomeTab[] = ["home", "consoles", "community", "achievements"];
 
 export const useHomeTab = create<{
   tab: HomeTab;

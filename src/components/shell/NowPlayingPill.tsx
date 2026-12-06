@@ -3,6 +3,7 @@ import { SPRING, TWEEN } from "@/motion/tokens";
 import { useReducedMotion } from "@/app/shellState";
 import { useNowPlaying } from "@/services/nowPlaying";
 import { sound } from "@/services/sound";
+import { Icon } from "@/components/ui/Icon";
 
 /**
  * « En cours » : ce que joue Music in the Box, dans la barre du haut d'iBox. La pochette et
@@ -28,7 +29,8 @@ export function NowPlayingPill() {
           transition={{ ...SPRING.smooth, opacity: TWEEN.fast }}
           role="group"
           aria-label="Musique en cours"
-          className="flex h-12 items-center gap-0.5 rounded-full bg-[var(--ibox-white)] p-1 pr-1.5 shadow-[0_4px_0_light-dark(color-mix(in_srgb,var(--key-line)_16%,transparent),rgba(0,0,0,0.35))]"
+          // même touche que les amis, de l'autre côté de l'heure : hauteur, filet et tranche des touches de la barre
+          className="ibox-frame flex h-[3.125rem] items-center gap-0.5 p-[0.3rem] pr-1.5"
         >
           <button
             data-focusable
@@ -38,9 +40,9 @@ export function NowPlayingPill() {
             }}
             aria-label={`Ouvrir Music in the Box : ${now.title}`}
             title="Ouvrir Music in the Box"
-            className="ibox-focusable group flex h-11 min-w-0 items-center gap-2.5 rounded-full pr-2.5 text-left [--ring-radius:999px] hover:bg-cream-deep"
+            className="ibox-focusable group flex h-full min-w-0 items-center gap-2.5 rounded-full pr-2.5 text-left [--ring-radius:999px] hover:bg-cream-deep"
           >
-            <span className="relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-cream-deep text-ink-soft ring-1 ring-black/5">
+            <span className="relative grid aspect-square h-full shrink-0 place-items-center overflow-hidden rounded-full bg-cream-deep text-ink-soft ring-1 ring-black/5">
               <AnimatePresence initial={false}>
                 {now.artwork ? (
                   <motion.img key={now.artwork} src={now.artwork} alt="" draggable={false} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={TWEEN.base} className="absolute inset-0 size-full object-cover" />
@@ -69,12 +71,9 @@ export function NowPlayingPill() {
             }}
           >
             {now.playing ? (
-              <>
-                <rect x="6.5" y="5.5" width="3.8" height="13" rx="1.3" fill="currentColor" />
-                <rect x="13.7" y="5.5" width="3.8" height="13" rx="1.3" fill="currentColor" />
-              </>
+              <Icon name="pause" size={19} />
             ) : (
-              <path d="M8.5 5.8v12.4l9.8-6.2z" fill="currentColor" />
+              <Icon name="play" size={19} />
             )}
           </RoundControl>
           <RoundControl
@@ -84,8 +83,7 @@ export function NowPlayingPill() {
               void control("next");
             }}
           >
-            <path d="M6 6l9 6-9 6z" fill="currentColor" />
-            <path d="M18 6v12" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+            <Icon name="next" size={19} />
           </RoundControl>
         </motion.div>
       )}
@@ -102,20 +100,16 @@ function RoundControl({ label, onClick, children }: { label: string; onClick: ()
       onClick={onClick}
       className="ibox-focusable grid size-9 shrink-0 place-items-center rounded-full text-ink transition-[background-color,transform] duration-150 [--ring-radius:999px] hover:bg-white/80 active:scale-90"
     >
-      <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
-        {children}
-      </svg>
+      {children}
     </button>
   );
 }
 
 function Note() {
   return (
-    <motion.svg initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M9 18V5l11-2v13" />
-      <circle cx="6" cy="18" r="3" />
-      <circle cx="17" cy="16" r="3" />
-    </motion.svg>
+    <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="grid place-items-center">
+      <Icon name="note" size={20} />
+    </motion.span>
   );
 }
 

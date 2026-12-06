@@ -1211,9 +1211,9 @@ function CompactBar({ n, tint, live, act, onExpand, onMove, dragged }: {
           transition={TWEEN.fast}
           className="absolute inset-0 grid place-items-center bg-[rgba(12,14,24,0.5)] backdrop-blur-[2px]"
         >
-          <motion.svg variants={{ rest: { scale: 0.7 }, hover: { scale: 1 } }} transition={SPRING.snappy} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M14 10l6-6M15 4h5v5M10 14l-6 6M4 15v5h5" />
-          </motion.svg>
+          <motion.span variants={{ rest: { scale: 0.7 }, hover: { scale: 1 } }} transition={SPRING.snappy} className="grid place-items-center">
+            <Icon name="expand" size={22} />
+          </motion.span>
         </motion.span>
       </motion.button>
 
@@ -1249,8 +1249,7 @@ function CompactBar({ n, tint, live, act, onExpand, onMove, dragged }: {
       {n && (
         <div className="flex flex-none items-center gap-1.5">
           <Control small label="Précédent" onClick={() => void act("prev")}>
-            <path d="M19 5L9 12l10 7z" fill="currentColor" />
-            <path d="M6 5v14" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+            <Icon name="prev" size={18} />
           </Control>
           <motion.button
             type="button"
@@ -1266,21 +1265,13 @@ function CompactBar({ n, tint, live, act, onExpand, onMove, dragged }: {
             className="ibox-focusable ibox-btn ibox-btn-primary grid size-11 place-items-center rounded-full [--ring-radius:999px]"
           >
             <AnimatePresence mode="wait" initial={false}>
-              <motion.svg key={n.playing ? "pause" : "play"} width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={TWEEN.micro}>
-                {n.playing ? (
-                  <>
-                    <rect x="6" y="5" width="4" height="14" rx="1.4" fill="currentColor" />
-                    <rect x="14" y="5" width="4" height="14" rx="1.4" fill="currentColor" />
-                  </>
-                ) : (
-                  <path d="M8 5.5v13l10-6.5z" fill="currentColor" />
-                )}
-              </motion.svg>
+              <motion.span key={n.playing ? "pause" : "play"} className="grid place-items-center" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={TWEEN.micro}>
+                <Icon name={n.playing ? "pause" : "play"} size={22} />
+              </motion.span>
             </AnimatePresence>
           </motion.button>
           <Control small label="Suivant" onClick={() => void act("next")}>
-            <path d="M5 5l10 7-10 7z" fill="currentColor" />
-            <path d="M18 5v14" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+            <Icon name="next" size={18} />
           </Control>
         </div>
       )}
@@ -1455,15 +1446,9 @@ function SizeButton({ shrink, onClick, className = "size-10" }: { shrink?: boole
       whileTap={{ scale: 0.88 }}
       className={`ibox-focusable grid flex-none place-items-center rounded-full bg-white/10 transition-colors duration-150 [--ring-radius:999px] hover:bg-white/20 ${className}`}
     >
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        {/* au survol, les deux flèches se rapprochent (réduire) ou s'écartent (agrandir) */}
-        <motion.g variants={{ hover: shrink ? { x: -1, y: 1 } : { x: 1, y: -1 } }} transition={SPRING.snappy}>
-          {shrink ? <path d="M20 4l-6 6M14 5v5h5" /> : <path d="M14 10l6-6M15 4h5v5" />}
-        </motion.g>
-        <motion.g variants={{ hover: shrink ? { x: 1, y: -1 } : { x: -1, y: 1 } }} transition={SPRING.snappy}>
-          {shrink ? <path d="M4 20l6-6M10 19v-5H5" /> : <path d="M10 14l-6 6M4 15v5h5" />}
-        </motion.g>
-      </svg>
+      <motion.span variants={{ hover: { scale: 1.14 } }} transition={SPRING.snappy} className="grid place-items-center">
+        <Icon name={shrink ? "shrink" : "expand"} size={20} />
+      </motion.span>
     </motion.button>
   );
 }
@@ -1506,35 +1491,7 @@ function Tile({ view, label, tone, index, onClick, disabled }: { view: Tab; labe
 
 /** Icônes des vues : playlists, file « À suivre », recherche. */
 function ViewIcon({ view, size }: { view: Tab; size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {view === "lists" ? (
-        <>
-          <rect x="3" y="3" width="7.5" height="7.5" rx="2" />
-          <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" />
-          <rect x="3" y="13.5" width="7.5" height="7.5" rx="2" />
-          <path d="M14 21v-6.5l6-1.5" />
-          <circle cx="12.6" cy="20.2" r="1.6" fill="currentColor" />
-        </>
-      ) : view === "queue" ? (
-        <>
-          <path d="M3 6h12M3 12h12M3 18h7" />
-          <path d="M15 15.5v6l5-3z" fill="currentColor" />
-        </>
-      ) : view === "lyrics" ? (
-        // micro : les paroles, pour chanter avec
-        <>
-          <rect x="9" y="3" width="6" height="11" rx="3" />
-          <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" />
-        </>
-      ) : (
-        <>
-          <circle cx="10.5" cy="10.5" r="6.5" />
-          <path d="M20 20l-4.6-4.6" />
-        </>
-      )}
-    </svg>
-  );
+  return <Icon name={view === "lists" ? "playlists" : view === "queue" ? "queue" : view === "lyrics" ? "mic" : "search"} size={size} />;
 }
 
 /** Onglets en icônes, pastille qui glisse (comme le sélecteur d'iBox). */
@@ -1624,9 +1581,7 @@ function Player({ n, tint, live, onSeek, act, onSave }: {
           </div>
           {onSave && (
             <button type="button" data-focusable data-music-save aria-label="Ajouter à une playlist" title="Ajouter à une playlist" onClick={onSave} className="ibox-focusable grid size-10 place-items-center rounded-full bg-white/10 transition-colors [--ring-radius:999px] hover:bg-white/20">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                <path d="M4 6h13M4 11h13M4 16h7m7-3v8m-4-4h8" />
-              </svg>
+              <Icon name="playlistAdd" size={24} />
             </button>
           )}
         </motion.div>
@@ -1638,12 +1593,11 @@ function Player({ n, tint, live, onSeek, act, onSave }: {
 
       <div className="mt-3 flex w-full items-center justify-between">
         <Toggle label="Lecture aléatoire" active={!!n.shuffle} hidden={n.shuffle == null && n.source !== "youtube"} onClick={() => void act("shuffle")}>
-          <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          <Icon name="shuffle" size={20} />
         </Toggle>
         <div className="flex items-center gap-3">
           <Control label="Précédent" onClick={() => void act("prev")}>
-            <path d="M19 5L9 12l10 7z" fill="currentColor" />
-            <path d="M6 5v14" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+            <Icon name="prev" size={22} />
           </Control>
           <motion.button
             type="button"
@@ -1659,21 +1613,13 @@ function Player({ n, tint, live, onSeek, act, onSave }: {
             className="ibox-focusable ibox-btn ibox-btn-primary grid size-14 place-items-center rounded-full [--ring-radius:999px]"
           >
             <AnimatePresence mode="wait" initial={false}>
-              <motion.svg key={n.playing ? "pause" : "play"} width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={TWEEN.micro}>
-                {n.playing ? (
-                  <>
-                    <rect x="6" y="5" width="4" height="14" rx="1.4" fill="currentColor" />
-                    <rect x="14" y="5" width="4" height="14" rx="1.4" fill="currentColor" />
-                  </>
-                ) : (
-                  <path d="M8 5.5v13l10-6.5z" fill="currentColor" />
-                )}
-              </motion.svg>
+              <motion.span key={n.playing ? "pause" : "play"} className="grid place-items-center" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={TWEEN.micro}>
+                <Icon name={n.playing ? "pause" : "play"} size={26} />
+              </motion.span>
             </AnimatePresence>
           </motion.button>
           <Control label="Suivant" onClick={() => void act("next")}>
-            <path d="M5 5l10 7-10 7z" fill="currentColor" />
-            <path d="M18 5v14" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+            <Icon name="next" size={22} />
           </Control>
         </div>
         <Toggle
@@ -1683,7 +1629,7 @@ function Player({ n, tint, live, onSeek, act, onSave }: {
           badge={n.repeat === "one" ? "1" : undefined}
           onClick={() => void act("repeat")}
         >
-          <path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          <Icon name="repeat" size={20} />
         </Toggle>
       </div>
 
@@ -1708,22 +1654,15 @@ function Heart({ liked, onClick }: { liked: boolean; onClick: () => void }) {
       }}
       className="ibox-focusable tone-pink absolute right-2.5 bottom-2.5 grid size-10 place-items-center rounded-full bg-[rgba(20,24,40,0.55)] backdrop-blur-md [--ring-radius:999px] hover:bg-[rgba(20,24,40,0.75)]"
     >
-      <motion.svg
+      <motion.span
         key={String(liked)}
         initial={liked && !reduced() ? { scale: 0.3 } : false}
         animate={{ scale: [null, 1.25, 1] }}
         transition={SPRING.pop}
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill={liked ? "#ff8fb8" : "none"}
-        stroke={liked ? "#ff8fb8" : "#ffffff"}
-        strokeWidth="2.2"
-        strokeLinejoin="round"
-        aria-hidden="true"
+        className="grid place-items-center"
       >
-        <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.6 1-1.1a5.5 5.5 0 0 0 0-7.7z" />
-      </motion.svg>
+        <Icon name={liked ? "heartFull" : "heart"} size={22} />
+      </motion.span>
     </motion.button>
   );
 }
@@ -1742,9 +1681,7 @@ function Control({ label, onClick, children, small }: { label: string; onClick: 
       }}
       className={`ibox-focusable grid place-items-center rounded-full transition-colors [--ring-radius:999px] ${small ? "size-9 bg-transparent hover:bg-white/12" : "size-11 bg-white/10 hover:bg-white/20"}`}
     >
-      <svg width={small ? 16 : 20} height={small ? 16 : 20} viewBox="0 0 24 24" aria-hidden="true">
-        {children}
-      </svg>
+      {children}
     </motion.button>
   );
 }
@@ -1764,9 +1701,7 @@ function Toggle({ label, active, hidden, badge, onClick, children }: { label: st
       }}
       className={`ibox-focusable relative grid size-10 place-items-center rounded-full transition-colors duration-200 [--ring-radius:999px] ${hidden ? "invisible" : ""} ${active ? "bg-[color-mix(in_srgb,var(--accent)_30%,transparent)] text-[var(--accent)]" : "text-white/55 hover:bg-white/10 hover:text-white"}`}
     >
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-        {children}
-      </svg>
+      {children}
       <AnimatePresence>
         {badge && (
           <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={SPRING.pop} className="absolute -top-0.5 -right-0.5 grid size-4 place-items-center rounded-full bg-[var(--accent)] text-[0.6rem] font-extrabold text-[var(--ibox-on-accent)]">
@@ -1940,16 +1875,7 @@ function NowBar({ n, live, onToggle }: { n: NonNullable<MusicState["now"]>; live
         <LiveProgress live={live} durationMs={n.durationMs} trackKey={n.id} compact />
       </div>
       <motion.button whileTap={{ scale: 0.86 }} type="button" data-focusable onClick={onToggle} aria-label={n.playing ? "Pause" : "Lecture"} title={n.playing ? "Pause" : "Lecture"} className="ibox-focusable grid size-10 flex-none place-items-center rounded-full bg-white/10 [--ring-radius:999px] hover:bg-white/20">
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-          {n.playing ? (
-            <>
-              <rect x="6" y="5" width="4" height="14" rx="1.4" fill="currentColor" />
-              <rect x="14" y="5" width="4" height="14" rx="1.4" fill="currentColor" />
-            </>
-          ) : (
-            <path d="M8 5.5v13l10-6.5z" fill="currentColor" />
-          )}
-        </svg>
+        <Icon name={n.playing ? "pause" : "play"} size={18} />
       </motion.button>
     </div>
   );
@@ -2467,26 +2393,14 @@ function AlbumDetail({ album, current, onPlay }: { album: { preview: Album; page
 
 /** Lecture automatique : une flèche qui repart en boucle vers l'avant. */
 function AutoplayGlyph({ size = 20 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 12a8 8 0 0 1 14.3-4.9" />
-      <path d="M19 3v4.5h-4.5" />
-      <path d="M10 9.5v5l4-2.5z" fill="currentColor" />
-      <path d="M20 12a8 8 0 0 1-14.3 4.9" opacity="0.4" />
-    </svg>
-  );
+  return <Icon name="autoplay" size={size} />;
 }
 
 // ——— Fondus entre les titres ———
 
 /** Deux courbes qui se croisent : un titre arrive (trait plein), l'autre s'efface (trait léger). */
 function FadeGlyph({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3 6c7 0 11 12 18 12" opacity="0.4" />
-      <path d="M3 18c7 0 11-12 18-12" />
-    </svg>
-  );
+  return <Icon name="fade" size={size} />;
 }
 
 /** Durée d'un fondu en clair. `own` : réglage d'une transition (null : elle suit le réglage général). */
@@ -2519,9 +2433,7 @@ function FadeStepper({ value, own, label, autoFocus, onChange }: { value: number
       onClick={() => step(dir)}
       className="grid size-8 flex-none place-items-center rounded-full text-white/70 transition-[background-color,color,transform] duration-150 hover:bg-white/14 hover:text-white active:scale-90 disabled:pointer-events-none disabled:text-white/20"
     >
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
-        <path d={dir < 0 ? "M5 12h14" : "M5 12h14M12 5v14"} />
-      </svg>
+      <Icon name={dir < 0 ? "minus" : "plus"} size={16} />
     </button>
   );
   return (
@@ -2593,10 +2505,7 @@ function QueueList({ items, current, fade, fadeOld, autoplay, onAutoplay, onFade
       className="ibox-focusable tone-green flex w-full items-center gap-3 rounded-2xl bg-[color-mix(in_srgb,var(--tone)_26%,transparent)] p-2 pr-4 text-left shadow-[inset_0_-3px_0_color-mix(in_srgb,var(--tone)_40%,transparent)] transition-colors [--ring-radius:1rem] hover:bg-[color-mix(in_srgb,var(--tone)_38%,transparent)]"
     >
       <span className="grid size-11 flex-none place-items-center rounded-xl bg-white/12">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="2.2" fill="currentColor" />
-          <path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2" />
-        </svg>
+        <Icon name="radio" size={24} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[0.9rem] font-bold">Radio de ce titre</span>
@@ -2837,9 +2746,7 @@ function LyricsScroller({ lyrics, durationMs, live, onSeek }: { lyrics: Lyrics; 
             }}
             className="ibox-focusable tone-blue absolute bottom-2 left-1/2 flex h-9 -translate-x-1/2 items-center gap-2 rounded-full bg-[color-mix(in_srgb,var(--tone)_60%,rgba(20,24,40,0.9))] px-4 text-[0.82rem] font-bold shadow-[0_10px_24px_-10px_rgba(0,0,0,0.7)] [--ring-radius:999px]"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 5v14M6 13l6 6 6-6" />
-            </svg>
+            <Icon name="arrowDown" size={16} />
             Reprendre le suivi
           </motion.button>
         )}
@@ -2872,11 +2779,7 @@ const SEARCH_TABS: { value: SearchKind; label: string; tone: string; icon: React
     label: "Titres",
     tone: "tone-orange",
     icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M9 18V5l12-2v13" />
-        <circle cx="6" cy="18" r="3" />
-        <circle cx="18" cy="16" r="3" />
-      </svg>
+      <Icon name="note" size={20} />
     ),
   },
   {
@@ -2884,10 +2787,7 @@ const SEARCH_TABS: { value: SearchKind; label: string; tone: string; icon: React
     label: "Vidéos",
     tone: "tone-red",
     icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="2.5" y="5" width="19" height="14" rx="4" />
-        <path d="M10 9.3v5.4l4.6-2.7z" fill="currentColor" />
-      </svg>
+      <Icon name="video" size={20} />
     ),
   },
   {
@@ -2895,10 +2795,7 @@ const SEARCH_TABS: { value: SearchKind; label: string; tone: string; icon: React
     label: "Artistes",
     tone: "tone-pink",
     icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="8" r="4" />
-        <path d="M4 21a8 8 0 0 1 16 0" />
-      </svg>
+      <Icon name="user" size={20} />
     ),
   },
   {
@@ -2906,10 +2803,7 @@ const SEARCH_TABS: { value: SearchKind; label: string; tone: string; icon: React
     label: "Albums",
     tone: "tone-purple",
     icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" />
-        <circle cx="12" cy="12" r="2.5" />
-      </svg>
+      <Icon name="disc" size={20} />
     ),
   },
 ];
@@ -2961,10 +2855,7 @@ function Search({ search, current, onQuery, onKind, onSubmit, onPlay, onArtist, 
           recent.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span className="text-white/40" title="Recherches récentes" aria-label="Recherches récentes">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-                  <path d="M3 3v5h5M12 7v5l3 2" />
-                </svg>
+                <Icon name="history" size={18} />
               </span>
               {recent.map((r, i) => (
                 <motion.button key={r} type="button" data-focusable {...rise(i)} whileTap={{ scale: 0.94 }} onClick={() => onQuery(r)} className="ibox-focusable h-9 rounded-full bg-white/10 px-4 text-[0.85rem] font-bold [--ring-radius:999px] hover:bg-white/20">
@@ -3101,9 +2992,7 @@ function Empty({ youtube, loading, launches, onPlay }: { youtube: boolean; loadi
         >
           {i === 0 ? (
             <span className="tone-pink grid size-12 flex-none place-items-center rounded-xl bg-[color-mix(in_srgb,var(--tone)_45%,transparent)] shadow-[inset_0_-3px_0_color-mix(in_srgb,var(--tone)_50%,transparent)]">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="#ffd0e2" stroke="#ffd0e2" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
-                <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.6 1-1.1a5.5 5.5 0 0 0 0-7.7z" />
-              </svg>
+              <Icon name="heartFull" size={26} />
             </span>
           ) : (
             <Thumb src={l.thumbnail} size={48} />

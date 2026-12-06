@@ -128,7 +128,7 @@ pub struct CandidatesPage {
 }
 
 /// Nom de source enregistré en base pour un fournisseur de propositions.
-fn provider_id(provider: &str) -> &'static str {
+pub(crate) fn provider_id(provider: &str) -> &'static str {
     match provider {
         steamgriddb::PROVIDER => steamgriddb::PROVIDER,
         steam_art::PROVIDER => steam_art::PROVIDER,

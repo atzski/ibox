@@ -319,6 +319,17 @@ impl ManualStore {
         result
     }
 
+    /// PDF lu dans un flux (manuel importé reçu avec un accueil partagé) : compté comme importé à la main.
+    pub fn import_reader(&self, conn: &Connection, game_id: i64, src: &mut impl Read) -> Result<ManualInfo> {
+        self.write_from(conn, game_id, src, "user", None, None)
+    }
+
+    /// Manuel choisi par l'utilisateur dans les résultats d'une recherche (partagé avec l'accueil).
+    pub fn mark_chosen(&self, conn: &Connection, game_id: i64) -> Result<()> {
+        conn.execute("UPDATE game_manuals SET chosen = 1 WHERE game_id = ?1", [game_id])?;
+        Ok(())
+    }
+
     fn write_from(
         &self,
         conn: &Connection,
@@ -355,9 +366,9 @@ impl ManualStore {
         }
         std::fs::rename(&tmp, &path)?;
         conn.execute(
-            "INSERT INTO game_manuals (game_id, source, source_ref, region, file, size, pages, added_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7)
-             ON CONFLICT(game_id) DO UPDATE SET source = ?2, source_ref = ?3, region = ?4, file = ?5, size = ?6, pages = NULL, added_at = ?7",
+            "INSERT INTO game_manuals (game_id, source, source_ref, region, file, size, pages, added_at, chosen)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, 0)
+             ON CONFLICT(game_id) DO UPDATE SET source = ?2, source_ref = ?3, region = ?4, file = ?5, size = ?6, pages = NULL, added_at = ?7, chosen = 0",
             params![game_id, source, reference, region, file, size as i64, now_iso()],
         )?;
         set_lookup(conn, game_id, "found")?;

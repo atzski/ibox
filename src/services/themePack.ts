@@ -241,9 +241,9 @@ export function playPackEvent(name: keyof PackState["events"]): boolean {
 }
 
 /** Passage à l'onglet Accueil ou Consoles : le son du pack s'il en a un, sinon celui des onglets. */
-export function playHomeTabSound(tab: "home" | "consoles" | "community"): void {
-  // la Communauté n'a pas de son de pack : le son des onglets
-  if (tab === "community" || !playPackEvent(tab === "home" ? "tabHome" : "tabConsoles")) sound.play("tab");
+export function playHomeTabSound(tab: "home" | "consoles" | "community" | "achievements"): void {
+  // iBox Community et les Succès n'ont pas de son de pack : le son des onglets
+  if (tab === "community" || tab === "achievements" || !playPackEvent(tab === "home" ? "tabHome" : "tabConsoles")) sound.play("tab");
 }
 
 let startupPlayed = false;

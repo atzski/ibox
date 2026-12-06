@@ -155,13 +155,17 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     // fermer la fenêtre = la masquer (iBox reste disponible dans la zone de notification)
     if let Some(w) = app.get_webview_window("main") {
         let handle = app.clone();
-        w.on_window_event(move |event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if handle.state::<Behavior>().keep_in_tray.load(Ordering::Relaxed) {
-                    api.prevent_close();
-                    hide_main(&handle);
-                }
+        w.on_window_event(move |event| match event {
+            WindowEvent::CloseRequested { api, .. } if handle.state::<Behavior>().keep_in_tray.load(Ordering::Relaxed) => {
+                api.prevent_close();
+                hide_main(&handle);
             }
+            // fenêtre principale fermée pour de bon : iBox s'arrête. Sinon les fenêtres cachées
+            // (notifications, capture, musique) gardent le processus en vie sans fenêtre, et
+            // relancer iBox ne montre plus rien (l'instance unique ne trouve pas « main ») :
+            // il fallait passer par le Gestionnaire des tâches.
+            WindowEvent::Destroyed => handle.exit(0),
+            _ => {}
         });
     }
     Ok(())

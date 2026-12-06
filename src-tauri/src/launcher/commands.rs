@@ -385,7 +385,7 @@ pub async fn game_launch(app: AppHandle, game_id: i64) -> Res<Running> {
 /// Lance un jeu. La fin de session est signalée par `launch://ended`.
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub fn game_launch(app: AppHandle, game_id: i64) -> Res<Running> {
+pub fn game_launch(app: AppHandle, game_id: i64, pads: Option<u32>) -> Res<Running> {
     let state = app.state::<LauncherState>();
     let mut running = state.running.lock().map_err(|_| "État de lancement indisponible.".to_string())?;
     if let Some(r) = running.as_ref() {
@@ -400,6 +400,24 @@ pub fn game_launch(app: AppHandle, game_id: i64) -> Res<Running> {
             return Err(message);
         }
         crate::emulators::nextgen::prepare_xsemu(std::path::Path::new(&plan.game_path));
+    }
+    // manettes connectées associées dans la configuration de l'émulateur (docs/MANETTES.md)
+    if plan.emulator_id.is_some() {
+        for outcome in crate::pads::prepare(&plan.profile_id, std::path::Path::new(&plan.exe), None, pads) {
+            match outcome {
+                crate::pads::Outcome::Written(path) => eprintln!("iBox : manette associée dans {}", path.display()),
+                crate::pads::Outcome::Skipped(why) => eprintln!("iBox : manettes non préparées ({why})"),
+                crate::pads::Outcome::AlreadyMapped(_) => {}
+            }
+        }
+        // compte RetroAchievements relié dans iBox : écrit dans l'émulateur s'il n'en a pas (`ra_login`)
+        for outcome in crate::ra_login::prepare(&plan.profile_id, std::path::Path::new(&plan.exe), None) {
+            match outcome {
+                crate::pads::Outcome::Written(path) => eprintln!("iBox : RetroAchievements connecté dans {}", path.display()),
+                crate::pads::Outcome::Skipped(why) => eprintln!("iBox : RetroAchievements non préparé ({why})"),
+                crate::pads::Outcome::AlreadyMapped(_) => {}
+            }
+        }
     }
     let db_path = lib.db_path().to_path_buf();
     let (child, session_id) = launch::start(&db_path, &plan).map_err(|e| e.to_string())?;

@@ -6,9 +6,10 @@
  */
 import { useCollections, useCollectionStyles } from "./extras";
 import {
-  HOME_SHARE_EXT, buildShare, importedBackground, importedLayout, importedShelf, importedStyle, lookOf, parseShare, planImport,
-  type HomeBefore, type ImportPlan, type PlannedCollection, type ShareArt, type ShareLook,
+  HOME_SHARE_EXT, buildShare, importedBackground, importedLayout, importedShelf, importedStyle, lookOf, missingArt, withArt, withoutArt, parseShare, planGameChoices, planImport,
+  type GameChoicesPlan, type HomeBefore, type ImportPlan, type PlannedCollection, type ShareArt, type SharedGameChoice, type ShareLook,
 } from "./homeShare";
+import { manualOptions } from "./manuals";
 import type { HomeLayout } from "./homeTiles";
 import { tr } from "@/i18n";
 import { useLibrary } from "./library";
@@ -36,6 +37,8 @@ export interface OpenedHome {
   /** le fichier contient la musique des menus */
   music: boolean;
   plan: ImportPlan;
+  /** images et manuels choisis à la main pour des jeux, joints au fichier */
+  games?: GameChoicesPlan;
 }
 
 /** Ce que l'import remplace en plus de l'accueil (choisi dans la fenêtre d'import). */
@@ -90,9 +93,47 @@ function describeHome(layout: HomeLayout, name: string) {
   };
 }
 
-/** Écrit l'accueil affiché (`layout` : la disposition à l'écran, brouillon compris) ; renvoie le chemin du fichier. */
-export async function exportHome(layout: HomeLayout, name: string, folder: string): Promise<string> {
-  return call<string>("home_share_export", { folder, ...describeHome(layout, name) });
+/**
+ * Écrit l'accueil affiché (`layout` : la disposition à l'écran, brouillon compris) ; renvoie le chemin du fichier.
+ * `games` : joindre aussi les images et manuels choisis à la main pour chaque jeu.
+ */
+export async function exportHome(layout: HomeLayout, name: string, folder: string, games = false): Promise<string> {
+  return call<string>("home_share_export", { folder, ...describeHome(layout, name), games });
+}
+
+/** Ce que joindrait un export avec les choix des jeux. */
+export interface GameChoicesSummary {
+  games: number;
+  images: number;
+  manuals: number;
+  /** octets des fichiers joints (images importées, PDF) */
+  bytes: number;
+}
+
+export async function gameChoicesSummary(): Promise<GameChoicesSummary | null> {
+  if (!isTauri()) return null;
+  return call<GameChoicesSummary>("home_share_games_summary").catch(() => null);
+}
+
+/** Bilan de l'application des choix des jeux. */
+export interface GameChoicesReport {
+  games: number;
+  images: number;
+  manuals: number;
+  /** gardés : l'utilisateur avait déjà fait son propre choix ici */
+  kept: number;
+  failed: number;
+}
+
+/**
+ * Applique aux jeux retrouvés ici les images et manuels choisis joints au fichier. `replace` :
+ * remplacer aussi ce que l'utilisateur a déjà choisi sur cet appareil. Téléchargements compris : peut être long.
+ */
+export async function applyGameChoices(opened: OpenedHome, replace: boolean): Promise<GameChoicesReport | null> {
+  if (!opened.games?.targets.length) return null;
+  const report = await call<GameChoicesReport>("home_share_apply_games", { path: opened.path, targets: opened.games.targets, replace, options: manualOptions() });
+  await useLibrary.getState().reload().catch(() => undefined);
+  return report;
 }
 
 /** Sauvegardes automatiques de l'accueil (une avant chaque import, les 5 dernières gardées) : leur dossier et leur nombre. */
@@ -128,7 +169,7 @@ export async function openHome(from?: string): Promise<OpenedHome | null> {
 
 /** Lit un fichier `.ibxhome` connu (profil d'accueil gardé), sans rien changer. */
 export async function readHome(picked: string): Promise<OpenedHome> {
-  const file = await call<{ manifest: string; wallpaper: boolean; shelf?: boolean; music?: boolean }>("home_share_read", { path: picked });
+  const file = await call<{ manifest: string; wallpaper: boolean; shelf?: boolean; music?: boolean; games?: { games: SharedGameChoice[] } | null }>("home_share_read", { path: picked });
   if (!usePackLibrary.getState().loaded) await refreshPacks().catch(() => undefined);
   const share = parseShare(file.manifest);
   // musique annoncée mais absente du fichier : on n'en parle pas
@@ -139,7 +180,8 @@ export async function readHome(picked: string): Promise<OpenedHome> {
     styles: useCollectionStyles.getState().styles,
     packs: usePackLibrary.getState().packs.map((p) => ({ id: p.id, name: p.manifest.name })),
   });
-  return { path: picked, wallpaper: file.wallpaper, shelf: !!file.shelf, music: !!file.music, plan };
+  const choices = Array.isArray(file.games?.games) ? planGameChoices(file.games.games, useLibrary.getState().games) : undefined;
+  return { path: picked, wallpaper: file.wallpaper, shelf: !!file.shelf, music: !!file.music, plan, games: choices?.total ? choices : undefined };
 }
 
 const ARTS: ShareArt[] = ["logo", "hero", "icon"];
@@ -189,9 +231,16 @@ export async function applyHome({ path, wallpaper, shelf, music, plan }: OpenedH
       for (const gameId of [...planned.gameIds].reverse()) await collections.setGame(id, gameId, true);
     }
     before.created = created.map((c) => c.id);
+    const styles = useCollectionStyles.getState().styles;
+    const reused = plan.collections
+      .map((planned) => ({ planned, kinds: missingArt(planned, planned.reuse === undefined ? undefined : styles[planned.reuse]) }))
+      .filter((r) => r.kinds.length);
     applied = await call<{ art: string[]; wallpaper: boolean; shelf?: boolean; music?: string | null; backup: string }>("home_share_apply", {
       path,
-      art: created.map((c) => ({ key: c.planned.source.key, id: c.id })),
+      art: [
+        ...created.map((c) => ({ key: c.planned.source.key, id: c.id })),
+        ...reused.map((r) => ({ key: r.planned.source.key, id: r.planned.reuse, kinds: r.kinds })),
+      ],
       wallpaper: wallpaper && share.background?.type === "file",
       shelf: shelf && share.shelf?.type === "file",
       music: withMusic,
@@ -219,6 +268,20 @@ export async function applyHome({ path, wallpaper, shelf, music, plan }: OpenedH
       continue;
     }
     setStyle(id, importedStyle(planned, art, now));
+  }
+  // collections d'ici reprises par leur nom : les images reçues qui leur manquaient (icône iiDB…)
+  const reusedArt: { id: number; kinds: ShareArt[] }[] = [];
+  for (const planned of plan.collections) {
+    const id = planned.reuse;
+    if (id === undefined) continue;
+    const kinds = ARTS.filter((kind) => planned.source.art.includes(kind) && applied.art.includes(`${id}-${kind}`));
+    if (!kinds.length) continue;
+    setStyle(id, withArt(useCollectionStyles.getState().styles[id], kinds, now));
+    reusedArt.push({ id, kinds });
+  }
+  if (reusedArt.length) {
+    before.reusedArt = reusedArt;
+    await call<void>("home_share_note_before", { before: JSON.stringify(before) }).catch(() => undefined);
   }
 
   const games = useLibrary.getState().games;
@@ -316,6 +379,10 @@ export async function restoreHome(): Promise<boolean> {
     homeBackgroundBlur: before.blur,
     collectionStyle: before.showcase,
   });
+  for (const { id, kinds } of before.reusedArt ?? []) {
+    for (const kind of kinds) await call<void>("collection_art_clear", { id, kind }).catch(() => undefined);
+    useCollectionStyles.getState().setStyle(id, withoutArt(useCollectionStyles.getState().styles[id], kinds));
+  }
   const gone = before.created.filter((id) => useCollections.getState().list.some((c) => c.id === id));
   for (const id of gone) await useCollections.getState().remove(id).catch(() => undefined);
   if (gone.length) {

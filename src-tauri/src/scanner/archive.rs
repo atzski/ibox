@@ -10,7 +10,7 @@ use super::headers::Source;
 
 /// Extensions qu'un émulateur ouvre directement dans une archive, avec leur
 /// console. Seules les extensions propres à une console comptent (pas .bin).
-const ROM_EXTENSIONS: [(&str, &str); 19] = [
+const ROM_EXTENSIONS: [(&str, &str); 31] = [
     (".nds", "ds"),
     (".srl", "ds"),
     (".dsi", "ds"),
@@ -30,7 +30,27 @@ const ROM_EXTENSIONS: [(&str, &str); 19] = [
     (".fig", "snes"),
     (".bs", "snes"),
     (".st", "snes"),
+    (".nes", "nes"),
+    (".fds", "nes"),
+    (".unf", "nes"),
+    (".unif", "nes"),
+    (".sms", "mastersystem"),
+    (".gg", "gamegear"),
+    // « .md » est aussi un texte (README.md) : voir `is_text_note`
+    (".md", "megadrive"),
+    (".gen", "megadrive"),
+    (".smd", "megadrive"),
+    (".a26", "atari2600"),
+    (".j64", "jaguar"),
+    (".jag", "jaguar"),
 ];
+
+/// Note texte rangée avec un jeu (README.md, CHANGELOG.md…) : pas une cartouche Mega Drive.
+fn is_text_note(name: &str) -> bool {
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name).to_ascii_lowercase();
+    let Some(stem) = file.strip_suffix(".md") else { return false };
+    ["readme", "license", "licence", "changelog", "changes", "notes", "lisezmoi", "info"].iter().any(|w| stem.contains(w))
+}
 
 const EOCD: u32 = 0x0605_4b50;
 const ZIP64_LOCATOR: u32 = 0x0706_4b50;
@@ -46,6 +66,9 @@ pub fn zip_game(src: &mut dyn Source) -> Option<(&'static str, String)> {
         .into_iter()
         .filter_map(|name| {
             let ext = formats::extension_of(std::path::Path::new(&name))?;
+            if is_text_note(&name) {
+                return None;
+            }
             ROM_EXTENSIONS.iter().find(|(e, _)| *e == ext).map(|(_, p)| (*p, name))
         })
         .collect();
@@ -150,6 +173,12 @@ pub(crate) mod tests {
             Some(("gba", "Advance Wars (Europe).gba".to_string()))
         );
         assert_eq!(game(make_zip(&["Super Mario 64 (USA).z64"])).map(|g| g.0), Some("n64"));
+        // NES, Master System, Mega Drive, Game Gear… zippés comme la SNES (retour d'un joueur)
+        assert_eq!(game(make_zip(&["Super Mario Bros. (World).nes"])).map(|g| g.0), Some("nes"));
+        assert_eq!(game(make_zip(&["Alex Kidd in Miracle World (Europe).sms"])).map(|g| g.0), Some("mastersystem"));
+        assert_eq!(game(make_zip(&["Sonic The Hedgehog (Europe).gg"])).map(|g| g.0), Some("gamegear"));
+        assert_eq!(game(make_zip(&["Sonic The Hedgehog (USA, Europe).md", "README.md"])).map(|g| g.0), Some("megadrive"));
+        assert_eq!(game(make_zip(&["docs/README.md"])), None, "un README seul n'est pas un jeu");
     }
 
     #[test]

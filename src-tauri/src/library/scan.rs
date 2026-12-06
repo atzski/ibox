@@ -88,6 +88,8 @@ struct Item {
     fingerprint: Option<String>,
     /// Le fichier principal a changé (taille ou date) depuis le dernier scan.
     changed: bool,
+    /// Mises à jour et DLC rattachés (Wii U, Switch), avec le dossier de la collection où ils sont.
+    addons: Vec<(i64, scanner::addons::Addon)>,
 }
 
 #[derive(Clone)]
@@ -127,6 +129,8 @@ pub fn scan(
     let mut items: Vec<Item> = Vec::new();
     // formats repérés mais illisibles (.pkg, .xvc…), par dossier parcouru
     let mut unreadable: Vec<(i64, PathBuf, &'static str, String)> = Vec::new();
+    // mises à jour et DLC trouvés, rattachés à leur jeu une fois tous les dossiers parcourus
+    let mut addons: Vec<(i64, scanner::addons::Addon)> = Vec::new();
     for (fi, folder) in folders.iter().enumerate() {
         check()?;
         on_progress(Progress { phase: "walk", done: fi, total: folders.len(), current: Some(folder.root.display().to_string()) });
@@ -141,19 +145,22 @@ pub fn scan(
         }
         if folder.single {
             // jeu ajouté à la main : lui seul, pas les autres fichiers de son dossier
-            items.extend(single_entry(&folder.root).into_iter().map(|entry| Item { entry, folder: fi, fingerprint: None, changed: true }));
+            items.extend(single_entry(&folder.root).into_iter().map(|entry| Item { entry, folder: fi, fingerprint: None, changed: true, addons: Vec::new() }));
             continue;
         }
         let walked = walk::collect_all(&folder.root, true);
         let (files, errors) = (walked.files, walked.errors);
         unreadable.extend(walked.unreadable.into_iter().map(|(p, platform, ext)| (folder.id, p, platform, ext)));
         summary.errors.extend(errors.into_iter().map(|e| format!("{} : {}", e.path.display(), e.message)));
+        let (entries, found) = scanner::addons::split(walk::group(files));
+        addons.extend(found.into_iter().map(|a| (folder.id, a)));
         items.extend(
-            scanner::accept(walk::group(files))
+            scanner::accept(entries)
                 .into_iter()
-                .map(|entry| Item { entry, folder: fi, fingerprint: None, changed: true }),
+                .map(|entry| Item { entry, folder: fi, fingerprint: None, changed: true, addons: Vec::new() }),
         );
     }
+    attach_addons(&mut items, addons);
     summary.files = items.len();
 
     // 3. Fichiers déjà connus dans ces dossiers
@@ -290,7 +297,10 @@ pub fn scan(
     let refreshed: Vec<i64> = folders.iter().filter(|f| f.reachable()).map(|f| f.id).collect();
     summary.iso_new = iso::store_scan(&tx, &refreshed, iso_waiting, &iso_choices)?;
     for &file_id in &plan.missing {
-        tx.execute("UPDATE game_files SET status = 'missing' WHERE id = ?1", [file_id])?;
+        // jeu retiré plus haut : c'était une mise à jour ou un DLC, rattaché désormais à son jeu
+        if tx.execute("UPDATE game_files SET status = 'missing' WHERE id = ?1", [file_id])? == 0 {
+            continue;
+        }
         tx.execute(
             "UPDATE game_files SET status = 'missing' WHERE game_id = ?1 AND role <> 'main'",
             [known_by_id[&file_id].game_id],
@@ -535,7 +545,54 @@ fn replace_parts(tx: &Transaction, game_id: i64, item: &Item, folder_id: i64, no
             params![game_id, folder_id, part.path.to_string_lossy(), part.size as i64, part.modified, role, now],
         )?;
     }
+    for (addon_folder, addon) in &item.addons {
+        // mise à jour ou DLC enregistré auparavant comme un jeu à part : ce jeu en trop est retiré
+        for path in addon.absorbed.iter().chain(std::iter::once(&addon.file.path)) {
+            let stale: Option<i64> = tx
+                .query_row(
+                    "SELECT game_id FROM game_files WHERE path = ?1 AND role = 'main' AND game_id <> ?2",
+                    params![path.to_string_lossy(), game_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(stale) = stale {
+                tx.execute("DELETE FROM game_files WHERE game_id = ?1", [stale])?;
+                tx.execute("DELETE FROM games WHERE id = ?1", [stale])?;
+            }
+        }
+        let file = &addon.file;
+        let taken: Option<i64> = tx
+            .query_row("SELECT id FROM game_files WHERE path = ?1", [file.path.to_string_lossy()], |r| r.get(0))
+            .optional()?;
+        if taken.is_some() {
+            continue;
+        }
+        tx.execute(
+            "INSERT INTO game_files (game_id, folder_id, path, size, modified_at, role, last_seen_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![game_id, addon_folder, file.path.to_string_lossy(), file.size as i64, file.modified, addon.info.kind.role(), now],
+        )?;
+    }
     Ok(())
+}
+
+/// Rattache chaque mise à jour ou DLC au jeu de même identifiant de base. Un contenu sans son jeu
+/// dans la collection n'est pas un jeu : il est laissé de côté.
+fn attach_addons(items: &mut [Item], addons: Vec<(i64, scanner::addons::Addon)>) {
+    if addons.is_empty() {
+        return;
+    }
+    let mut by_base: HashMap<u64, usize> = HashMap::new();
+    for (i, item) in items.iter().enumerate() {
+        if let Some(id) = scanner::addons::base_id(&item.entry) {
+            by_base.entry(id).or_insert(i);
+        }
+    }
+    for (folder_id, addon) in addons {
+        if let Some(&i) = by_base.get(&addon.info.base_id) {
+            items[i].addons.push((folder_id, addon));
+        }
+    }
 }
 
 fn part_role(part: &FoundFile) -> &'static str {
@@ -719,7 +776,7 @@ pub fn probe(conn: &Connection, path: &str) -> Result<Probe> {
     }
     let Some(entry) = entry else { return Ok(out) };
 
-    let item = Item { entry, folder: 0, fingerprint: None, changed: true };
+    let item = Item { entry, folder: 0, fingerprint: None, changed: true, addons: Vec::new() };
     let source = ScanFolder { id: 0, root: file, platform_id: None, reidentify: false, single: true };
     let id = identify_item(&item, &source);
     let main = &item.entry.main.path;
@@ -907,6 +964,61 @@ mod tests {
         let g = games(&conn);
         assert_eq!(g.len(), 2);
         assert!(g.iter().find(|g| g.id == added.game_id).unwrap().favorite, "même jeu, favori gardé");
+    }
+
+    #[test]
+    fn mises_a_jour_et_dlc_rattaches_a_leur_jeu() {
+        use crate::scanner::addons::tests::{meta, nsp_bytes, tmd_bytes};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        // chemins tels que le parcours les écrit (séparateur du système)
+        let put = |rel: &str, content: &[u8]| {
+            let p = root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, content).unwrap();
+            p
+        };
+        // Wii U : jeu en dossier, mise à jour, DLC décrypté, DLC chiffré
+        put("Wii U/BotW/code/U-King.rpx", b"jeu");
+        put("Wii U/BotW/meta/meta.xml", meta("00050000101C9400", 0).as_bytes());
+        let update_rpx = put("Wii U/BotW Update/code/U-King.rpx", b"maj");
+        put("Wii U/BotW Update/meta/meta.xml", meta("0005000E101C9400", 208).as_bytes());
+        put("Wii U/BotW DLC/meta/meta.xml", meta("0005000C101C9400", 80).as_bytes());
+        put("Wii U/BotW DLC/content/0010/x.bin", b"x");
+        put("Wii U/BotW DLC NUS/title.tmd", &tmd_bytes(0x0005_000C_101C_9400, 80));
+        // Switch : jeu, mise à jour, DLC ; et un DLC dont le jeu n'est pas là
+        put("Switch/BotW.nsp", &nsp_bytes("01007EF00011E000"));
+        put("Switch/BotW Update [v65536].nsp", &nsp_bytes("01007EF00011E800"));
+        put("Switch/BotW DLC.nsp", &nsp_bytes("01007EF00011F001"));
+        put("Switch/Autre DLC.nsp", &nsp_bytes("0100AAAA0000B001"));
+
+        let mut conn = db::open_in_memory().unwrap();
+        let folder = repo::add_folder(&conn, root.to_str().unwrap(), None).unwrap();
+        // avant cette version, la mise à jour Wii U était un jeu à part
+        conn.execute("INSERT INTO games (platform_id, title, sort_title, added_at, id_method, id_confidence) VALUES ('wiiu', 'U-King', 'u-king', 'x', 'filename', 0.5)", []).unwrap();
+        let stale = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO game_files (game_id, folder_id, path, size, role, last_seen_at) VALUES (?1, ?2, ?3, 3, 'main', 'x')",
+            params![stale, folder.id, update_rpx.to_string_lossy()],
+        )
+        .unwrap();
+
+        let s = run(&mut conn);
+        let g = games(&conn);
+        assert_eq!(g.len(), 2, "un jeu Wii U et un jeu Switch : {:?}", g.iter().map(|g| &g.title).collect::<Vec<_>>());
+        assert!(g.iter().all(|x| x.id != stale), "l'ancienne fiche de la mise à jour est retirée");
+        assert_eq!(s.missing, 0, "rien d'introuvable");
+        let roles = |conn: &Connection, platform: &str| -> Vec<String> {
+            let id = g.iter().find(|x| x.platform_id == platform).unwrap().id;
+            conn.prepare("SELECT role FROM game_files WHERE game_id = ?1 ORDER BY role").unwrap().query_map([id], |r| r.get(0)).unwrap().flatten().collect()
+        };
+        assert_eq!(roles(&conn, "wiiu"), vec!["dlc", "dlc", "main", "update"]);
+        assert_eq!(roles(&conn, "switch"), vec!["dlc", "main", "update"]);
+
+        // rescan : rien ne bouge, rien n'est dupliqué
+        let s = run(&mut conn);
+        assert_eq!((s.added, s.missing, games(&conn).len()), (0, 0, 2));
+        assert_eq!(roles(&conn, "switch"), vec!["dlc", "main", "update"]);
     }
 
     fn gc_iso(id: &[u8; 6], title: &str) -> Vec<u8> {

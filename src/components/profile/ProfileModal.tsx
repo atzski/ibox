@@ -145,14 +145,14 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
           </Section>
 
           <Section title={`Jeux favoris · ${selectedGames.length}/${MAX_FAVORITES}`}>
-            <div data-nav-group="profile-favorites" className="grid max-w-[24rem] grid-cols-3 gap-4 pt-1">
+            <div data-nav-group="profile-favorites" className="grid max-w-[22rem] grid-cols-3 gap-3 pt-1">
               {Array.from({ length: MAX_FAVORITES }, (_, i) => {
                 const id = selectedGames[i];
                 const item = id ? games.find((g) => g.id === id) : undefined;
                 if (!id) {
                   return (
                     <button key={`empty-${i}`} data-focusable onClick={() => { sound.play("open"); setPickingGame(true); }}
-                      className="ibox-focusable grid aspect-[3/4] place-items-center rounded-[0.7rem] border-2 border-dashed border-ink/20 text-ink-soft transition-colors hover:border-[var(--accent-deep)] hover:text-ink [--ring-radius:0.7rem]">
+                      className="ibox-focusable grid aspect-[3/4] h-full place-items-center rounded-[0.7rem] border-2 border-dashed border-ink/20 text-ink-soft transition-colors hover:border-[var(--accent-deep)] hover:text-ink [--ring-radius:0.7rem]">
                       <span className="flex flex-col items-center gap-1.5 text-[0.85rem] font-bold">
                         <Icon name="plus" size="1.6em" />
                         Ajouter
@@ -161,22 +161,23 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
                   );
                 }
                 return (
-                  <div key={id} className="group relative">
-                    <div className="aspect-[3/4] overflow-hidden rounded-[0.7rem] shadow-[0_6px_16px_-8px_rgba(20,25,45,0.55)] ring-1 ring-ink/10">
+                  // même tuile que la carte de joueur : jaquette, puis titre dans la carte ; boutons posés dans les coins
+                  <div key={id} className="group relative overflow-hidden rounded-[0.7rem] bg-white shadow-[0_6px_16px_-8px_rgba(20,25,45,0.45)] ring-1 ring-ink/10">
+                    <div className="aspect-[3/4] overflow-hidden">
                       {covers[id] || item ? <FavoriteCover game={item} cover={covers[id]} /> : <div className="grid h-full place-items-center bg-cream-deep p-2 text-center text-[0.8rem] font-bold text-ink-soft">Jeu indisponible</div>}
                     </div>
-                    <span data-no-i18n className="mt-1.5 block truncate text-[0.78rem] font-bold text-ink" title={item?.title}>{item?.title ?? ""}</span>
+                    <span data-no-i18n className="block truncate px-2 py-1.5 text-[0.72rem] font-bold text-ink" title={item?.title}>{item?.title ?? ""}</span>
                     {item && (
                       <button data-focusable aria-label="Changer l'image" title="Changer l'image"
                         onClick={() => { sound.play("open"); setCoverFor(item); }}
-                        className="ibox-focusable absolute -top-1.5 -left-1.5 grid size-7 place-items-center rounded-full bg-white text-ink shadow-[0_3px_0_var(--key-line)] ring-1 ring-ink/10 [--ring-radius:999px]">
-                        <Icon name="edit" size="0.9em" />
+                        className="ibox-focusable absolute top-1.5 left-1.5 grid size-7 place-items-center rounded-full bg-white/90 text-ink shadow-[0_2px_6px_rgba(20,25,45,0.35)] [--ring-radius:999px]">
+                        <Icon name="edit" size="0.85em" />
                       </button>
                     )}
                     <button data-focusable aria-label="Retirer des favoris" title="Retirer des favoris"
                       onClick={() => { sound.play("delete"); setSelectedGames(selectedGames.filter((g) => g !== id)); }}
-                      className="ibox-focusable absolute -top-1.5 -right-1.5 grid size-7 place-items-center rounded-full bg-white text-ink shadow-[0_3px_0_var(--key-line)] ring-1 ring-ink/10 [--ring-radius:999px]">
-                      <Icon name="x" size="0.9em" />
+                      className="ibox-focusable absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-full bg-white/90 text-ink shadow-[0_2px_6px_rgba(20,25,45,0.35)] [--ring-radius:999px]">
+                      <Icon name="x" size="0.85em" />
                     </button>
                   </div>
                 );

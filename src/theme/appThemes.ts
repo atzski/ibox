@@ -215,90 +215,150 @@ const PS3: Record<string, string> = {
 };
 
 /**
- * Fond des palettes : un blanc cassé et un anthracite sans teinte. La couleur d'une palette va aux
- * touches ; le fond reste neutre, ou devient celui que l'utilisateur a choisi.
+ * Couleurs d'une palette pour un mode (jour ou nuit) : fond en léger dégradé (`bg` vers `bg2`, et
+ * `bg3` éventuel), cartes (`surf`), encres, trait des touches (`line`), action (`a`) et haut de son
+ * dégradé (`a2`), texte posé dessus (`on`), teinte douce (`soft`).
+ */
+interface Mode { bg: string; bg2: string; bg3?: string; surf: string; ink: string; ink2: string; line: string; a: string; a2: string; on: string; soft: string }
+
+/**
+ * Fond des palettes, réduit au défaut neutre : blanc légèrement froid le jour, gris charbon la nuit.
+ * La couleur d'une palette va aux touches et à un très léger dégradé du fond ; le fond choisi par
+ * l'utilisateur (image, illustration) passe toujours par-dessus.
  */
 export const NEUTRAL = {
-  cream: "#F6F5F3",
-  creamDeep: "#EAE8E5",
-  dark: "#1D1C20",
-  darkDeep: "#27262B",
+  cream: "#F4F5F7",
+  dark: "#141518",
   /** base des cartes la nuit */
-  night: "#323137",
+  night: "#202226",
 } as const;
 
 /**
- * Variables d'une palette. `dark` et `darkDeep` (nuit de la palette) ne servent qu'aux touches et
- * aux teintes douces de nuit : jamais au fond.
+ * Variables d'une palette (choix de décembre 2026 : couleurs pastel propres et légers
+ * dégradés, ni dessin ni motif). Tout passe par `light-dark()`, couleur par couleur.
+ * `blend` : part de la couleur d'action dans les tons d'action (0 pour le défaut neutre).
  */
-const v = (sky: string, lavender: string, mint: string, peach: string, dark: string, darkDeep: string, accent: string, vivid = false) => ({
-  // boutons et icônes prennent la couleur du thème : doucement, sauf thème volontairement vif
-  "--theme-blend": vivid ? "34%" : "40%",
-  "--theme-blend-soft": vivid ? "16%" : "20%",
-  "--theme-veil": vivid ? "6%" : "26%",
-  "--theme-deep": vivid ? `color-mix(in srgb, ${accent} 84%, #000000)` : `color-mix(in srgb, ${accent} 72%, #334155)`,
-  // fond neutre, jour et nuit : la palette ne le teinte pas
-  "--ibox-cream": `light-dark(${NEUTRAL.cream}, ${NEUTRAL.dark})`,
-  "--ibox-cream-deep": `light-dark(${NEUTRAL.creamDeep}, ${NEUTRAL.darkDeep})`,
-  "--ibox-night": NEUTRAL.night,
-  "--ibox-sky": sky,
-  // cartes : à peine un souffle de la couleur du thème, pour s'accorder aux touches
-  "--ibox-tint": accent,
-  "--ibox-white": `light-dark(color-mix(in srgb, ${accent} 3%, #ffffff), color-mix(in srgb, ${accent} 5%, ${NEUTRAL.night}))`,
-  "--ibox-lavender": lavender,
-  "--ibox-mint": mint,
-  "--ibox-peach": peach,
-  "--ibox-sky-soft": `light-dark(color-mix(in srgb, ${sky} 26%, white), color-mix(in srgb, ${sky} 22%, ${dark}))`,
-  "--ibox-lavender-soft": `light-dark(color-mix(in srgb, ${lavender} 26%, white), color-mix(in srgb, ${lavender} 22%, ${dark}))`,
-  "--ibox-mint-soft": `light-dark(color-mix(in srgb, ${mint} 26%, white), color-mix(in srgb, ${mint} 22%, ${dark}))`,
-  "--ibox-peach-soft": `light-dark(color-mix(in srgb, ${peach} 26%, white), color-mix(in srgb, ${peach} 22%, ${dark}))`,
-  "--accent": accent,
-  "--accent-soft": `light-dark(color-mix(in srgb, ${accent} 24%, white), color-mix(in srgb, ${accent} 26%, ${dark}))`,
-  "--accent-deep": `color-mix(in srgb, ${accent} 70%, black)`,
-  "--accent-text": `light-dark(color-mix(in srgb, ${accent} 62%, black), color-mix(in srgb, ${accent} 70%, white))`,
-  "--accent-glow": `color-mix(in srgb, ${accent} 55%, transparent)`,
-  "--accent-key": `color-mix(in srgb, ${accent} 70%, black)`,
-  "--accent-key-on": "#ffffff",
-  // toutes les touches dans la palette : trait et tranche dans l'encre du thème (au lieu du prune
-  // d'iBox), surface et facette des icônes teintées, anneau de focus de la couleur du thème
-  "--key-line": `light-dark(color-mix(in oklch, ${dark} 78%, ${accent}), color-mix(in oklch, ${dark} 55%, black))`,
-  "--key-line-soft": `light-dark(color-mix(in oklch, ${dark} 78%, ${accent}), color-mix(in srgb, color-mix(in srgb, ${accent} 45%, white) 75%, transparent))`,
-  "--brand-outline": `color-mix(in oklch, ${dark} 78%, ${accent})`,
-  "--key-surface": `light-dark(color-mix(in srgb, ${accent} 11%, white), color-mix(in srgb, ${accent} 18%, ${darkDeep}))`,
-  "--key-ink": `light-dark(color-mix(in oklch, ${dark} 82%, ${accent}), color-mix(in srgb, ${accent} 18%, #f6f2f2))`,
-  "--icon-facet": `light-dark(color-mix(in srgb, ${accent} 42%, white), ${accent})`,
-  "--focus-ring": accent,
-  // pas de décor de couleurs derrière l'interface : le fond est celui de l'utilisateur
-  "--ibox-backdrop": "none",
-});
+const p = (d: Mode, n: Mode, blend = 30) => {
+  const L = (k: keyof Mode) => ld(d[k] ?? d.bg2, n[k] ?? n.bg2);
+  const mix = (a: string, pct: number, b: string) => `color-mix(in srgb, ${a} ${pct}%, ${b})`;
+  const both = (f: (m: Mode) => string) => ld(f(d), f(n));
+  const stops = [L("bg"), d.bg3 ? `${L("bg2")} 50%` : null, d.bg3 ? L("bg3") : L("bg2")].filter(Boolean);
+  return {
+    "--ibox-cream": L("bg"),
+    "--ibox-cream-deep": ld(`color-mix(in oklab, ${d.bg} 93%, ${d.ink})`, `color-mix(in oklab, ${n.surf} 82%, white)`),
+    "--ibox-night": n.surf,
+    "--ibox-white": L("surf"),
+    "--ibox-tint": d.a,
+    "--ibox-ink": L("ink"),
+    "--ibox-ink-soft": L("ink2"),
+    // la nuit, plus près de l'encre douce : il sert aussi à de petits textes (versions, dates), illisibles à 55 %
+    "--ibox-ink-faint": ld(`color-mix(in oklab, ${d.ink2} 55%, ${d.bg})`, `color-mix(in oklab, ${n.ink2} 78%, ${n.bg})`),
+    "--ibox-line": both((m) => mix(m.ink, 10, "transparent")),
+    "--ibox-dots": both((m) => mix(m.ink, 6, "transparent")),
+    "--ibox-backdrop": `linear-gradient(160deg, ${stops.join(", ")})`,
+    // marque et action : la couleur de la palette, plus jamais le corail d'origine
+    "--brand": L("a"),
+    "--brand-rim": L("a2"),
+    "--brand-lip": both((m) => mix(m.a, 80, "black")),
+    "--brand-on": L("on"),
+    "--brand-text": both((m) => `color-mix(in oklab, ${m.a} 62%, ${m.ink})`),
+    "--brand-outline": L("line"),
+    "--accent": L("a"),
+    "--accent-soft": L("soft"),
+    "--accent-deep": both((m) => mix(m.a, 78, "black")),
+    "--accent-text": both((m) => `color-mix(in oklab, ${m.a} 62%, ${m.ink})`),
+    "--accent-glow": both((m) => mix(m.a, 45, "transparent")),
+    "--accent-key": L("a"),
+    "--accent-key-on": L("on"),
+    // texte posé sur l'accent (pastilles, badges, options choisies) : blanc le jour comme avant ;
+    // la nuit, l'accent est un pastel clair (blanc pour le défaut neutre), il lui faut l'encre foncée
+    "--ibox-on-accent": ld("#ffffff", n.on),
+    // dégradé de la touche principale et des bascules : du haut clair vers la couleur d'action
+    "--accent-key-gradient": `linear-gradient(180deg, ${L("a2")} 0%, ${L("a")} 60%, ${both((m) => mix(m.a, 86, "black"))} 100%)`,
+    "--focus-ring": L("a"),
+    "--icon-facet": L("a2"),
+    "--key-line": L("line"),
+    "--key-line-soft": ld(d.line, mix(n.ink, 80, "transparent")),
+    "--key-surface": both((m) => mix(m.soft, 35, m.surf)),
+    "--key-ink": L("ink"),
+    "--theme-blend": `${blend}%`,
+    "--theme-blend-soft": `${blend / 2}%`,
+    "--theme-veil": "24%",
+    "--theme-deep": mix(d.a, 72, "#334155"),
+    "--theme-light": mix(d.a, 65, "#ffffff"),
+    // ombres et verre teintés de l'encre de la palette (au lieu du prune)
+    "--shadow-xs": `0 1px 2px ${ld(mix(d.ink, 6, "transparent"), "rgba(0, 0, 0, 0.3)")}`,
+    "--shadow-sm": `0 2px 6px ${ld(mix(d.ink, 6, "transparent"), "rgba(0, 0, 0, 0.25)")}, 0 8px 18px -6px ${ld(mix(d.ink, 10, "transparent"), "rgba(0, 0, 0, 0.35)")}`,
+    "--shadow-md": `0 4px 10px ${ld(mix(d.ink, 5, "transparent"), "rgba(0, 0, 0, 0.25)")}, 0 18px 40px -12px ${ld(mix(d.ink, 18, "transparent"), "rgba(0, 0, 0, 0.5)")}`,
+    "--shadow-lg": `0 8px 20px ${ld(mix(d.ink, 6, "transparent"), "rgba(0, 0, 0, 0.3)")}, 0 34px 70px -20px ${ld(mix(d.ink, 26, "transparent"), "rgba(0, 0, 0, 0.6)")}`,
+    "--shadow-slab": `0 6px 0 ${ld(mix(d.ink, 8, "transparent"), "rgba(0, 0, 0, 0.3)")}`,
+    "--shadow-slab-sm": `0 4px 0 ${ld(mix(d.ink, 12, "transparent"), "rgba(0, 0, 0, 0.35)")}`,
+    "--glass-drop": ld(mix(d.ink, 40, "transparent"), "rgba(0, 0, 0, 0.65)"),
+    "--glass-halo": ld(mix(d.bg, 95, "transparent"), mix(n.bg, 90, "transparent")),
+    // vitrine « Ma collection » : nuit à peine teintée de la palette (au lieu du cacao)
+    "--vitrine-glow": mix(n.a, 14, "#3A3D44"),
+    "--vitrine-mid": mix(n.a, 8, "#222428"),
+    "--vitrine-deep": "#121316",
+    "--vitrine-ledge": "rgba(255, 255, 255, 0.2)",
+  };
+};
+
+/** Défaut neutre, variante Graphite : noir et blanc, aucune couleur hors des icônes et des jaquettes. */
+const GRAPHITE = p(
+  { bg: "#FAFBFC", bg2: "#EEF0F3", surf: "#FFFFFF", ink: "#23262C", ink2: "#69707B", line: "#1C1F24", a: "#2F3339", a2: "#5E646E", on: "#FFFFFF", soft: "#ECEEF1" },
+  { bg: "#191A1D", bg2: "#111214", surf: "#202226", ink: "#EEF0F3", ink2: "#A0A6B0", line: "#060708", a: "#E6E8EC", a2: "#FFFFFF", on: "#16181C", soft: "#2C2F35" },
+  0,
+);
 
 export const APP_THEMES: AppTheme[] = [
-  { id: "ibox", name: "iBox", note: "Rose lait et fraise, la palette d'origine", colors: ["#FFF4F1", "#FF6A5C", "#FFC94A", "#6FD3AE", "#79C2F7"], vars: {} },
-  { id: "lagon", name: "Lagon", note: "Turquoise éclatant et menthe", colors: [NEUTRAL.cream, "#1FC7CF", "#4FA8F0", "#3FD99A", "#FF9F7A"], vars: v("#1FC7CF", "#4FA8F0", "#3FD99A", "#FF9F7A", "#0E2226", "#15313A", "#13AEB6") },
-  { id: "peche", name: "Pêche", note: "Corail vif et miel", colors: [NEUTRAL.cream, "#FF8A66", "#FF7FA8", "#FFC94D", "#FF6F61"], vars: v("#FF8A66", "#FF7FA8", "#FFC94D", "#FF6F61", "#2A1714", "#3A211C", "#F2683F") },
-  { id: "lavande", name: "Lavande", note: "Violets profonds, ambiance rêveuse", colors: [NEUTRAL.cream, "#8A6CF0", "#B07CFF", "#6FA8FF", "#FF8FC8"], vars: v("#6FA8FF", "#8A6CF0", "#B07CFF", "#FF8FC8", "#1A1530", "#251E43", "#7A5AE8") },
-  { id: "foret", name: "Forêt", note: "Vert sapin, mousse et sable", colors: [NEUTRAL.cream, "#3FAF6A", "#8CC152", "#2FBF8F", "#E8B25A"], vars: v("#3FAF6A", "#8CC152", "#2FBF8F", "#E8B25A", "#122019", "#1A2E23", "#2E9A58") },
-  { id: "sakura", name: "Sakura", note: "Rose cerisier éclatant", colors: [NEUTRAL.cream, "#FF6FA0", "#D98CF2", "#7FD69A", "#FFA78A"], vars: v("#FF6FA0", "#D98CF2", "#7FD69A", "#FFA78A", "#2A1420", "#3A1C2D", "#F0508A") },
-  { id: "ocean", name: "Océan", note: "Bleu profond et écume", colors: [NEUTRAL.cream, "#2F86E8", "#5B6CF0", "#2EC4C4", "#FF9F6E"], vars: v("#2F86E8", "#5B6CF0", "#2EC4C4", "#FF9F6E", "#0D1A2C", "#14263F", "#1F72D6") },
-  { id: "agrume", name: "Agrume", note: "Citron, mandarine et menthe", colors: [NEUTRAL.cream, "#FFC21A", "#FF8A2A", "#7ED957", "#FF5E5B"], vars: v("#FFC21A", "#FF8A2A", "#7ED957", "#FF5E5B", "#261E0C", "#362B12", "#F08A0C", true) },
-  { id: "brume", name: "Brume", note: "Gris bleutés, sobre mais présent", colors: [NEUTRAL.cream, "#7F98B8", "#9A92C8", "#88B8AA", "#D6A48C"], vars: v("#7F98B8", "#9A92C8", "#88B8AA", "#D6A48C", "#161B23", "#202733", "#5E7BA0") },
-  { id: "bonbon", name: "Bonbon", note: "Couleurs acidulées, très joueuses", colors: [NEUTRAL.cream, "#29C2FF", "#C35CFF", "#33E39A", "#FF5FA2"], vars: v("#29C2FF", "#C35CFF", "#33E39A", "#FF5FA2", "#25132A", "#341B3B", "#E040A0", true) },
-  { id: "sable", name: "Sable", note: "Désert doré et terre cuite", colors: [NEUTRAL.cream, "#E0A852", "#C98A6B", "#A8B866", "#D9694A"], vars: v("#E0A852", "#C98A6B", "#A8B866", "#D9694A", "#241B10", "#33271A", "#C8862E") },
+  { id: "ibox", name: "iBox", note: "Neutre, en noir et blanc", colors: ["#EEF0F3", "#2F3339", "#5E646E", "#FFFFFF"], vars: GRAPHITE },
+  { id: "fraise", name: "Fraise", note: "Rose poudré et fraise douce", colors: ["#FFE9EC", "#EE6F7E", "#FFB8BF", "#FFE4E7"], vars: p(
+    { bg: "#FFF7F5", bg2: "#FFE9EC", surf: "#FFFFFF", ink: "#3E2A31", ink2: "#7D6068", line: "#3E2A31", a: "#EE6F7E", a2: "#FFB8BF", on: "#FFFFFF", soft: "#FFE4E7" },
+    { bg: "#211A1C", bg2: "#171214", surf: "#2A2124", ink: "#F8EEEF", ink2: "#C4AEB3", line: "#0C0809", a: "#FF8E9A", a2: "#FFC4CA", on: "#2A0E14", soft: "#3A2A2E" },
+  ) },
+  { id: "peche", name: "Pêche", note: "Abricot et miel pastel", colors: ["#FFEBDC", "#F2915E", "#FFD2A6", "#FFE9DA"], vars: p(
+    { bg: "#FFF9F3", bg2: "#FFEBDC", surf: "#FFFFFF", ink: "#3D2A1E", ink2: "#7E6352", line: "#3D2A1E", a: "#F2915E", a2: "#FFD2A6", on: "#3A1D0E", soft: "#FFE9DA" },
+    { bg: "#211C18", bg2: "#161310", surf: "#2A2420", ink: "#FAF0E8", ink2: "#C8B5A6", line: "#0B0806", a: "#FFAA7A", a2: "#FFD8B5", on: "#2E1608", soft: "#3A2F27" },
+  ) },
+  { id: "menthe", name: "Menthe", note: "Vert d'eau et menthe fraîche", colors: ["#E2F5EE", "#45C29A", "#AEEBD3", "#DDF4EA"], vars: p(
+    { bg: "#F6FCF9", bg2: "#E2F5EE", surf: "#FFFFFF", ink: "#1E3730", ink2: "#587269", line: "#1E3730", a: "#45C29A", a2: "#AEEBD3", on: "#0D3326", soft: "#DDF4EA" },
+    { bg: "#18201D", bg2: "#101513", surf: "#1E2724", ink: "#EAF6F1", ink2: "#A2BAB1", line: "#050807", a: "#6FD8B2", a2: "#BDF1DC", on: "#0A2A1E", soft: "#24352F" },
+  ) },
+  { id: "ciel", name: "Ciel", note: "Bleu ciel pastel", colors: ["#E2EEFC", "#4A93E0", "#B2D6FA", "#E0ECFB"], vars: p(
+    { bg: "#F7FAFF", bg2: "#E2EEFC", surf: "#FFFFFF", ink: "#1E2C3E", ink2: "#5A6B80", line: "#1E2C3E", a: "#4A93E0", a2: "#B2D6FA", on: "#FFFFFF", soft: "#E0ECFB" },
+    { bg: "#181C24", bg2: "#101318", surf: "#1E232C", ink: "#EAF1FA", ink2: "#A0AEC0", line: "#05070A", a: "#7DB6F2", a2: "#C6E0FC", on: "#0B1C30", soft: "#243142" },
+  ) },
+  { id: "lavande", name: "Lavande", note: "Lilas et pervenche pastel", colors: ["#ECE6FB", "#8B76E3", "#D2C6FF", "#ECE6FC"], vars: p(
+    { bg: "#FAF8FF", bg2: "#ECE6FB", surf: "#FFFFFF", ink: "#2C2645", ink2: "#686282", line: "#2C2645", a: "#8B76E3", a2: "#D2C6FF", on: "#FFFFFF", soft: "#ECE6FC" },
+    { bg: "#1C1924", bg2: "#121017", surf: "#23202D", ink: "#F0EDFA", ink2: "#ABA5C2", line: "#06050A", a: "#AE9CF5", a2: "#DCD3FF", on: "#1A1235", soft: "#2E2A40" },
+  ) },
+  { id: "aurore", name: "Aurore", note: "Dégradé rose, lilas et bleu pastel", colors: ["#F3EEFE", "#B57BE0", "#FFB3CC", "#F1E7FA"], vars: p(
+    { bg: "#FFF1F5", bg2: "#F3EEFE", bg3: "#E9F3FF", surf: "#FFFFFF", ink: "#2F2840", ink2: "#6E6682", line: "#2F2840", a: "#B57BE0", a2: "#FFB3CC", on: "#FFFFFF", soft: "#F1E7FA" },
+    { bg: "#201820", bg2: "#191722", bg3: "#141A22", surf: "#24212D", ink: "#F4EEFA", ink2: "#ADA5C0", line: "#06050A", a: "#CDA0F2", a2: "#FFC2D6", on: "#24103A", soft: "#30293F" },
+  ) },
   { id: "wii", name: "Wii", note: "", colors: ["#F2F4F6", "#34BEED", "#FFFFFF", "#C6CDD4", "#3A434C"], vars: WII, full: true, home: "channels", packOnly: true },
   { id: "wiiu", name: "Wii U", note: "", colors: ["#EEF2F0", "#00A5C8", "#FFFFFF", "#EF7D1A", "#3FA82F"], vars: WIIU, full: true, home: "pad", packOnly: true },
   { id: "ps3", name: "PS3", note: "", colors: ["#14171C", "#4C8FD6", "#FFFFFF", "#B9C0CA", "#A91A1F"], vars: PS3, full: true, home: "xmb", scheme: "dark", packOnly: true },
-  { id: "aurore", name: "Aurore", note: "Rose, orange et ciel du matin", colors: [NEUTRAL.cream, "#FF7E9D", "#6FB6FF", "#FFB55C", "#FF8066"], vars: v("#6FB6FF", "#FF7E9D", "#FFB55C", "#FF8066", "#2A1618", "#3A2023", "#F2607F") },
 ];
 
 /** Thèmes proposés dans « Palette de couleurs ». */
 export const PALETTES: AppTheme[] = APP_THEMES.filter((t) => !t.packOnly);
 
 /**
+ * Palettes retirées en décembre 2026 (sept palettes pastel au lieu de quatorze) : chacune mène à la
+ * plus proche. Lu à chaque usage, pour les réglages, les profils et les accueils partagés.
+ */
+export const RETIRED_PALETTES: Record<string, string> = {
+  sakura: "fraise", agrume: "peche", sable: "peche", lagon: "menthe", foret: "menthe", ocean: "ciel", brume: "ciel", bonbon: "aurore",
+};
+export const paletteId = (id: string): string => RETIRED_PALETTES[id] ?? id;
+
+/**
  * Thème vraiment appliqué. Un thème réservé aux packs demande un pack choisi (`themePack`) et installé
  * qui le déclare (`themePackTheme`, vérifié à chaque lecture du pack) ; sinon, la palette d'origine (pure, testée).
  */
 export function effectiveTheme(s: { appTheme?: string; themePack?: string | null; themePackTheme?: string | null }): string {
-  const id = s.appTheme ?? "ibox";
+  const id = paletteId(s.appTheme ?? "ibox");
   // `undefined` : réglages d'avant cette règle, le pack n'a pas encore été relu ; on lui fait confiance ce court instant
   const granted = !!s.themePack && (s.themePackTheme === undefined || s.themePackTheme === id);
   return !granted && APP_THEMES.some((t) => t.id === id && t.packOnly) ? "ibox" : id;

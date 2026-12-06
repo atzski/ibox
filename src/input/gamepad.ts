@@ -374,6 +374,9 @@ export function attachGamepads(): () => void {
     for (const index of [...processors.keys()]) if (!pads.some((p) => p.index === index)) processors.delete(index);
     const newcomer = players.find((p) => !before.some((b) => b.index === p.index) && p.slot > 1);
     const first = players[0];
+    // une manette arrive alors qu'il n'y en avait aucune, ou une manette s'en va
+    const cue = before.length === 0 && players.length > 0 ? "padOn" : players.length < before.length ? "padOff" : null;
+    if (cue) void import("@/services/sound").then(({ sound }) => sound.play(cue)).catch(() => undefined);
     useGamepad.setState({
       players,
       ...(first ? { connected: true, name: first.name, family: first.family } : { connected: false, name: "", active: false }),

@@ -40,7 +40,6 @@ interface State extends Omit<Snapshot, "user" | "unread" | "socialSupported"> {
   socialSupported: boolean;
   status: "signedOut" | "connecting" | "online" | "offline";
   busy: boolean;
-  presenceCooling: boolean;
   error: string | null;
   message: string | null;
   open: boolean;
@@ -63,8 +62,6 @@ let epoch = 0;
 let loading = false;
 let retryAt = 0;
 let failures = 0;
-let nextPresence = 0;
-let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const nextAction = new Map<Action, number>();
 const actionDelay: Partial<Record<Action, number>> = {
   login: 6500, register: 6500, recover: 6500, deleteAccount: 6500, profile: 4500,
@@ -116,7 +113,7 @@ function handleError(e: unknown, preserveSession = false) {
 
 // Session and social data are deliberately not persisted by Zustand.
 export const useInetbox = create<State>((set, get) => ({
-  ...empty, status: "signedOut", busy: false, presenceCooling: false, error: null, message: null, open: false,
+  ...empty, status: "signedOut", busy: false, error: null, message: null, open: false,
   server: "", local: true, initialized: false,
   showRecoveryCodes: (codes) => set({ recoveryCodes: codes }),
   show: () => { set({ open: true, message: null }); if (get().user) void get().refresh(); },
@@ -158,19 +155,13 @@ export const useInetbox = create<State>((set, get) => ({
   },
   act: async (action, body, id) => {
     if (get().busy) return false;
+    // présence (en ligne, partie, jeux) : plus de délai entre deux changements, le serveur n'en impose
+    // aucun ; un clic suivant attend seulement la fin du précédent (`busy`)
     const presence = action === "profile" && !!body && ("shareOnline" in body || "shareGame" in body);
-    const hiding = action === "profile" && !!body &&
-      (("shareOnline" in body && body.shareOnline === false && get().user?.privacy.shareOnline === true) ||
-        ("shareGame" in body && body.shareGame === false && get().user?.privacy.shareGame === true));
     const now = Date.now();
     const logout = action === "logout" || action === "logoutAll";
-    if (!logout && (now < retryAt || (!hiding && (presence ? now < nextPresence : now < (nextAction.get(action) ?? 0))))) return false;
-    if (presence) {
-      nextPresence = now + 9000;
-      clearTimeout(presenceTimer);
-      set({ presenceCooling: true });
-      presenceTimer = setTimeout(() => set({ presenceCooling: false }), 9000);
-    } else if (actionDelay[action]) nextAction.set(action, now + actionDelay[action]!);
+    if (!logout && (now < retryAt || (!presence && now < (nextAction.get(action) ?? 0)))) return false;
+    if (!presence && actionDelay[action]) nextAction.set(action, now + actionDelay[action]!);
     ++epoch;
     set({ busy: true, error: null, message: null, ...(action === "login" || action === "recover" ? { recoveryCodes: null } : {}) });
     let success = false;
@@ -178,9 +169,8 @@ export const useInetbox = create<State>((set, get) => ({
       const data = await call<unknown>(action, body, id);
       if (action === "logout" || action === "logoutAll" || action === "deleteAccount") {
         nextAction.clear();
-        nextPresence = nextMessage = 0;
-        clearTimeout(presenceTimer);
-        set({ ...empty, status: "signedOut", presenceCooling: false, message: action === "deleteAccount" ? "Compte supprimé." : (data as { revoked: boolean }).revoked
+        nextMessage = 0;
+        set({ ...empty, status: "signedOut", message: action === "deleteAccount" ? "Compte supprimé." : (data as { revoked: boolean }).revoked
           ? "Vous êtes déconnecté." : "Session retirée de ce PC. Le serveur est injoignable : la révocation distante reste à faire depuis un appareil connecté." });
       } else if (["login", "register", "recover", "profile"].includes(action)) {
         // informations montrées une fois, jamais gardées avec le compte

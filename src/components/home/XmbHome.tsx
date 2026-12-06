@@ -119,7 +119,7 @@ function useCategories(onSearch: () => void, onBackground: () => void, canCustom
       {
         id: "friends", label: "Amis", icon: "chat", items: [
           { id: "open-friends", label: "Amis", icon: "user", open: () => window.dispatchEvent(new Event("ibox:open-friends")) },
-          { id: "community", label: "Communauté", icon: "community", open: () => go({ name: "community" }) },
+          { id: "community", label: "iBox Community", icon: "community", open: () => go({ name: "community" }) },
         ],
       },
     ];

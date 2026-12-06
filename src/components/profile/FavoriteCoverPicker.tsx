@@ -8,6 +8,8 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { CoverImage } from "@/components/game/CoverImage";
 import { humanError } from "@/services/humanError";
+import { Icon } from "@/components/ui/Icon";
+import { useReducedMotion } from "@/app/shellState";
 
 /** Image → jaquette de favori partageable (JPEG ≤ 16 000 caractères, comme celle de la collection). */
 export async function toFavoriteCover(src: string): Promise<string> {
@@ -50,6 +52,7 @@ export function FavoriteCoverPicker({ game, current, onPick, onClose }: {
   const [error, setError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const online = isTauri() && game.dbId !== undefined;
+  const reduced = useReducedMotion();
 
   useEffect(() => {
     const t = setTimeout(() => setAsked(query.trim()), 500);
@@ -117,7 +120,14 @@ export function FavoriteCoverPicker({ game, current, onPick, onClose }: {
             </button>
           ))}
         </div>
-        {online && items === null && <p className="text-[0.85rem] text-ink-soft">Recherche des jaquettes…</p>}
+        {/* chargement : l'icône d'actualisation tourne au milieu, sans texte */}
+        {online && items === null && (
+          <div role="status" aria-label="Recherche des jaquettes" className="grid min-h-[12rem] place-items-center">
+            <span className="grid size-16 place-items-center rounded-full bg-cream-deep shadow-xs">
+              <Icon name="sync" size="2rem" className={reduced ? "" : "animate-spin [animation-duration:1.2s]"} />
+            </span>
+          </div>
+        )}
         {online && items !== null && shown.length === 0 && !error && <p className="text-[0.85rem] text-ink-soft">Aucune jaquette trouvée pour ce jeu.</p>}
         {!online && <p className="text-[0.85rem] text-ink-soft">Les jaquettes en ligne ne sont proposées que pour les jeux reconnus de la collection.</p>}
         {busy && <p className="text-[0.85rem] text-ink-soft">Préparation de l'image…</p>}

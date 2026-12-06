@@ -37,6 +37,11 @@ export function ServicesPage() {
         <Row label="Compte RetroAchievements" note={linux ? "La clé est rangée dans le coffre du système." : "La clé est rangée dans le coffre Windows."}>
           <RetroAchievementsKey />
         </Row>
+        {isTauri() && !android && (
+          <Row label="Connecter mes émulateurs" note="Ce sont les émulateurs qui débloquent les succès. Votre mot de passe sert une seule fois et n'est pas gardé : iBox range le jeton de connexion et l'écrit dans DuckStation, PCSX2, Dolphin, PPSSPP et RetroArch au lancement d'un jeu, sauf s'ils sont déjà connectés.">
+            <RetroAchievementsEmulators />
+          </Row>
+        )}
       </Group>
       {!android && (
         <Group title="Discord" icon="chat">
@@ -217,5 +222,75 @@ function GiphyKey() {
       </Row>
       {error && <p role="alert" className="pb-3 text-[0.85rem] font-bold text-peach-deep">{error}</p>}
     </Group>
+  );
+}
+
+/** Connexion des émulateurs à RetroAchievements (`ra_login.rs`) : mot de passe envoyé une fois. */
+export function RetroAchievementsEmulators() {
+  const [user, setUser] = useState<string | null>();
+  const [username, setUsername] = useState(() => useSettings.getState().raUsername ?? "");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+  useEffect(() => {
+    void invoke<string | null>("ra_emulators_status").then(setUser, () => setUser(null));
+  }, []);
+  if (user === undefined) return null;
+  if (user) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">
+          Émulateurs connectés : <b data-no-i18n>{user}</b>
+        </span>
+        <Button
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await invoke("ra_emulators_logout");
+              setUser(null);
+              setResult("Jeton oublié. Les émulateurs déjà connectés le restent.");
+            } catch (e) {
+              setResult(humanError(e));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Oublier
+        </Button>
+        {result && <span role="status">{result}</span>}
+      </div>
+    );
+  }
+  return (
+    <form
+      className="flex flex-wrap gap-2"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setResult("");
+        try {
+          const name = await invoke<string>("ra_emulators_login", { username: username.trim(), password });
+          setPassword("");
+          setUser(name);
+          setResult("");
+          saved();
+        } catch (err) {
+          setResult(humanError(err));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <input data-focusable aria-label="Pseudo RetroAchievements" placeholder="Pseudo RetroAchievements" maxLength={32} autoComplete="username" value={username}
+        onChange={(e) => setUsername(e.target.value)} className="ibox-focusable rounded-full bg-cream-deep px-3 py-2" />
+      <input data-focusable type="password" aria-label="Mot de passe RetroAchievements" placeholder="Mot de passe" autoComplete="current-password" value={password}
+        onChange={(e) => setPassword(e.target.value)} className="ibox-focusable rounded-full bg-cream-deep px-3 py-2" />
+      <Button type="submit" variant="primary" disabled={busy || !username.trim() || !password}>
+        Connecter
+      </Button>
+      {result && <span role="status">{result}</span>}
+    </form>
   );
 }

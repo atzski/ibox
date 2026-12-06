@@ -8,10 +8,16 @@ import { openLink } from "@/services/links";
 import { useUpdater } from "@/services/updater";
 import { input } from "@/input/InputController";
 import { sound } from "@/services/sound";
+import { BrandIcon } from "@/components/ui/BrandIcon";
+import { ACHIEVEMENT, glass, NOTICE_DEFAULT, NOTICE_TONE, RIM } from "@/components/social/noticeLook";
+import type { Notice } from "@/services/notifications";
 
-/** Cloche des notifications : pastille du nombre non lu, panneau déroulant. */
-export function NotificationsButton() {
-  const [open, setOpen] = useState(false);
+/** couleur du rond d'une notification : celle de sa carte en bas à droite */
+const toneOf = (n: Notice) => (linkOf(n)?.kind === "achievements" ? ACHIEVEMENT : NOTICE_TONE[n.tone] ?? NOTICE_DEFAULT);
+
+/** Cloche des notifications : pastille du nombre non lu, panneau déroulant (`initialOpen` : planches). */
+export function NotificationsButton({ initialOpen = false }: { initialOpen?: boolean } = {}) {
+  const [open, setOpen] = useState(initialOpen);
   const unread = useUnreadCount();
   const items = useNotifications((s) => s.items);
   const markAllRead = useNotifications((s) => s.markAllRead);
@@ -66,9 +72,10 @@ export function NotificationsButton() {
           sound.play(open ? "close" : "bell");
           setOpen((v) => !v);
         }}
-        className="ibox-focusable ibox-key grid h-11 w-11 place-items-center relative"
+        className="ibox-focusable ibox-key grid h-[3.125rem] w-[3.125rem] place-items-center relative"
       >
-        <BellIcon />
+        {/* des notifications non lues : la cloche se balance et sonne */}
+        <BrandIcon name={unread > 0 ? "bellRing" : "bell"} size="2.1rem" />
         {unread > 0 && (
           <span className="absolute -top-0.5 -right-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--brand)] px-1 text-[0.68rem] font-black text-[var(--brand-on)] ring-2 ring-[var(--ibox-cream)]">
             {unread > 9 ? "9+" : unread}
@@ -85,21 +92,28 @@ export function NotificationsButton() {
             ref={panel}
             role="dialog"
             aria-label="Notifications"
-            className="absolute top-[3.6rem] right-0 z-50 w-[24rem] origin-top-right overflow-hidden rounded-xl bg-white shadow-[var(--shadow-slab)]"
+            // verre sombre prune, contour blanc épais : même famille que les cartes en bas à droite
+            className="text-[#fff] absolute top-[3.8rem] right-0 z-50 w-[25rem] origin-top-right overflow-hidden rounded-[1.6rem] backdrop-blur-xl backdrop-saturate-150"
+            style={{ background: glass({ top: "#5A4470", bottom: "#231A2E" }, [92, 96]), boxShadow: RIM }}
             data-nav-root
             data-nav-group="notifications"
           >
-            <div className="flex items-center justify-between px-4 pt-3.5 pb-2">
-              <span className="font-display text-[1.05rem] font-semibold text-ink">Notifications</span>
+            <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#fff]/18 to-transparent" />
+            <div className="relative flex items-center justify-between px-5 pt-4 pb-2.5">
+              <span className="flex items-center gap-2 font-display text-[1.2rem] font-bold [text-shadow:0_1.5px_0_rgba(0,0,0,0.25)]">
+                Notifications
+                {unread > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-[#fff] px-1.5 text-[0.7rem] font-black text-[#3A2648]">{unread}</span>}
+              </span>
               {items.length > 0 && (
-                <button data-focusable onClick={clear} className="ibox-focusable rounded-full px-2.5 py-1 text-[0.78rem] font-bold text-ink-soft [--ring-radius:999px]">
+                <button data-focusable onClick={clear} className="ibox-focusable rounded-full px-3 py-1 text-[0.78rem] font-extrabold text-[#fff] shadow-[inset_0_0_0_2px_rgba(255,255,255,0.8)] transition-colors hover:bg-[#fff]/15 [--ring-radius:999px]">
                   Tout effacer
                 </button>
               )}
             </div>
-            <div className="max-h-[24rem] overflow-y-auto px-2 pb-2">
+            <div className="relative grid max-h-[26rem] gap-1.5 overflow-y-auto px-3 pb-3">
               {items.length === 0 && (
-                <p data-focusable tabIndex={0} className="ibox-focusable rounded-lg px-3 py-6 text-center text-[0.88rem] font-semibold text-ink-soft outline-none">
+                <p data-focusable tabIndex={0} className="ibox-focusable grid justify-items-center gap-2 rounded-2xl px-3 py-7 text-center text-[0.9rem] font-bold text-[#fff]/80 outline-none">
+                  <span className="grid size-14 place-items-center rounded-full bg-[#fff]/10 shadow-[0_0_0_3px_#fff]"><Icon name="check" size="1.7rem" /></span>
                   Rien de nouveau pour l'instant.
                 </p>
               )}
@@ -112,6 +126,7 @@ export function NotificationsButton() {
                   close();
                   openLink(link);
                 };
+                const tone = toneOf(n);
                 return (
                 <div
                   key={n.id}
@@ -124,30 +139,30 @@ export function NotificationsButton() {
                     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); }
                     if (event.key === "Delete" || event.key === "Backspace") { event.preventDefault(); useNotifications.getState().remove(n.id); }
                   }}
-                  className={`ibox-focusable group relative flex gap-3 rounded-lg px-3 py-2.5 outline-none ${link ? "cursor-pointer hover:bg-cream-deep/70" : ""} ${n.read ? "" : "bg-[var(--accent-soft)]"}`}
+                  // ligne en verre : plus claire et cernée de blanc tant qu'elle n'est pas lue
+                  className={`ibox-focusable group relative flex items-center gap-3 rounded-[1.1rem] px-3 py-2.5 outline-none transition-colors [--ring-radius:1.1rem] ${link ? "cursor-pointer hover:bg-[#fff]/16" : ""} ${n.read ? "bg-[#fff]/6" : "bg-[#fff]/12 shadow-[inset_0_0_0_2px_rgba(255,255,255,0.55)]"}`}
                 >
                   {n.image ? (
-                    <img src={n.image} alt="" className="mt-0.5 size-9 shrink-0 rounded-lg" />
+                    <img src={n.image} alt="" className="size-11 shrink-0 rounded-xl shadow-[0_0_0_2.5px_#fff]" />
                   ) : (
-                  <span
-                    className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full ${n.tone === "warn" ? "bg-cream-deep text-[var(--tone-red-ink)]" : n.tone === "ok" ? "bg-cream-deep text-[var(--tone-green-ink)]" : "bg-cream-deep text-ink"}`}
-                  >
-                    <Icon name={n.icon} size="1em" />
-                  </span>
+                    <span className="grid size-11 shrink-0 place-items-center rounded-full shadow-[0_0_0_2.5px_#fff,inset_0_2px_0_rgba(255,255,255,0.3)]" style={{ background: glass(tone, [100, 100]) }}>
+                      <Icon name={n.icon} size="1.45rem" />
+                    </span>
                   )}
                   <div className="min-w-0 flex-1 pr-5">
-                    <div className="text-[0.88rem] font-bold text-ink">{n.title}</div>
-                    {n.body && <div className="text-[0.8rem] font-semibold text-ink-soft">{n.body}</div>}
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[0.7rem] font-semibold text-ink-faint">
+                    <div className="text-[0.92rem] leading-tight font-extrabold">{n.title}</div>
+                    {n.body && <div className="mt-0.5 line-clamp-2 text-[0.8rem] leading-snug font-bold text-[#fff]/75">{n.body}</div>}
+                    <div className="mt-1 flex items-center gap-1.5 text-[0.7rem] font-bold text-[#fff]/55">
                       {relativeDay(n.at)}
-                      {link && <span className="inline-flex items-center gap-0.5 font-extrabold text-accent-text">· {LINK_LABEL[link.kind]} <Icon name="chevronRight" size="0.9em" /></span>}
+                      {link && <span className="inline-flex items-center gap-0.5 font-extrabold text-[#fff]/90">· {LINK_LABEL[link.kind]} <Icon name="chevronRight" size="0.9em" /></span>}
                     </div>
                   </div>
+                  {!n.read && <span aria-hidden className="absolute top-3 right-3 size-2.5 rounded-full bg-[#fff] shadow-[0_0_8px_rgba(255,255,255,0.8)] group-hover:opacity-0" />}
                   <button
                     aria-label="Retirer cette notification"
                     tabIndex={-1}
                     onClick={(event) => { event.stopPropagation(); sound.play("delete"); useNotifications.getState().remove(n.id); }}
-                    className="absolute top-2 right-2 grid size-6 place-items-center rounded-full text-ink-faint opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 hover:bg-cream-deep"
+                    className="absolute top-2 right-2 grid size-6 place-items-center rounded-full text-[#fff] opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 hover:bg-[#fff]/20"
                   >
                     <Icon name="x" size="0.8em" />
                   </button>
@@ -194,14 +209,5 @@ export function UpdateChip() {
       {installing ? (percent !== undefined ? `${percent} %` : "Installation…") : `iBox ${available}`}
       {!installing && <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-[var(--brand-outline)] ring-2 ring-[var(--ibox-cream)]" />}
     </motion.button>
-  );
-}
-
-function BellIcon() {
-  return (
-    <svg width="1.3em" height="1.3em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path className="ibox-facet" d="M9.6 19.4a2.4 2.4 0 0 0 4.8 0z" />
-      <path d="M6 16.4v-5.2a6 6 0 0 1 12 0v5.2l1.6 2.2H4.4z" />
-    </svg>
   );
 }

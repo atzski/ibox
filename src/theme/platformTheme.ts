@@ -17,6 +17,7 @@ export function themeVars(platform?: Platform): CSSProperties {
     // touche principale aux couleurs de la console (le focus reste à la marque)
     "--accent-key": t.deep,
     "--accent-key-on": "#ffffff",
+    "--accent-key-gradient": `linear-gradient(180deg, color-mix(in oklab, ${t.deep} 68%, #ffffff) 0%, ${t.deep} 60%, color-mix(in oklab, ${t.deep} 86%, #000000) 100%)`,
   } as CSSProperties);
 }
 

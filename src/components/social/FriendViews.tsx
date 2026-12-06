@@ -18,6 +18,8 @@ import { gameKey } from "@/services/social";
 import { InviteDialog } from "@/components/remoteplay/RemotePlayOnline";
 import { isTauri } from "@/services/native";
 import { capabilities } from "@/services/capabilities";
+import { Modal } from "@/components/ui/Modal";
+import { formatPlayTime } from "@/services/launcher";
 
 interface Activity { friendId?: string; displayName?: string; avatar?: AvatarChoice | null; gameTitle: string; platformId: string; startedAt: number }
 interface Profile { id: string; displayName: string; avatar: AvatarChoice | null; bio?: string; accent?: string | null; banner?: string | null; featuredGames?: FeaturedGame[]; achievementHighlight?: AchievementHighlight | null; since: number | null; activity: Activity[]; games: number | null }
@@ -297,7 +299,7 @@ export function ChatView({ friend }: { friend: InetFriend }) {
     lastTypingSent.current = 0;
     try {
       const r = await call<{ id: string; createdAt: number }>("sendMessage", { friendId: friend.id, body });
-      sound.play("select");
+      sound.play("messageSent");
       lastAt.current = Math.max(lastAt.current, r.createdAt);
       setItems((v) => (v ?? []).map((m) => (m.id === temp.id ? { id: r.id, mine: true, body, createdAt: r.createdAt } : m)));
     } catch (e) {
@@ -386,22 +388,48 @@ export function TypingDots() {
   );
 }
 
+/**
+ * Tuile « Mes jeux » du panneau Amis : un seul réglage pour la partie en cours et la bibliothèque
+ * (jeux, temps de jeu, succès), qui disaient la même chose en deux tuiles. Visible = les deux.
+ * La partie en cours suit la présence : rien si l'on est invisible.
+ */
+export function GamesShareTile() {
+  const user = useInetbox((s) => s.user);
+  const busy = useInetbox((s) => s.busy);
+  const supported = useInetbox((s) => s.socialSupported);
+  const act = useInetbox((s) => s.act);
+  if (!user) return null;
+  const { shareGame, shareLibrary, shareOnline } = user.privacy;
+  const on = shareGame && (!supported || !!shareLibrary);
+  const toggle = () => {
+    const next = !on;
+    sound.play(on ? "off" : "on");
+    const body: Record<string, boolean> = {};
+    if (shareOnline) body.shareGame = next;
+    if (supported) body.shareLibrary = next;
+    if (Object.keys(body).length) void act("profile", body);
+  };
+  return (
+    <SettingTile icon="shelf" label="Mes jeux" state={on ? "Visibles" : "Cachés"} on={on} disabled={busy} onClick={toggle} tint="#3E8FD6"
+      title={on ? "Vos amis voient votre partie en cours, vos jeux, votre temps de jeu et vos succès" : "Votre partie en cours et vos jeux restent privés"} />
+  );
+}
+
 /** Bouton « Ma bibliothèque visible » : les amis voient quels jeux vous avez en commun. */
-export function LibraryShareToggle({ tile = false }: { tile?: boolean }) {
+export function LibraryShareToggle() {
   const user = useInetbox((s) => s.user);
   const busy = useInetbox((s) => s.busy);
   const supported = useInetbox((s) => s.socialSupported);
   const act = useInetbox((s) => s.act);
   if (!user || !supported) return null;
   const on = !!user.privacy.shareLibrary;
-  if (tile) return <SettingTile icon="shelf" label="Mes jeux" state={on ? "Visibles" : "Cachés"} on={on} disabled={busy} onClick={() => { sound.play(on ? "off" : "on"); void act("profile", { shareLibrary: !on }); }} tint="#3E8FD6" title={on ? "Vos amis voient quels jeux vous avez en commun" : "Vos jeux restent privés"} />;
   return (
     <button
       data-focusable
       role="switch"
       aria-checked={on}
       aria-label="Montrer mes jeux à mes amis"
-      title={on ? "Vos amis voient quels jeux vous avez en commun" : "Vos jeux restent privés"}
+      title={on ? "Vos amis voient vos jeux, votre temps de jeu et vos succès" : "Vos jeux restent privés"}
       disabled={busy}
       onClick={() => { sound.play(on ? "off" : "on"); void act("profile", { shareLibrary: !on }); }}
       className={`ibox-focusable flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.8rem] font-bold shadow-xs [--ring-radius:999px] disabled:opacity-45 ${on ? "bg-[#E3F5EC] text-ink" : "bg-white/80 text-ink-soft"}`}
@@ -412,34 +440,79 @@ export function LibraryShareToggle({ tile = false }: { tile?: boolean }) {
   );
 }
 
-/** Fiche de jeu : les amis qui ont aussi ce jeu (ceux qui partagent leur bibliothèque). */
+type GameOwner = { id: string; displayName: string; avatar: AvatarChoice | null; playSeconds?: number | null; achievements?: number | null; achievementsTotal?: number | null };
+
+/**
+ * Fiche de jeu : les amis qui ont aussi ce jeu (ceux qui partagent leur bibliothèque). Le clic
+ * ouvre la liste entière, avec le temps de jeu et les succès de chacun ; un ami ouvre son profil.
+ */
 export function FriendsWithGame({ title, platformId }: { title: string; platformId: string }) {
   const user = useInetbox((s) => s.user);
   const supported = useInetbox((s) => s.socialSupported);
-  const [owners, setOwners] = useState<{ id: string; displayName: string; avatar: AvatarChoice | null }[]>([]);
+  const [owners, setOwners] = useState<GameOwner[]>([]);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     setOwners([]);
     if (!user || !supported) return;
     let live = true;
-    call<{ items: typeof owners }>("owners", { key: gameKey(platformId, title) }).then((r) => live && setOwners(r.items)).catch(() => undefined);
+    call<{ items: GameOwner[] }>("owners", { key: gameKey(platformId, title) }).then((r) => live && setOwners(r.items)).catch(() => undefined);
     return () => { live = false; };
   }, [user, supported, title, platformId]);
   if (!owners.length) return null;
   const names = owners.slice(0, 2).map((o) => o.displayName).join(", ");
   const more = owners.length - 2;
   return (
-    <button
-      data-focusable
-      onClick={() => window.dispatchEvent(new CustomEvent("ibox:open-friends", { detail: { view: "profile", friendId: owners[0].id } }))}
-      className="ibox-focusable mt-3 flex w-fit items-center gap-2.5 rounded-full bg-white/70 py-1.5 pr-4 pl-1.5 text-[0.88rem] font-bold text-ink shadow-xs [--ring-radius:999px]"
-    >
-      <span className="flex -space-x-2.5">
-        {owners.slice(0, 3).map((o) => <Avatar key={o.id} size={30} choice={o.avatar} name={o.displayName} />)}
-      </span>
-      <span>
-        <span data-no-i18n>{names}</span>
-        {more > 0 ? ` et ${more} autre${more > 1 ? "s" : ""}` : ""} {owners.length > 1 ? "ont aussi ce jeu" : "a aussi ce jeu"}
-      </span>
-    </button>
+    <>
+      <button
+        data-focusable
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+        className="ibox-focusable mt-3 flex w-fit items-center gap-2.5 rounded-full bg-white/70 py-1.5 pr-4 pl-1.5 text-[0.88rem] font-bold text-ink shadow-xs [--ring-radius:999px]"
+      >
+        <span className="flex -space-x-2.5">
+          {owners.slice(0, 3).map((o) => <Avatar key={o.id} size={30} choice={o.avatar} name={o.displayName} />)}
+        </span>
+        <span>
+          <span data-no-i18n>{names}</span>
+          {more > 0 ? ` et ${more} autre${more > 1 ? "s" : ""}` : ""} {owners.length > 1 ? "ont aussi ce jeu" : "a aussi ce jeu"}
+        </span>
+      </button>
+      {open && (
+        <Modal title="Amis qui ont ce jeu" subtitle={title} width="30rem" onClose={() => setOpen(false)}>
+          <ul className="flex flex-col gap-1.5">
+            {owners.map((o) => (
+              <li key={o.id}>
+                <button
+                  data-focusable
+                  onClick={() => {
+                    setOpen(false);
+                    window.dispatchEvent(new CustomEvent("ibox:open-friends", { detail: { view: "profile", friendId: o.id } }));
+                  }}
+                  className="ibox-focusable flex w-full items-center gap-3 rounded-2xl bg-cream-deep/60 px-3 py-2.5 text-left [--ring-radius:16px] hover:bg-cream-deep"
+                >
+                  <Avatar size={40} choice={o.avatar} name={o.displayName} />
+                  <span className="min-w-0 flex-1 truncate font-display text-[1.05rem] font-semibold text-ink" data-no-i18n>{o.displayName}</span>
+                  <span className="flex shrink-0 items-center gap-4 text-[0.9rem] font-bold text-ink">
+                    {(o.playSeconds ?? 0) > 0 && (
+                      <span className="flex items-center gap-1.5" title="Temps de jeu">
+                        <Icon name="clock" size={20} />
+                        {formatPlayTime(o.playSeconds!)}
+                      </span>
+                    )}
+                    {o.achievements != null && (
+                      <span className="flex items-center gap-1.5" title="Succès RetroAchievements">
+                        <Icon name="trophy" size={20} />
+                        {o.achievementsTotal ? `${o.achievements} / ${o.achievementsTotal}` : o.achievements}
+                      </span>
+                    )}
+                  </span>
+                  <Icon name="chevronRight" size="1em" className="shrink-0 text-ink-soft" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      )}
+    </>
   );
 }

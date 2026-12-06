@@ -36,7 +36,9 @@ mod game_watch;
 mod discord;
 pub mod theme_pack;
 mod wiiu_meta;
+mod game_addons;
 pub mod home_share;
+pub mod game_choices;
 pub mod menu_music;
 pub mod wallpaper;
 pub mod uninstall;
@@ -60,6 +62,8 @@ pub mod toast;
 pub mod webview_memory;
 pub mod remote_play;
 pub mod saves;
+pub mod pads;
+mod ra_login;
 pub mod smartconfig;
 mod achievements;
 #[cfg(mobile)]
@@ -377,6 +381,9 @@ pub fn run() {
             achievements::steam_achievements_summary,
             achievements::achievements_ra_connected,
             achievements::achievements_ra_disconnect,
+            ra_login::ra_emulators_login,
+            ra_login::ra_emulators_status,
+            ra_login::ra_emulators_logout,
             toast::toast_update,
             webview_memory::webview_memory_low,
             toast::toast_notice,
@@ -412,8 +419,12 @@ pub fn run() {
             theme_pack::theme_pack_read,
             theme_pack::theme_pack_remove,
             wiiu_meta::wiiu_image,
+            game_addons::game_addons,
+            game_addons::install_game_addons,
             home_share::home_share_folder,
             home_share::home_share_export,
+            home_share::home_share_games_summary,
+            home_share::home_share_apply_games,
             home_share::home_share_read,
             home_share::home_share_apply,
             home_share::home_share_note_before,

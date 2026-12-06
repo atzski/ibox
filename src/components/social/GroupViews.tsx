@@ -101,9 +101,7 @@ function FriendPicker({ friends, picked, room, onToggle }: { friends: InetFriend
               aria-hidden
               className={`grid size-[1.35rem] shrink-0 place-items-center rounded-[0.45rem] transition-all ${on ? "bg-accent text-on-accent" : "bg-white/80 ring-2 ring-ink/20"}`}
             >
-              <svg viewBox="0 0 16 16" className={`size-3.5 transition-[opacity,transform] ${on ? "scale-100 opacity-100" : "scale-50 opacity-0"}`} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3.5 8.5l3 3 6-7" />
-              </svg>
+              <Icon name="check" className={`size-4 transition-[opacity,transform] ${on ? "scale-100 opacity-100" : "scale-50 opacity-0"}`} />
             </span>
           </button>
         );
@@ -255,7 +253,7 @@ export function GroupChatView({ group, onLeft }: { group: ChatGroup; onLeft: () 
     lastTypingSent.current = 0;
     try {
       const r = await call<{ id: string; createdAt: number }>("sendGroupMessage", { body }, group.id);
-      sound.play("select");
+      sound.play("messageSent");
       lastAt.current = Math.max(lastAt.current, r.createdAt);
       setItems((v) => (v ?? []).map((m) => (m.id === temp.id ? { ...m, id: r.id, createdAt: r.createdAt, pending: false } : m)));
     } catch (e) {

@@ -65,7 +65,7 @@ function ControlCenter({ onClose, onEditProfile, onBackground, onPower }: { onCl
   const games = useLibrary((l) => l.games.length);
   const shortcuts: { icon: IconName; label: string; run: () => void }[] = [
     { icon: "trophy", label: "Succès", run: () => { sound.play("enter"); onClose(); useNav.getState().go({ name: "achievements" }); } },
-    { icon: "globe", label: "Communauté", run: () => { sound.play("enter"); onClose(); useNav.getState().go({ name: "community" }); } },
+    { icon: "globe", label: "iBox Community", run: () => { sound.play("enter"); onClose(); useNav.getState().go({ name: "community" }); } },
     // le tirage joue ses propres sons en arrivant sur l'étagère
     ...(games > 1 ? [{ icon: "dice" as const, label: "Au hasard", run: () => { onClose(); requestDraw(); } }] : []),
     { icon: "image", label: "Fond de l’accueil", run: onBackground },

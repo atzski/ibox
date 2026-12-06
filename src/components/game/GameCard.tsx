@@ -48,7 +48,7 @@ function cardLabel(game: Game, favorite: boolean): string {
 }
 
 function openGame(game: Game): void {
-  sound.play("select");
+  sound.play("sheetOpen");
   useNav.getState().go({ name: "game", gameId: game.id });
 }
 

@@ -36,13 +36,13 @@ export function ProfileGate() {
 
   const pick = (id: string) => {
     if (editing) return;
-    sound.play("select");
+    sound.play("startup");
     void switchProfile(id).finally(choose);
   };
   const add = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    sound.play("select");
+    sound.play("startup");
     void createProfile(name).finally(choose);
     setName("");
     setAdding(false);
