@@ -689,7 +689,8 @@ mod tests {
         assert_eq!(host.manifest.core.version.as_deref(), Some("1.62.3"));
         assert_eq!(host.manifest.status, Status::Ready, "{:?}", host.manifest.problems);
         assert_eq!(host.game_path.as_deref(), Some(rom.as_path()));
-        assert_eq!(host.exe.as_deref(), Some(exe.as_path()));
+        // chemins comparés une fois résolus : le dossier temporaire peut être en nom court (RUNNER~1)
+        assert_eq!(host.exe.as_deref().map(|p| std::fs::canonicalize(p).unwrap()), Some(std::fs::canonicalize(&exe).unwrap()));
         assert_eq!(host.profile.max_players, 4);
         // le manifeste ne contient aucun chemin local
         let json = serde_json::to_string(&host.manifest).unwrap();
