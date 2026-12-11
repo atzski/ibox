@@ -225,6 +225,26 @@ fn tlv_text(meta: &[u8], wanted: u16) -> Option<String> {
 
 // ——— Nintendo GameCube / Wii ———
 
+/// En-tête du disque GameCube ou Wii (0x80 premiers octets : identifiant, disque, révision, titre),
+/// lu dans une image ISO/GCM ou dans un conteneur RVZ, WIA, WBFS ou CISO ; `None` pour tout autre
+/// fichier (GCZ compressé compris). Sert à l'empreinte du jeu en ligne par Dolphin (`netplay::dolphin`).
+pub fn gc_wii_head(src: &mut dyn Source, ext: &str) -> Option<Vec<u8>> {
+    let head = src.read_at(0, 0x80)?;
+    let raw = match head.get(..4)? {
+        b"RVZ" | b"WIA" => src.read_at(0x58, 0x80)?,
+        b"WBFS" => {
+            let shift = *head.get(8)?;
+            if !(9..=31).contains(&shift) {
+                return None;
+            }
+            src.read_at(1u64 << shift, 0x80)?
+        }
+        b"CISO" if ext == ".ciso" => src.read_at(0x8000, 0x80)?,
+        _ => head,
+    };
+    gc_wii(&raw).map(|_| raw)
+}
+
 const WII_MAGIC: u32 = 0x5D1C_9EA3;
 const GC_MAGIC: u32 = 0xC233_9F3D;
 
@@ -588,6 +608,95 @@ fn region_from_ps_serial(serial: &str) -> Option<Region> {
         b'E' => Some(Region::Pal),
         b'J' | b'P' => Some(Region::NtscJ),
         _ => None,
+    }
+}
+
+// ——— PSP : PARAM.SFO pour le jeu en ligne ———
+
+/// PARAM.SFO d'un jeu PSP : image ISO (dossier `PSP_GAME`, secteurs de 2048 octets) ou EBOOT.PBP.
+/// Sert à l'empreinte du jeu en ligne par PPSSPP (`netplay::ppsspp`) ; pour un CSO, lire au travers
+/// de `CsoSource`.
+pub fn psp_param_sfo(src: &mut dyn Source) -> Option<Vec<u8>> {
+    let head = src.read_at(0, 0x28)?;
+    if head.starts_with(b" PBP") {
+        let (sfo_at, icon_at) = (le32(&head, 0x08) as u64, le32(&head, 0x0C) as u64);
+        return (icon_at > sfo_at).then(|| src.read_at(sfo_at, ((icon_at - sfo_at) as usize).min(8192))).flatten();
+    }
+    let pvd = src.read_at(16 * 2048, 2048)?;
+    if pvd.len() < 190 || pvd[0] != 1 || &pvd[1..6] != b"CD001" {
+        return None;
+    }
+    let iso = Iso { sector: 2048, data_offset: 0 };
+    let root = (le32(&pvd, 156 + 2) as u64, le32(&pvd, 156 + 10) as usize);
+    let dir = iso.find(src, root, "PSP_GAME")?;
+    let sfo = iso.find(src, dir, "PARAM.SFO")?;
+    iso.read_sectors(src, sfo.0, sfo.1.min(64 * 1024))
+}
+
+/// Image CSO (« CISO » PSP, versions 0 et 1 : blocs en deflate brut) lue comme l'ISO qu'elle
+/// contient. `None` à l'ouverture pour une autre signature (CISO Wii, ZSO, CSO v2).
+pub struct CsoSource<'a> {
+    inner: &'a mut dyn Source,
+    total: u64,
+    block: u64,
+    align: u32,
+}
+
+impl<'a> CsoSource<'a> {
+    pub fn open(inner: &'a mut dyn Source) -> Option<Self> {
+        let h = inner.read_at(0, 24)?;
+        if h.len() < 24 || &h[..4] != b"CISO" || !matches!(le32(&h, 4), 0 | 0x18) || h[20] > 1 {
+            return None;
+        }
+        let total = u64::from_le_bytes(h[8..16].try_into().ok()?);
+        let block = le32(&h, 16) as u64;
+        if block == 0 || block > 1 << 20 || total == 0 {
+            return None;
+        }
+        Some(CsoSource { inner, total, block, align: h[21] as u32 })
+    }
+
+    fn read_block(&mut self, n: u64) -> Option<Vec<u8>> {
+        let idx = self.inner.read_at(24 + n * 4, 8)?;
+        if idx.len() < 8 {
+            return None;
+        }
+        let (a, b) = (le32(&idx, 0), le32(&idx, 4));
+        let pos = ((a & 0x7FFF_FFFF) as u64) << self.align;
+        let end = ((b & 0x7FFF_FFFF) as u64) << self.align;
+        if a & 0x8000_0000 != 0 {
+            return self.inner.read_at(pos, self.block as usize);
+        }
+        let len = end.checked_sub(pos)?.min(self.block * 2) as usize;
+        let raw = self.inner.read_at(pos, len)?;
+        let mut out = Vec::with_capacity(self.block as usize);
+        flate2::read::DeflateDecoder::new(&raw[..]).take(self.block).read_to_end(&mut out).ok()?;
+        Some(out)
+    }
+}
+
+impl Source for CsoSource<'_> {
+    fn size(&self) -> u64 {
+        self.total
+    }
+    fn read_at(&mut self, offset: u64, len: usize) -> Option<Vec<u8>> {
+        if offset >= self.total {
+            return None;
+        }
+        let len = len.min((self.total - offset) as usize);
+        let mut out = Vec::with_capacity(len);
+        let mut at = offset;
+        while out.len() < len {
+            let block = self.read_block(at / self.block)?;
+            let skip = (at % self.block) as usize;
+            let take = (len - out.len()).min(block.len().checked_sub(skip)?);
+            if take == 0 {
+                return None;
+            }
+            out.extend_from_slice(&block[skip..skip + take]);
+            at += take as u64;
+        }
+        Some(out)
     }
 }
 

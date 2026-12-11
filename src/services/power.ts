@@ -6,6 +6,7 @@
 import { create } from "zustand";
 import { isTauri } from "./native";
 import { usePlatform } from "./platform";
+import { sound } from "./sound";
 
 export interface PowerState {
   onBattery: boolean;
@@ -23,6 +24,14 @@ export const usePower = create<PowerState>(() => ({ onBattery: false, percent: n
 /** Événement de `window` émis à la sortie de veille. */
 export const RESUMED = "ibox-resumed";
 
+/** Seuil de la batterie faible (%) : un son quand on passe en dessous, sur batterie. */
+export const BATTERY_LOW = 20;
+/** La batterie vient de passer sous le seuil (sur batterie, après une mesure au-dessus). */
+export function batteryWentLow(prev: PowerState, next: PowerState): boolean {
+  if (!next.onBattery || next.percent === null || next.percent > BATTERY_LOW) return false;
+  return prev.percent !== null && (prev.percent > BATTERY_LOW || !prev.onBattery);
+}
+
 /** Délai d'une veille de fond : `normal` sur secteur, `battery` sur batterie. */
 export const batteryAware = (normal: number, battery: number) => (usePower.getState().onBattery ? battery : normal);
 
@@ -33,6 +42,10 @@ export function attachPower(): () => void {
   const android = usePlatform.getState().android === true;
   let stopped = false;
   let unlisten: (() => void) | undefined;
+  // batterie faible : un son quand elle passe sous le seuil (PC portable, Steam Deck, Android)
+  const offBattery = usePower.subscribe((next, prev) => {
+    if (batteryWentLow(prev, next)) sound.play("batteryLow");
+  });
   const refresh = async () => {
     if (android) return;
     const { invoke } = await import("@tauri-apps/api/core");
@@ -45,10 +58,12 @@ export function attachPower(): () => void {
     listen("system-resumed", () => {
       void refresh();
       window.dispatchEvent(new Event(RESUMED));
+      sound.play("wake");
     }).then((u) => (stopped ? u() : (unlisten = u))),
   );
   return () => {
     stopped = true;
+    offBattery();
     window.clearInterval(timer);
     unlisten?.();
   };

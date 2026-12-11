@@ -12,7 +12,7 @@ import { humanError } from "@/services/humanError";
 // ——— Son ———
 
 const SOUND_STYLES: { value: SoundStyle; label: string }[] = [
-  { value: "bois", label: "Bois" },
+  { value: "bois", label: "Verre" },
   { value: "bulles", label: "Bulles" },
   { value: "gamme", label: "Gamme" },
 ];

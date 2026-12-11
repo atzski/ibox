@@ -18,6 +18,9 @@ pub mod host;
 pub mod link;
 #[cfg(windows)]
 pub mod peer;
+// UPnP : hôte Remote Play (Windows) et porte d'Online Multiplayer (Windows et Steam Deck)
+#[cfg(not(target_os = "android"))]
+pub mod portmap;
 #[cfg(windows)]
 pub mod rate;
 #[cfg(windows)]

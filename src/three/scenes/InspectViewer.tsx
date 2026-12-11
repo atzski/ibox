@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Box3, type Group, type PerspectiveCamera } from "three";
+import { Canvas, useFrame, useThree, type RootState } from "@react-three/fiber";
+import { Box3, type Group, type PerspectiveCamera, type Vector3 } from "three";
 import type { Game } from "@/domain/types";
 import { createCaseAnim, type KeepCaseAnim } from "../cases/KeepCase";
 import { CaseModel, openShift } from "../cases/CaseModel";
@@ -8,6 +8,8 @@ import { caseExtent, type CaseSpec } from "../cases/caseSpecs";
 import { useCaseTextures } from "../useCaseTextures";
 import { useManualTexture } from "../useManualTexture";
 import { InspectController } from "../inspectController";
+import { PointerGesture, pickObject, pickOwner } from "../pointerIntent";
+import { fitDistance, orientedCorners } from "../caseFraming";
 import { InspectStudio } from "./InspectStudio";
 import { FrameCap } from "../FrameCap";
 import { useGraphics } from "@/services/budget";
@@ -35,9 +37,18 @@ interface ViewerProps {
   manualOut?: boolean;
   /** Clic sur le carnet du boîtier ouvert. */
   onOpenManual?: () => void;
+  /**
+   * Sans barre des faces (fiche Android) : un toucher bref sur le boîtier (sans le faire tourner)
+   * fait l'action d'Entrée ; le double-clic n'ouvre plus rien (deux touchers feraient deux pas).
+   */
+  onTap?: () => void;
+  /** Y (touche « f ») sur le boîtier : le retourner, ou le recentrer. */
+  onFlip?: () => void;
 }
 
 const BASE_DISTANCE = 6.4;
+/** Part du champ que le boîtier tourné peut occuper (le reste : marge contre le bord du canevas). */
+const FIT_MARGIN = 0.96;
 
 function Rig({
   game,
@@ -50,22 +61,38 @@ function Rig({
   dark = false,
   onCompiled,
   manualOut = false,
-  onManualPress,
-}: Omit<ViewerProps, "onToggleOpen" | "onOpenManual"> & { onCompiled?: () => void; onManualPress?: () => void }) {
+  withManual = false,
+  stateRef,
+}: Omit<ViewerProps, "onToggleOpen" | "onOpenManual" | "onTap" | "onFlip"> & {
+  onCompiled?: () => void;
+  /** Un carnet est rangé dans le boîtier (le cliquer ouvre le manuel). */
+  withManual?: boolean;
+  /** Accès à la scène pour reconnaître l'objet cliqué (three/pointerIntent). */
+  stateRef?: { current: (() => RootState) | null };
+}) {
   const textures = useCaseTextures(game, spec, "inspect");
   const manualTexture = useManualTexture(game);
   // Comme dans une vraie boîte, il y a toujours un livret : le vrai manuel quand
   // il existe, sinon un livret à la jaquette du jeu (le cliquer propose d'en trouver un).
   const bookletTexture = manualTexture ?? textures?.front ?? null;
   const manual = useMemo(
-    () => (bookletTexture && onManualPress ? { texture: bookletTexture, onPress: onManualPress, out: manualOut } : null),
-    [bookletTexture, onManualPress, manualOut],
+    () => (bookletTexture && withManual ? { texture: bookletTexture, out: manualOut } : null),
+    [bookletTexture, withManual, manualOut],
   );
+  const getState = useThree((s) => s.get);
+  useEffect(() => {
+    if (!stateRef) return;
+    stateRef.current = getState;
+    return () => {
+      stateRef.current = null;
+    };
+  }, [stateRef, getState]);
   const anim = useRef<KeepCaseAnim>(createCaseAnim());
   const outer = useRef<Group>(null);
   const inner = useRef<Group>(null);
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const bounds = useMemo(() => new Box3(), []);
+  const corners = useMemo<Vector3[]>(() => [], []);
   const lift = useRef(0);
   const rectOf = useMemo(() => cachedRect(8), []);
   const gl = useThree((s) => s.gl);
@@ -169,7 +196,15 @@ function Rig({
     const halfTan = Math.tan((camera.fov * Math.PI) / 360);
     const wide = spec.width * (1 + (spec.model === "box" ? 0.5 : 1) * p) * 1.14;
     targetDist = Math.max(targetDist, (wide / 2 / (halfTan * Math.max(0.3, camera.aspect))) * controller.zoom);
-    camera.position.z = reduced ? targetDist : damp(camera.position.z, targetDist, 5, dt);
+    // tourné ou penché, un coin s'avance ou dépasse : la caméra recule juste assez pour que le
+    // boîtier entier reste dans le canevas (huit coins réels, three/caseFraming) ; au repos, rien
+    // ne change tant que le cadrage habituel suffit
+    if (outer.current?.visible) {
+      const fit = fitDistance(orientedCorners(outer.current, corners), halfTan, camera.aspect, camera.position.y, FIT_MARGIN);
+      targetDist = Math.max(targetDist, fit);
+    }
+    // reculer vite (jamais coupé pendant la rotation), revenir en douceur
+    camera.position.z = reduced ? targetDist : damp(camera.position.z, targetDist, targetDist > camera.position.z ? 16 : 5, dt);
     camera.lookAt(0, 0, 0);
 
     // place actuelle du boîtier à l'écran : point de départ d'un éventuel vol retour
@@ -205,14 +240,12 @@ function Rig({
  * pour zoomer, ← → pour pivoter au clavier, Entrée pour ouvrir/fermer.
  */
 export function InspectViewer(props: ViewerProps) {
-  const { controller, onToggleOpen, tint, onOpenManual } = props;
+  const { controller, onToggleOpen, tint, onOpenManual, onTap, onFlip, ...rig } = props;
   const last = useRef<{ x: number; y: number; t: number } | null>(null);
-  // Clic sur le carnet : pressé (signalé par la scène) puis relâché sans glisser
-  const down = useRef<{ x: number; y: number; t: number } | null>(null);
-  const bookletPressedAt = useRef(0);
-  const onManualPress = useCallback(() => {
-    bookletPressedAt.current = performance.now();
-  }, []);
+  // Clic ou glisser (three/pointerIntent) : rien ne tourne avant le seuil de mouvement ; un clic
+  // demande à la scène quel objet est sous le pointeur (carnet : le manuel s'ouvre)
+  const gesture = useRef(new PointerGesture());
+  const sceneState = useRef<(() => RootState) | null>(null);
   const [live, setLive] = useState(false);
   const markLive = useCallback(() => setLive(true), []);
   // boîtier qui arrive en vol depuis l'étagère 3D : il occupe déjà la place, pas d'attente dessous
@@ -237,7 +270,19 @@ export function InspectViewer(props: ViewerProps) {
   // Outil de vérification en développement uniquement
   useEffect(() => {
     if (!import.meta.env.DEV) return;
-    (window as unknown as Record<string, unknown>).__iboxViewer = controller;
+    const w = window as unknown as Record<string, unknown>;
+    w.__iboxViewer = controller;
+    // objet sous un point de l'écran : « manual », « disc », « case » ou null
+    w.__iboxPick = (x: number, y: number) => {
+      const get = sceneState.current?.();
+      return get ? pickOwner(get.scene, get.camera, get.gl.domElement.getBoundingClientRect(), x, y) : null;
+    };
+    w.__iboxPickPath = (x: number, y: number) => {
+      const get = sceneState.current?.();
+      const names: string[] = [];
+      for (let o = get ? pickObject(get.scene, get.camera, get.gl.domElement.getBoundingClientRect(), x, y) : null; o; o = o.parent) names.push(o.name || o.type);
+      return names;
+    };
   }, [controller]);
 
   // Manette : stick droit pour tourner, gâchettes pour zoomer
@@ -260,41 +305,60 @@ export function InspectViewer(props: ViewerProps) {
     };
   }, [controller]);
 
+  // la visionneuse capture le pointeur : tout le geste lui revient, même sorti du cadre
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    last.current = { x: e.clientX, y: e.clientY, t: performance.now() };
-    down.current = { ...last.current };
-    controller.dragStart();
+    if (e.button !== 0 || gesture.current.active) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // pointeur déjà relâché (rare) : le geste se suit sans capture
+    }
+    const now = performance.now();
+    last.current = { x: e.clientX, y: e.clientY, t: now };
+    gesture.current.down(e.clientX, e.clientY, now, e.pointerType);
     props.onActivity?.();
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (!last.current) return;
+    if (!last.current || !gesture.current.active) return;
+    const wasDragging = gesture.current.isDragging;
+    if (gesture.current.move(e.clientX, e.clientY) !== "drag") return;
     const now = performance.now();
+    // seuil franchi : le glisser commence ici, sans saut (le chemin sous le seuil est compté)
+    if (!wasDragging) controller.dragStart();
     controller.dragMove(e.clientX - last.current.x, e.clientY - last.current.y, (now - last.current.t) / 1000);
     last.current = { x: e.clientX, y: e.clientY, t: now };
   };
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
-    if (!last.current) return;
-    e.currentTarget.releasePointerCapture(e.pointerId);
-    const d = down.current;
-    if (d && onOpenManual && Math.abs(bookletPressedAt.current - d.t) < 120 && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8 && performance.now() - d.t < 700) {
-      bookletPressedAt.current = 0;
-      onOpenManual();
+    if (!last.current || !gesture.current.active) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    const wasDragging = gesture.current.isDragging;
+    const ended = gesture.current.up(e.clientX, e.clientY, performance.now());
+    // geste interrompu par le système : jamais un clic
+    const kind = e.type === "pointercancel" ? "drag" : ended;
+    if (kind === "tap") {
+      const get = sceneState.current?.();
+      const owner = get ? pickOwner(get.scene, get.camera, get.gl.domElement.getBoundingClientRect(), e.clientX, e.clientY) : null;
+      if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__iboxLastTap = owner;
+      if (owner === "manual" && onOpenManual) onOpenManual();
+      else onTap?.();
+    } else if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__iboxLastTap = kind;
+    if (wasDragging) {
+      // un mouvement arrêté avant le relâchement ne relance pas d'inertie
+      if (performance.now() - last.current.t > 90) controller.dragMove(0, 0, 1);
+      controller.dragEnd();
     }
-    down.current = null;
-    // un mouvement arrêté avant le relâchement ne relance pas d'inertie
-    if (performance.now() - last.current.t > 90) controller.dragMove(0, 0, 1);
     last.current = null;
-    controller.dragEnd();
   };
   const onWheel = (e: WheelEvent<HTMLDivElement>) => {
     controller.zoomBy(e.deltaY > 0 ? 1.08 : 1 / 1.08);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "ArrowLeft") controller.nudge(-Math.PI / 4);
-    else if (e.key === "ArrowRight") controller.nudge(Math.PI / 4);
+    // sans barre des faces, ← → quittent le boîtier vers le panneau (Jouer…) : sinon la manette
+    // n'avait plus de sortie ; il tourne au stick droit, au doigt, et Y le retourne
+    if (e.key === "ArrowLeft" && !onTap) controller.nudge(-Math.PI / 4);
+    else if (e.key === "ArrowRight" && !onTap) controller.nudge(Math.PI / 4);
     else if (e.key === "Enter" || e.key === " ") onToggleOpen();
+    else if (onFlip && (e.key === "f" || e.key === "F")) onFlip();
     else if (e.key === "+" || e.key === "=") controller.zoomBy(1 / 1.12);
     else if (e.key === "-") controller.zoomBy(1.12);
     else return;
@@ -305,7 +369,7 @@ export function InspectViewer(props: ViewerProps) {
   return (
     <div
       data-focusable
-      data-nav-capture="x"
+      data-nav-capture={onTap ? undefined : "x"}
       data-autofocus
       data-viewer
       tabIndex={0}
@@ -318,7 +382,7 @@ export function InspectViewer(props: ViewerProps) {
       onPointerCancel={onPointerUp}
       onWheel={onWheel}
       onKeyDown={onKeyDown}
-      onDoubleClick={onToggleOpen}
+      onDoubleClick={onTap ? undefined : onToggleOpen}
     >
       <Canvas
         flat
@@ -331,7 +395,7 @@ export function InspectViewer(props: ViewerProps) {
         style={{ borderRadius: "inherit", touchAction: "none", ...(fade ? { opacity: live ? 1 : 0, transition: props.reduced ? undefined : "opacity 0.7s ease-in-out 0.1s" } : undefined) }}
       >
         {live && !asleep && graphics.fps && <FrameCap fps={graphics.fps} />}
-        <Rig {...props} tint={tint} onCompiled={markLive} onManualPress={onOpenManual ? onManualPress : undefined} />
+        <Rig {...rig} controller={controller} tint={tint} onCompiled={markLive} withManual={!!onOpenManual} stateRef={sceneState} />
       </Canvas>
       {/* l'attente reste jusqu'à la première image du boîtier (shaders compilés) : avant, elle
           disparaissait au montage du canevas et la fiche restait vide un moment */}

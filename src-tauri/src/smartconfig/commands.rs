@@ -82,7 +82,7 @@ fn emulator_of(_app: &AppHandle, _game: &GameQuery, install: Option<Install>) ->
 
 #[cfg(target_os = "android")]
 fn emulator_of(app: &AppHandle, game: &GameQuery, _install: Option<Install>) -> Res<(Option<Install>, Option<Box<dyn adapters::Adapter>>)> {
-    Ok(match super::android::resolve(app, &game.platform)? {
+    Ok(match super::android::resolve(app, game.game_id, &game.platform)? {
         None => (None, None),
         Some(None) => (Some(Install { profile_id: "android".into(), exe: PathBuf::new(), version: None, core: None }), None),
         Some(Some(l)) => {

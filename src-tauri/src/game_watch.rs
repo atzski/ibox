@@ -8,8 +8,12 @@
 //!   s'efface si « S'effacer pendant le jeu » est activé et que le jeu passe en plein écran, sauf
 //!   pour un jeu déjà ouvert au démarrage.
 //! - **Application plein écran sur l'écran d'iBox** (jeu hors bibliothèque, vidéo) : Windows le
-//!   dit (`SHQueryUserNotificationState`) ; `shell://fullscreen` met l'interface en veille tant
-//!   qu'iBox n'a pas le focus (`services/attention.ts`, signal `covered`).
+//!   dit (`SHQueryUserNotificationState`), X11 aussi (`_NET_WM_STATE_FULLSCREEN`, `x11win.rs`) ;
+//!   `shell://fullscreen` met l'interface en veille tant qu'iBox n'a pas le focus
+//!   (`services/attention.ts`, signal `covered`).
+//! - **Linux** : un jeu Steam (natif ou Proton) est reconnu au `reaper` que Steam lance pour lui,
+//!   lu dans `/proc` (`pc::running::steam_games`), y compris en Mode Jeu ; les autres jeux à
+//!   leur exécutable, ou au chemin Windows que Wine met en tête de leur ligne de commande.
 //!
 //! Coût : quelques appels système par seconde, une liste des processus toutes les 5 s hors partie,
 //! rien de plus pendant une partie (le suivi relit un seul processus toutes les 2 s).
@@ -68,9 +72,23 @@ fn idle_game(app: &AppHandle) -> Option<(i64, String, u32)> {
 pub(crate) fn fullscreen_elsewhere() -> bool {
     foreground_fullscreen().is_some()
 }
-#[cfg(not(windows))]
+/// Linux : fenêtre active d'un autre programme marquée plein écran (X11 seulement, `x11win.rs`).
+#[cfg(target_os = "linux")]
+pub(crate) fn fullscreen_elsewhere() -> bool {
+    foreground_fullscreen_x11().is_some()
+}
+#[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) fn fullscreen_elsewhere() -> bool {
     false
+}
+
+#[cfg(target_os = "linux")]
+fn foreground_fullscreen_x11() -> Option<u32> {
+    let win = crate::x11win::active_window()?;
+    if crate::x11win::window_pid(win) == Some(std::process::id()) {
+        return None;
+    }
+    crate::x11win::is_fullscreen(win).then_some(win)
 }
 
 /// Fenêtre plein écran d'une autre application, au premier plan.
@@ -109,7 +127,24 @@ fn foreign_fullscreen(app: &AppHandle) -> bool {
     unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(own.0 as _, MONITOR_DEFAULTTONEAREST) }
 }
 
-#[cfg(not(windows))]
+/// Linux (X11, Mode Bureau) : même règle que sous Windows, le centre de la fenêtre d'iBox dans
+/// la fenêtre plein écran. En Mode Jeu, gamescope n'affiche qu'une fenêtre : un jeu Steam y est
+/// reconnu à son `reaper` (`pc::running`), qui met l'interface en veille.
+#[cfg(target_os = "linux")]
+fn foreign_fullscreen(app: &AppHandle) -> bool {
+    if !crate::x11win::available() {
+        return false;
+    }
+    let Some(main) = app.get_webview_window("main") else { return false };
+    if !main.is_visible().unwrap_or(false) {
+        return false;
+    }
+    let (Ok(at), Ok(size)) = (main.outer_position(), main.outer_size()) else { return false };
+    let Some((x, y, w, h)) = foreground_fullscreen_x11().and_then(crate::x11win::window_rect) else { return false };
+    let (cx, cy) = (at.x + size.width as i32 / 2, at.y + size.height as i32 / 2);
+    cx >= x && cx < x + w as i32 && cy >= y && cy < y + h as i32
+}
+#[cfg(not(any(windows, target_os = "linux")))]
 fn foreign_fullscreen(_: &AppHandle) -> bool {
     false
 }

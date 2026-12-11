@@ -13,6 +13,7 @@
 @import "./themes/wii.css";
 @import "./themes/wiiu.css";
 @import "./themes/ps3.css";
+@import "./themes/glossy.css";
 @import "./themePack.css";
 
 /* Mapping des tokens vers les utilitaires Tailwind (bg-cream, text-ink, rounded-lg…) */
@@ -76,6 +77,8 @@ html {
   --w169: min(100vw, 177.78vh);
   --stage-w: min(100vw, 240vh);
   --stage-inset: max(0px, (100vw - var(--stage-w)) / 2);
+  /* hauteur de la barre du haut (`TopBar`) : une illustration plein écran remonte d'autant dessous */
+  --ibox-bar-h: 5.25rem;
   /* Échelle fluide : lisible sur moniteur comme sur une TV à 3 m ; suit la largeur utile, pour
      qu'un écran large mais pas plus haut (2560×1080) ne grossisse pas tout ; plafond à 32 px :
      un écran 4K à 100 % (télévision) garde les proportions du 1440p au lieu de tout rapetisser */
@@ -187,6 +190,14 @@ h3,
     filter var(--dur-fast) var(--ease-out-soft),
     outline-color var(--dur-fast) var(--ease-out-soft),
     outline-offset var(--dur-spring) var(--ease-spring);
+}
+/* menu Y (OptionsMenu) : la ligne choisie se teinte, comme le menu d'options d'une console */
+.ibox-option-row {
+  transition: background-color var(--dur-fast) var(--ease-out-soft), outline-color var(--dur-fast) var(--ease-out-soft);
+}
+.ibox-option-row:not([data-armed]):hover,
+html[data-input="keyboard"] .ibox-option-row:not([data-armed]):focus {
+  background-color: color-mix(in srgb, var(--ibox-ink) 8%, transparent);
 }
 /* appui : réponse immédiate à l'enfoncement, ressort au relâchement */
 .ibox-focusable:active:not(:disabled) {
@@ -306,11 +317,18 @@ html[data-motion="reduced"] *::after {
 
 /* Icônes communes en couleur (iconArt.tsx) : sur un fond plein (touche principale, pastille ou
    texte blancs), elles passent en blanc avec un relief sombre, comme l'onglet choisi de l'accueil */
-:is(.ibox-btn-primary, .ibx2-btn-primary, .ibx2-btn[aria-pressed="true"], .text-white, .text-\[\#fff\], .text-on-accent, [class*="-on)]"]) .ibox-ico,
+:is(.ibox-btn-primary, .ibx2-btn-primary, .text-white, .text-\[\#fff\], .text-on-accent, [class*="-on)]"]) .ibox-ico,
 .ibox-ico:is(.text-white, .text-\[\#fff\], .text-on-accent, [class*="-on)]"]) {
   --ico-face: #ffffff;
   --ico-fill: rgba(255, 255, 255, 0.18);
   --ico-depth: rgba(120, 20, 40, 0.35);
+}
+/* …sur la couleur d'action elle-même, la palette peut choisir (Neutral la nuit : touche perle, icône graphite) */
+:is(.ibox-btn-primary, .ibx2-btn-primary, .text-on-accent) .ibox-ico,
+.ibox-ico.text-on-accent {
+  --ico-face: var(--ico-on-solid, #ffffff);
+  --ico-fill: var(--ico-on-solid-fill, rgba(255, 255, 255, 0.18));
+  --ico-depth: var(--ico-on-solid-depth, rgba(120, 20, 40, 0.35));
 }
 /* …sauf sur un choix sélectionné (onglet, catégorie des Réglages, option d'un sélecteur) : l'icône
    garde ses couleurs partout, comme les onglets de l'accueil. `initial` rend aux variables leur
@@ -625,6 +643,13 @@ html[data-motion="reduced"] .ibox-node {
   animation: none !important;
 }
 
+/* Surface toujours sombre (notifications, overlay en jeu) : en mode sombre et avec une palette,
+   « white » est la teinte des surfaces (prune foncé), illisible sur ce verre. Ici, vrai blanc. */
+.ibox-on-dark {
+  --color-white: #ffffff;
+  --ibox-white: #ffffff;
+}
+
 /* Surface toujours claire (cases pastel, iNetbox) : encre sombre, même en mode sombre */
 .ibox-light-surface {
   /* les jetons light-dark() (pastels, menthe, lavande…) restent clairs ici ; encres et fonds :
@@ -831,6 +856,19 @@ body::before {
   .ibox-tray :is(.ibox-key, .ibox-btn) {
     border-radius: 999px;
     --ring-radius: 999px;
+  }
+  /* barre nue sur une illustration plein écran (deux écrans, `TopBar`) : voile sombre qui s'éteint en
+     douceur (paliers rapprochés, pas de bande visible), jamais de bord net */
+  .ibox-topbar-veil {
+    background: linear-gradient(
+      to bottom,
+      rgb(0 0 0 / 0.42) 0%,
+      rgb(0 0 0 / 0.3) 22%,
+      rgb(0 0 0 / 0.18) 45%,
+      rgb(0 0 0 / 0.08) 68%,
+      rgb(0 0 0 / 0.02) 88%,
+      transparent 100%
+    );
   }
   /* facette des icônes (voir Icon.tsx) */
   .ibox-facet {
@@ -1337,4 +1375,181 @@ html[data-motion="reduced"] .ibox-postit {
   .ibox-postit {
     animation: none !important;
   }
+}
+
+/* — Barre du haut repliée quand la place manque (TopBar.tsx, `useBarFit` ; docs/design/optimisation-espace.md).
+   Hors couche : passe devant `hidden` et les marges de Tailwind. — */
+header:is([data-fold="1"], [data-fold="2"], [data-fold="3"], [data-fold="4"], [data-fold="5"]) .ibox-bar-name {
+  display: none;
+}
+header:is([data-fold="1"], [data-fold="2"], [data-fold="3"], [data-fold="4"], [data-fold="5"]) .ibox-bar-profile {
+  padding-right: 0;
+}
+header:is([data-fold="2"], [data-fold="3"], [data-fold="4"], [data-fold="5"]) :is(.ibox-bar-customize, .ibox-tab-hint),
+header:is([data-fold="2"], [data-fold="3"], [data-fold="4"], [data-fold="5"]) .ibox-topbar-battery > .tabular-nums {
+  display: none;
+}
+/* niveau 3 et plus : les touches compactes d'Android (bloc `data-compact` plus bas) ; niveau 5 en fin de fichier */
+header:is([data-fold="4"], [data-fold="5"]) :is(.ibox-topbar-battery, .ibox-now-playing) {
+  display: none;
+}
+
+/* — Moins de mots (docs/design/optimisation-espace.md) : phrases d'aide des réglages hors de la vue,
+   lues par les lecteurs d'écran ; la ligne d'aide (`SettingsHelp`) montre celle de l'élément choisi. — */
+.ibox-note {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ibox-settings-help {
+  background: color-mix(in srgb, var(--ibox-white) 88%, transparent);
+  box-shadow: 0 4px 18px rgb(0 0 0 / 0.18), inset 0 0 0 1px color-mix(in srgb, var(--ibox-ink) 8%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+html[data-platform="android"] .ibox-settings-help {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--ibox-white);
+}
+
+/* — Barre compacte d'Android (TopBar.tsx `data-compact`, docs/ANDROID.md §53). Écrans de 6" et moins :
+   touches de 2,5 rem au lieu de 3,125, icônes de 1,45 rem au lieu de 2,1, heure et pile plus petites,
+   barre de 3,6 rem de haut. Hors couche, comme le repli : passe devant les tailles de Tailwind et les
+   attributs `width`/`height` des icônes. Windows et Steam Deck y passent aussi quand la place manque
+   (repli de niveau 3 et plus, `useBarFit`). — */
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) {
+  --tab-w: 2.75rem;
+  gap: 0.6rem;
+  padding-inline: 1rem;
+}
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) :is(.ibox-key, .ibox-frame, .ibox-bar-profile) {
+  height: 2.5rem;
+}
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) .ibox-key {
+  width: 2.5rem;
+  min-width: 2.5rem;
+}
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) :is(.ibox-key, .ibox-home-tabs) svg {
+  width: 1.45rem;
+  height: 1.45rem;
+}
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) .ibox-home-tabs {
+  gap: 0.35rem;
+  padding: 0.2rem;
+}
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) .ibox-tray {
+  gap: 0.35rem;
+}
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) .ibox-topbar-status {
+  gap: 0.65rem;
+  padding-right: 0.45rem;
+}
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) .ibox-topbar-clock {
+  font-size: 1.3rem;
+}
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) .ibox-topbar-battery {
+  font-size: 1.2rem;
+}
+/* pastilles des touches (amis en ligne, invitations, non lus) : à l'échelle des touches */
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) .ibox-key > span.absolute:not(.ibox-bar-dot) {
+  height: 1rem;
+  min-width: 1rem;
+  font-size: 0.6rem;
+  top: -0.2rem;
+  right: -0.2rem;
+}
+
+/* repli de niveau 5 (TopBar.tsx `useBarFit`) : onglets et espaces resserrés, après la barre compacte */
+header[data-fold="5"] {
+  --tab-w: 2.3rem;
+  gap: 0.4rem;
+  padding-inline: 0.6rem;
+}
+header[data-fold="5"] .ibox-tray {
+  gap: 0.2rem;
+}
+/* touches compactes hors Android : la grande photo (64 px fluides) suit, à la taille des touches */
+header:is([data-fold="3"], [data-fold="4"], [data-fold="5"]):not([data-compact]) .ibox-bar-profile > :first-child {
+  transform: scale(0.6);
+  transform-origin: left center;
+  margin-inline-end: -1.8rem;
+}
+
+/* — Accueil sous la barre (docs/ANDROID.md §43.29), comme l'écran du bas de la Thor (§43.26) : la
+   page remonte sous la TopBar (`--ibox-topbar-h`, posée par TopBar.tsx) et les cases y défilent
+   derrière un verre flou fixe au lieu de s'effacer en fondu ; un seul flou, qui s'efface en bas.
+   Mode allégé et mouvement réduit : un dégradé du fond, sans flou. — */
+.ibox-home-page {
+  margin-top: calc(-1 * var(--ibox-topbar-h, 0px));
+  height: calc(100% + var(--ibox-topbar-h, 0px));
+}
+.ibox-home-page > .ibox-home-scroll {
+  padding-top: var(--ibox-topbar-h, 0px);
+  scroll-padding-top: calc(var(--ibox-topbar-h, 0px) + 1rem);
+}
+.ibox-topbar-glass {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: calc(100% + 0.9rem);
+  z-index: -10;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--ibox-cream) 22%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 1.1rem), transparent);
+  mask-image: linear-gradient(to bottom, black calc(100% - 1.1rem), transparent);
+}
+html:is([data-perf="lite"], [data-motion="reduced"]) .ibox-topbar-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--ibox-cream) 94%, transparent) calc(100% - 1.3rem), transparent);
+}
+
+/* — Amis, notifications et Paramètres dans une seule pilule, comme les onglets (§43.29) et les outils
+   de la barre du bas (§43.27) : touches sans fond propre, rondes, éclairées au survol et au choix.
+   Après les règles de la barre compacte et du repli, qu'elles suivent (mêmes paliers). — */
+header .ibox-tray-tools {
+  height: 3.125rem;
+  padding: 0.3rem;
+  gap: 0.15rem;
+}
+header :is(.ibox-tray-tools > .ibox-key, .ibox-tray-tools > div > .ibox-key) {
+  height: 100%;
+  width: 2.9rem;
+  min-width: 2.9rem;
+  border-radius: 999px;
+  --ring-radius: 999px;
+}
+header :is(.ibox-tray-tools > .ibox-key, .ibox-tray-tools > div > .ibox-key):not(:hover, :active, [data-remote-focus]) {
+  background: transparent;
+  box-shadow: none;
+}
+header :is(.ibox-tray-tools > .ibox-key, .ibox-tray-tools > div > .ibox-key) svg {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) .ibox-tray-tools {
+  height: 2.5rem;
+  padding: 0.2rem;
+  gap: 0.1rem;
+}
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) :is(.ibox-tray-tools > .ibox-key, .ibox-tray-tools > div > .ibox-key) {
+  height: 100%;
+  width: 2.35rem;
+  min-width: 2.35rem;
+}
+header:is([data-compact], [data-fold="3"], [data-fold="4"], [data-fold="5"]) :is(.ibox-tray-tools > .ibox-key, .ibox-tray-tools > div > .ibox-key) svg {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+/* notifications : la touche est dans une enveloppe (son panneau), qui prend la hauteur de la pilule */
+header .ibox-tray-tools > div {
+  height: 100%;
+  display: flex;
 }

@@ -1,7 +1,8 @@
 import { SPRING } from "@/motion/tokens";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { useLauncher } from "@/services/launcher";
+import { isTauri } from "@/services/native";
+import { launcherApi, useLauncher } from "@/services/launcher";
 import { useGame } from "@/services/library";
 import { useNav } from "@/app/navigation";
 import { getArtUrl } from "@/art/covers";
@@ -30,6 +31,44 @@ export function LaunchOverlay() {
   const wasAnimated = useLauncherWasAnimated();
   // aucun émulateur associé et une fiche iBox Platforms existe : parcours d'installation
   const noEmulator = !!error && error.startsWith("Aucun émulateur") && !!game && !!consoleInfo(game.platformId)?.recommended;
+  // RetroArch sans le cœur de cette console : iBox l'installe tout seul (serveur officiel de libretro),
+  // puis relance le jeu ; le bouton ne sert qu'à réessayer après un échec (réseau coupé…)
+  const [core, setCore] = useState<{ name: string; installing: boolean; error: string | null } | null>(null);
+  const errorGame = phase === "error" ? current?.gameId : undefined;
+  const installCore = (name: string) => {
+    if (!current) return;
+    const { gameId, title } = current;
+    setCore({ name, installing: true, error: null });
+    launcherApi.coreInstall(gameId).then(
+      () => {
+        void useLauncher.getState().load();
+        dismiss();
+        void useLauncher.getState().play(gameId, title);
+      },
+      (e) => setCore({ name, installing: false, error: e instanceof Error ? e.message : String(e) }),
+    );
+  };
+  const autoTried = useRef<number | null>(null);
+  useEffect(() => {
+    setCore(null);
+    if (errorGame === undefined || !isTauri()) return;
+    let live = true;
+    void launcherApi.coreNeed(errorGame).then(
+      (name) => {
+        if (!live || !name) return;
+        // une seule tentative automatique par jeu : un échec laisse le bouton « Réessayer »
+        if (autoTried.current !== errorGame) {
+          autoTried.current = errorGame;
+          installCore(name);
+        } else setCore({ name, installing: false, error: null });
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [errorGame]);
 
   // retour d'un jeu : l'élément choisi avant le lancement reprend le focus. Sans lui (bouton
   // désactivé pendant le lancement, fenêtre rendue par le système), plus rien n'était sélectionné
@@ -163,9 +202,20 @@ export function LaunchOverlay() {
               <span className="grid h-11 w-11 place-items-center rounded-2xl bg-peach-soft text-peach-deep">
                 <Icon name="lock" size="1.3em" />
               </span>
-              <h2 className="text-[1.4rem] font-semibold text-ink">Le jeu n'a pas pu démarrer</h2>
+              <h2 className="text-[1.4rem] font-semibold text-ink">{core && !core.error ? "Préparation du jeu" : "Le jeu n'a pas pu démarrer"}</h2>
             </div>
-            {noEmulator && game ? (
+            {core ? (
+              <div className="mt-4 space-y-2">
+                <p className="text-[0.98rem] leading-relaxed font-semibold text-ink-soft">
+                  {`iBox installe le cœur ${core.name} de RetroArch, le programme qui fait tourner les jeux de cette console, depuis le serveur officiel de libretro (quelques Mo), puis lance le jeu.`}
+                </p>
+                {core.error && (
+                  <p role="alert" className="text-[0.9rem] font-bold text-ink">
+                    {core.error}
+                  </p>
+                )}
+              </div>
+            ) : noEmulator && game ? (
               <p className="mt-4 text-[0.98rem] leading-relaxed font-semibold text-ink-soft">
                 Votre jeu est presque prêt. Installez l'émulateur recommandé pour cette console : iBox l'associera tout seul, puis revenez jouer.
               </p>
@@ -184,7 +234,11 @@ export function LaunchOverlay() {
               >
                 Paramètres des émulateurs
               </Button>
-              {noEmulator && game ? (
+              {core ? (
+                <Button variant="primary" icon="download" autoFocusScreen disabled={core.installing} onClick={() => installCore(core.name)}>
+                  {core.installing ? `Installation de ${core.name}…` : "Réessayer"}
+                </Button>
+              ) : noEmulator && game ? (
                 <Button
                   variant="primary"
                   icon="download"

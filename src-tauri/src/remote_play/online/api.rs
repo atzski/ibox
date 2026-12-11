@@ -49,6 +49,7 @@ pub fn message_for(status: u16, code: &str) -> ApiError {
         "NOT_PARTICIPANT" => ("NOT_PARTICIPANT", "Ce message ne concerne pas cette session."),
         "RATE_LIMITED" => ("RATE_LIMITED", "Trop d'invitations : patientez avant de réessayer."),
         "BUSY" => ("BUSY", "iNetbox est momentanément saturé."),
+        "CLIENT_NOT_ALLOWED" => ("OFFICIAL_ONLY", crate::inetbox::OFFICIAL_ONLY),
         _ => match status {
             401 => ("UNAUTHENTICATED", "Session iNetbox expirée : reconnectez-vous."),
             403 => ("FORBIDDEN", "Action refusée : vous devez être amis."),
@@ -158,7 +159,7 @@ impl Api {
 
     fn call(&self, method: Method, path: &str, body: Option<&Value>) -> Result<Value> {
         let url = self.base.join(path).map_err(|_| error("CONFIG_ERROR", "Route invalide."))?;
-        let mut request = self.client.request(method, url).bearer_auth(&self.token);
+        let mut request = crate::client_proof::attach(self.client.request(method.clone(), url.clone()), method.as_str(), &url).bearer_auth(&self.token);
         if let Some(b) = body {
             request = request.json(b);
         }
@@ -273,7 +274,7 @@ mod tests {
     fn https_obligatoire() {
         assert!(Api::new("http://example.com", "t".into()).is_err());
         assert!(Api::new("http://127.0.0.1:4318", "t".into()).is_ok());
-        assert!(Api::new("https://inetbox-server.onrender.com", "t".into()).is_ok());
+        assert!(Api::new("https://inetbox.example.net", "t".into()).is_ok());
     }
 
     #[test]

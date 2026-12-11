@@ -425,7 +425,7 @@ fn identify_item(item: &Item, folder: &ScanFolder) -> Option<Identification> {
         folder_platform: folder.platform_id.as_deref(),
         parent_dirs: parents.iter().map(String::as_str).collect(),
     };
-    // jeu en dossier (PS5, PS4, Xbox Series) : son fichier de description fait foi
+    // jeu en dossier (PS5, PS4, PS3, Xbox Series) : son fichier de description fait foi
     if scanner::folder_game::is_marker(main) {
         return scanner::folder_game::identify(main).map(|f| Identification {
             platform_id: f.platform_id.to_string(),
@@ -1131,6 +1131,8 @@ mod tests {
         fs::write(root.join("PS5/paquet.ffpkg"), b"x").unwrap();
         fs::write(root.join("PS5/paquet.pkg"), b"\x7FCNTxxxx").unwrap();
         ps4_game(&root.join("PS4/Jeu PS4"), "Jeu PS4", "CUSA99901", "01.00", "gd");
+        let ps3 = crate::scanner::folder_game::tests::ps3_game(&root.join("PS3/Jeu PS3 [BLUS30443]"), true, "Jeu PS3", "BLUS30443", "DG");
+        crate::scanner::folder_game::tests::ps3_game(&root.join("PS3/BLUS30443"), false, "Jeu PS3", "BLUS30443", "GD");
         xbox_game(&root.join("Xbox/Super Test"), "Scarlett");
         xbox_game(&root.join("Xbox/Jeu One"), "XboxOne");
         fs::write(root.join("Xbox/jeu.msixvc"), b"x").unwrap();
@@ -1145,6 +1147,7 @@ mod tests {
         assert_eq!(
             found,
             vec![
+                ("ps3".into(), "Jeu PS3".into(), Some("BLUS30443".into())),
                 ("ps4".into(), "Jeu PS4".into(), Some("CUSA99901".into())),
                 ("ps5".into(), "Autre jeu".into(), Some("PPSA99903".into())),
                 ("ps5".into(), "Fantôme".into(), Some("PPSA99902".into())),
@@ -1163,9 +1166,12 @@ mod tests {
         // formats non lisibles : repérés, jamais ajoutés
         let unread: i64 = conn.query_row("SELECT count(*) FROM unreadable_files", [], |r| r.get(0)).unwrap();
         assert_eq!(unread, 3);
+        // PS3 : RPCS3 reçoit l'EBOOT.BIN de la copie de disque
+        let jeu_ps3 = g.iter().find(|g| g.platform_id == "ps3").unwrap();
+        assert_eq!(canon(std::path::Path::new(&jeu_ps3.file_path)), canon(&ps3));
         // second scan : rien ne bouge
         let s = run(&mut conn);
-        assert_eq!((s.added, s.unchanged, s.missing), (0, 5, 0));
+        assert_eq!((s.added, s.unchanged, s.missing), (0, 6, 0));
         // mise à jour copiée APRÈS le premier scan : même jeu, jamais un doublon ni « introuvable »
         let ghost = ps5_game(&root.join("PS5/Jeux/Sous-dossier/Ghost é"), &param("PPSA99902", "01.000.000", "Fantôme"));
         repo::set_favorite(&conn, g.iter().find(|g| g.serial.as_deref() == Some("PPSA99902")).unwrap().id, true).unwrap();

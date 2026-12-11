@@ -1,9 +1,11 @@
-//! Jeux « un dossier = un jeu » : PlayStation 5, PlayStation 4 et Xbox Series X|S.
+//! Jeux « un dossier = un jeu » : PlayStation 5, PlayStation 4, PlayStation 3 et Xbox Series X|S.
 //!
 //! Un jeu extrait n'a pas d'image disque : c'est un dossier de milliers de fichiers. iBox l'enregistre
 //! par son **fichier repère**, comme un jeu Switch extrait l'est par `exefs/main` :
 //! - PS5 : `eboot.bin` à côté de `sce_sys/param.json` ;
 //! - PS4 : `eboot.bin` à côté de `sce_sys/param.sfo` ;
+//! - PS3 : `USRDIR/EBOOT.BIN` à côté de `PARAM.SFO`, dans `PS3_GAME` (copie de disque) ou à la
+//!   racine du dossier (jeu PSN installé) ; RPCS3 lance cet EBOOT.BIN ;
 //! - Xbox Series : `MicrosoftGame.config` dont un exécutable vise la famille « Scarlett » ;
 //! - archive ZArchive `.zar` (PS5), lue telle quelle par KytyPS5.
 //!
@@ -82,7 +84,7 @@ pub fn classify_dir(dir: &Path) -> DirKind {
     // ordinaires (la grande majorité), au lieu d'une recherche par nom attendu
     if !cfg!(windows) {
         let Ok(rd) = fs::read_dir(dir) else { return DirKind::Plain };
-        let wanted = ["sce_sys", "eboot.bin", "microsoftgame.config"];
+        let wanted = ["sce_sys", "eboot.bin", "microsoftgame.config", "ps3_game", "param.sfo"];
         if !rd.flatten().any(|e| wanted.contains(&e.file_name().to_string_lossy().to_ascii_lowercase().as_str())) {
             return DirKind::Plain;
         }
@@ -107,6 +109,9 @@ pub fn classify_dir(dir: &Path) -> DirKind {
             };
         }
     }
+    if let Some(kind) = classify_ps3(dir) {
+        return kind;
+    }
     if let Some(config) = child(dir, "MicrosoftGame.config") {
         // jeu GDK : Xbox Series (Scarlett) retenu ; Xbox One et PC (gérés par pc/xbox.rs) ne
         // sont pas parcourus non plus, leurs milliers de fichiers ne contiennent aucun jeu
@@ -118,12 +123,42 @@ pub fn classify_dir(dir: &Path) -> DirKind {
     DirKind::Plain
 }
 
+/// PS3 : copie de disque (`PS3_GAME/PARAM.SFO` et `PS3_GAME/USRDIR/EBOOT.BIN`) ou jeu PSN installé
+/// (`PARAM.SFO` et `USRDIR/EBOOT.BIN`, comme `dev_hdd0/game/NPUB12345`). Repère : l'EBOOT.BIN, que
+/// RPCS3 lance directement. None : pas un dossier PS3 (dossier ordinaire).
+fn classify_ps3(dir: &Path) -> Option<DirKind> {
+    let content = child(dir, "PS3_GAME").filter(|p| p.is_dir()).unwrap_or_else(|| dir.to_path_buf());
+    let sfo = child(&content, "PARAM.SFO").filter(|p| p.is_file())?;
+    let eboot = child(&content, "USRDIR").and_then(|u| child(&u, "EBOOT.BIN")).filter(|p| p.is_file())?;
+    Some(match read_sfo(&sfo).and_then(|s| s.category).as_deref() {
+        // données de jeu (mise à jour ou DLC installés à côté du jeu) : RPCS3 les applique lui-même
+        Some("GD") => DirKind::Skip,
+        _ => DirKind::Game(eboot),
+    })
+}
+
+/// Dossier d'un jeu PS3 dont `marker` est l'`USRDIR/EBOOT.BIN` (le dossier qui contient
+/// `PS3_GAME` pour une copie de disque).
+fn ps3_root(marker: &Path) -> Option<PathBuf> {
+    if !named(marker, "eboot.bin") {
+        return None;
+    }
+    let usrdir = marker.parent().filter(|p| named(p, "usrdir"))?;
+    let content = usrdir.parent()?;
+    child(content, "PARAM.SFO").filter(|p| p.is_file())?;
+    let root = if named(content, "ps3_game") { content.parent()? } else { content };
+    Some(root.to_path_buf())
+}
+
 /// Fichier repère d'un jeu en dossier (ou archive `.zar`) ?
 pub fn is_marker(path: &Path) -> bool {
     if is_zar(path) {
         return true;
     }
     let Some(dir) = path.parent() else { return false };
+    if let Some(root) = ps3_root(path) {
+        return matches!(classify_dir(&root), DirKind::Game(ref m) if m == path || same_file(m, path));
+    }
     if named(path, "eboot.bin") || named(path, "MicrosoftGame.config") {
         return matches!(classify_dir(dir), DirKind::Game(ref m) if m == path || same_file(m, path));
     }
@@ -143,6 +178,9 @@ pub fn is_zar(path: &Path) -> bool {
 pub fn game_dir(marker: &Path) -> Option<PathBuf> {
     if is_zar(marker) {
         return None;
+    }
+    if let Some(root) = ps3_root(marker) {
+        return Some(root);
     }
     (named(marker, "eboot.bin") || named(marker, "MicrosoftGame.config")).then(|| marker.parent().map(Path::to_path_buf)).flatten()
 }
@@ -450,13 +488,22 @@ fn folder_title(dir: &Path) -> String {
 
 /// Identifiant PlayStation cité dans un nom (« Jeu [PPSA01234-app] »).
 fn title_id_in(name: &str) -> Option<String> {
+    title_id_with(name, &["PPSA", "CUSA"])
+}
+
+/// Identifiant PS3 cité dans un nom (« Demon's Souls [BLUS30443] », dossier « NPUB30910 »).
+fn ps3_title_id_in(name: &str) -> Option<String> {
+    title_id_with(name, &["BL", "BC", "NP"])
+}
+
+fn title_id_with(name: &str, prefixes: &[&str]) -> Option<String> {
     let up = name.to_ascii_uppercase();
     let b = up.as_bytes();
     (0..b.len().saturating_sub(8)).find_map(|i| {
         // tranche par `get` : un nom accentué (« Pokémon [PPSA01234] ») a des octets hors limite
         let w = up.get(i..i + 9)?;
         let edge = i == 0 || !b[i - 1].is_ascii_alphanumeric();
-        (edge && (w.starts_with("PPSA") || w.starts_with("CUSA")) && valid_title_id(w)).then(|| w.to_string())
+        (edge && prefixes.iter().any(|p| w.starts_with(p)) && valid_title_id(w)).then(|| w.to_string())
     })
 }
 
@@ -480,6 +527,21 @@ pub fn identify(marker: &Path) -> Option<FolderInfo> {
     }
     if !named(marker, "eboot.bin") {
         return None;
+    }
+    if let Some(root) = ps3_root(marker) {
+        let sfo = child(dir.parent()?, "PARAM.SFO")?;
+        let serial_in_name = || ps3_title_id_in(&root.to_string_lossy());
+        return Some(match read_sfo(&sfo) {
+            Some(s) => FolderInfo {
+                platform_id: "ps3",
+                // certains titres PS3 sont sur deux lignes (« Jeu\nSous-titre »)
+                title: s.title.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty()).unwrap_or_else(|| folder_title(&root)),
+                serial: s.title_id.or_else(serial_in_name),
+                version: s.version,
+                described: true,
+            },
+            None => FolderInfo { platform_id: "ps3", title: folder_title(&root), serial: serial_in_name(), version: None, described: false },
+        });
     }
     let sys = child(dir, "sce_sys")?;
     if let Some(json) = child(&sys, "param.json") {
@@ -563,6 +625,12 @@ pub fn local_images(marker: &Path) -> Vec<(&'static str, PathBuf)> {
             if let Some(p) = child(&sys, name).filter(|p| ok(p)) {
                 out.push((kind, p));
             }
+        }
+    }
+    // PS3 : fond d'écran du menu (PIC1.PNG, 1920×1080) ; ICON0.PNG est en largeur, pas une jaquette
+    if let Some(content) = ps3_root(marker).and(marker.parent().and_then(Path::parent)) {
+        if let Some(p) = child(content, "PIC1.PNG").filter(|p| ok(p)) {
+            out.push(("hero", p));
         }
     }
     if named(marker, "MicrosoftGame.config") {
@@ -791,6 +859,53 @@ pub(crate) mod tests {
         fs::write(lone.join("eboot.bin"), b"").unwrap();
         assert_eq!(classify_dir(&lone), DirKind::Plain);
         assert!(!is_marker(&lone.join("eboot.bin")));
+    }
+
+    /// Jeu PS3 synthétique : `PS3_GAME/` (disque) si `disc`, sinon à la racine (PSN).
+    pub(crate) fn ps3_game(dir: &Path, disc: bool, title: &str, id: &str, category: &str) -> PathBuf {
+        let content = if disc { dir.join("PS3_GAME") } else { dir.to_path_buf() };
+        fs::create_dir_all(content.join("USRDIR")).unwrap();
+        fs::write(content.join("USRDIR/EBOOT.BIN"), b"SCE\0").unwrap();
+        fs::write(content.join("PARAM.SFO"), sfo(&[("APP_VER", "01.00"), ("CATEGORY", category), ("TITLE", title), ("TITLE_ID", id)])).unwrap();
+        content.join("USRDIR/EBOOT.BIN")
+    }
+
+    #[test]
+    fn jeux_ps3_en_dossier() {
+        let t = tempfile::tempdir().unwrap();
+        // copie de disque : le jeu est le dossier qui contient PS3_GAME
+        let root = t.path().join("Demon's Souls [BLUS30443]");
+        let disc = ps3_game(&root, true, "Demon's\nSouls", "BLUS30443", "DG");
+        fs::write(root.join("PS3_DISC.SFB"), b"x").unwrap();
+        assert_eq!(classify_dir(&root), DirKind::Game(disc.clone()));
+        assert!(is_marker(&disc));
+        assert_eq!(game_dir(&disc).as_deref(), Some(root.as_path()));
+        let info = identify(&disc).unwrap();
+        assert_eq!((info.platform_id, info.title.as_str(), info.serial.as_deref(), info.described), ("ps3", "Demon's Souls", Some("BLUS30443"), true));
+        // jeu PSN (dev_hdd0/game/NPUB30910)
+        let psn = ps3_game(&t.path().join("NPUB30910"), false, "Jeu PSN", "NPUB30910", "HG");
+        assert_eq!(classify_dir(psn.parent().unwrap().parent().unwrap()), DirKind::Game(psn.clone()));
+        assert!(is_marker(&psn));
+        assert_eq!(identify(&psn).unwrap().platform_id, "ps3");
+        // mise à jour ou DLC installés (GD) : ni jeu ni parcourus
+        let patch = ps3_game(&t.path().join("BLUS30443"), false, "Demon's Souls", "BLUS30443", "GD");
+        assert_eq!(classify_dir(patch.parent().unwrap().parent().unwrap()), DirKind::Skip);
+        assert!(!is_marker(&patch));
+        // PARAM.SFO illisible : jeu gardé, nom et identifiant tirés du dossier
+        let broken = t.path().join("Mon Jeu [BLES00001]");
+        let m = ps3_game(&broken, true, "x", "BLES00001", "DG");
+        fs::write(broken.join("PS3_GAME/PARAM.SFO"), b"pas un sfo").unwrap();
+        assert_eq!(classify_dir(&broken), DirKind::Game(m.clone()));
+        let info = identify(&m).unwrap();
+        assert_eq!((info.title.as_str(), info.serial.as_deref(), info.described), ("Mon Jeu", Some("BLES00001"), false));
+        // PARAM.SFO sans USRDIR/EBOOT.BIN (sauvegarde) : dossier ordinaire
+        let save = t.path().join("SAVE");
+        fs::create_dir_all(&save).unwrap();
+        fs::write(save.join("PARAM.SFO"), sfo(&[("CATEGORY", "SD"), ("TITLE", "Sauvegarde")])).unwrap();
+        assert_eq!(classify_dir(&save), DirKind::Plain);
+        // fond d'écran du menu repris comme image de fond
+        fs::write(root.join("PS3_GAME/PIC1.PNG"), b"png").unwrap();
+        assert_eq!(local_images(&disc), vec![("hero", root.join("PS3_GAME/PIC1.PNG"))]);
     }
 
     #[test]

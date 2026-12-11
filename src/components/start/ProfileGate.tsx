@@ -93,7 +93,7 @@ export function ProfileGate() {
               data-focusable
               data-autofocus={p.id === activeId || undefined}
               onClick={() => pick(p.id)}
-              className="ibox-focusable group flex w-40 flex-col items-center gap-3 rounded-[2rem] p-3 [--ring-radius:2rem]"
+              className="ibox-focusable group flex w-40 min-w-[156px] flex-col items-center gap-3 rounded-[2rem] p-3 [--ring-radius:2rem]"
             >
               <span className="rounded-full bg-white p-1.5 shadow-[inset_0_0_0_3px_var(--key-line),0_6px_0_var(--key-line)] transition-transform duration-200 ease-[var(--ease-spring)] group-hover:-translate-y-1 group-focus-visible:-translate-y-1">
                 <Avatar size={120} choice={p.avatar} name={p.name} />
@@ -117,7 +117,7 @@ export function ProfileGate() {
         <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + profiles.length * 0.05 }}>
           <AnimatePresence mode="wait" initial={false}>
             {adding ? (
-              <motion.form key="form" onSubmit={add} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="flex w-56 flex-col items-center gap-3 p-3">
+              <motion.form key="form" onSubmit={add} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="flex w-56 min-w-[156px] flex-col items-center gap-3 p-3">
                 <span className="grid size-[132px] place-items-center rounded-full bg-white font-display text-[2.6rem] font-semibold text-ink shadow-[inset_0_0_0_3px_var(--key-line),0_6px_0_var(--key-line)]">{name.trim().charAt(0).toUpperCase() || "?"}</span>
                 <input
                   data-focusable
@@ -144,7 +144,7 @@ export function ProfileGate() {
                 key="add"
                 data-focusable
                 onClick={() => setAdding(true)}
-                className="ibox-focusable group flex w-40 flex-col items-center gap-3 rounded-[2rem] p-3 [--ring-radius:2rem]"
+                className="ibox-focusable group flex w-40 min-w-[156px] flex-col items-center gap-3 rounded-[2rem] p-3 [--ring-radius:2rem]"
               >
                 <span className="grid size-[132px] place-items-center rounded-full border-[3px] border-dashed border-[var(--key-line-soft)] text-ink-soft transition-transform duration-200 ease-[var(--ease-spring)] group-hover:-translate-y-1 group-focus-visible:-translate-y-1">
                   <Icon name="plus" size={36} />

@@ -9,6 +9,7 @@
 
 use super::{Found, GameInfo, ManualOptions};
 use crate::metadata::http::{encode_segment, Http};
+use crate::metadata::screenscraper::gate;
 use crate::metadata::matching::{name_key, similarity};
 use crate::metadata::{keys, MetaError, Result};
 use serde::{Deserialize, Serialize};
@@ -17,14 +18,13 @@ use serde_json::Value;
 pub const PROVIDER: &str = "screenscraper";
 /// Entrée du coffre : compte utilisateur (JSON `{login, password}`).
 pub const ACCOUNT_KEY: &str = "screenscraper-account";
-const SOFTNAME: &str = "iBox";
-const API: &str = "https://api.screenscraper.fr/api2";
+pub(crate) const API: &str = "https://api.screenscraper.fr/api2";
 
 // Doit rester identique à `MASK` dans build.rs.
 const MASK: &[u8] = b"iBox-carnets-7f3a";
 
-/// Identifiants développeur (absents d'une compilation sans `IBOX_SS_DEVID`).
-fn dev() -> Option<(String, String)> {
+/// Identifiants développeur et nom du logiciel (absents d'une compilation sans identifiants).
+fn dev() -> Option<(String, String, String)> {
     let packed = env!("IBOX_SS_DEV_PACKED");
     if packed.is_empty() {
         return None;
@@ -35,8 +35,10 @@ fn dev() -> Option<(String, String)> {
         .map(|(i, b)| b ^ MASK[i % MASK.len()])
         .collect();
     let text = String::from_utf8(bytes).ok()?;
-    let (id, pw) = text.split_once('\n')?;
-    Some((id.to_string(), pw.to_string()))
+    let mut parts = text.split('\n');
+    let (id, pw) = (parts.next()?, parts.next()?);
+    let soft = parts.next().filter(|s| !s.is_empty()).unwrap_or("iBox");
+    Some((id.to_string(), pw.to_string(), soft.to_string()))
 }
 
 pub fn available() -> bool {
@@ -54,9 +56,9 @@ pub fn account() -> Option<Account> {
 }
 
 /// Paramètres communs : identification d'iBox (+ compte du joueur s'il est relié).
-fn auth(acc: Option<&Account>) -> Result<String> {
-    let (id, pw) = dev().ok_or(MetaError::MissingKey("ScreenScraper"))?;
-    let mut q = format!("devid={}&devpassword={}&softname={}&output=json", encode_segment(&id), encode_segment(&pw), SOFTNAME);
+pub(crate) fn auth(acc: Option<&Account>) -> Result<String> {
+    let (id, pw, soft) = dev().ok_or(MetaError::MissingKey("ScreenScraper"))?;
+    let mut q = format!("devid={}&devpassword={}&softname={}&output=json", encode_segment(&id), encode_segment(&pw), encode_segment(&soft));
     if let Some(a) = acc {
         q.push_str(&format!("&ssid={}&sspassword={}", encode_segment(&a.login), encode_segment(&a.password)));
     }
@@ -98,7 +100,7 @@ pub fn system_id(platform: &str) -> Option<u32> {
 }
 
 /// Erreurs propres à ScreenScraper, en clair pour l'utilisateur.
-fn explain(e: MetaError) -> MetaError {
+pub(crate) fn explain(e: MetaError) -> MetaError {
     match e {
         MetaError::Http { status: 401 | 403, .. } => MetaError::BadKey("ScreenScraper"),
         MetaError::Http { status: 423, .. } => MetaError::Invalid("Les scans de manuels sont en maintenance, réessayez plus tard".into()),
@@ -127,7 +129,7 @@ fn num(v: &Value) -> Option<u32> {
 
 pub fn user_info(http: &Http, acc: &Account) -> Result<UserInfo> {
     let url = format!("{API}/ssuserInfos.php?{}", auth(Some(acc))?);
-    let v: Value = http.json(&url, None, "le compte ScreenScraper").map_err(explain)?;
+    let v: Value = gate::json(http, &url, "le compte ScreenScraper").map_err(explain)?;
     let u = &v["response"]["ssuser"];
     if u.is_null() {
         return Err(MetaError::BadKey("ScreenScraper"));
@@ -164,7 +166,7 @@ pub fn find(http: &Http, game: &GameInfo, opts: &ManualOptions) -> Result<Vec<Fo
     let mut score = 1.0;
     // jeux PC : pas de fichier à reconnaître, seulement le titre
     let by_file = game.platform != "pc" && (game.file_name.is_some() || game.serial.is_some());
-    let jeu = if !by_file { None } else { match http.json::<Value>(&url, None, "les scans de manuels") {
+    let jeu = if !by_file { None } else { match gate::json(http, &url, "les scans de manuels") {
         Ok(v) if !v["response"]["jeu"].is_null() => Some(v["response"]["jeu"].clone()),
         Ok(_) | Err(MetaError::Http { status: 404, .. }) => None,
         Err(e) => return Err(explain(e)),
@@ -176,7 +178,7 @@ pub fn find(http: &Http, game: &GameInfo, opts: &ManualOptions) -> Result<Vec<Fo
         Some(j) => j,
         None => {
             let url = format!("{API}/jeuRecherche.php?{base}&systemeid={system}&recherche={}", encode_segment(&game.title));
-            let v: Value = match http.json(&url, None, "les scans de manuels") {
+            let v: Value = match gate::json(http, &url, "les scans de manuels") {
                 Ok(v) => v,
                 Err(MetaError::Http { status: 404, .. }) => return Ok(Vec::new()),
                 Err(e) => return Err(explain(e)),
@@ -204,7 +206,7 @@ pub fn find(http: &Http, game: &GameInfo, opts: &ManualOptions) -> Result<Vec<Fo
                     } else {
                         let id = j["id"].as_str().map(str::to_string).or(j["id"].as_u64().map(|n| n.to_string())).unwrap_or_default();
                         let url = format!("{API}/jeuInfos.php?{base}&systemeid={system}&gameid={}", encode_segment(&id));
-                        match http.json::<Value>(&url, None, "les scans de manuels") {
+                        match gate::json(http, &url, "les scans de manuels") {
                             Ok(v) => v["response"]["jeu"].clone(),
                             Err(MetaError::Http { status: 404, .. }) => return Ok(Vec::new()),
                             Err(e) => return Err(explain(e)),

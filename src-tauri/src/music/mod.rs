@@ -132,6 +132,30 @@ pub async fn music_control(app: AppHandle, action: String, value: Option<f64>) -
     .map_err(|e| e.to_string())?
 }
 
+/// Android : Music in the Box sans plugin (pas de plugins sur Android, docs/ANDROID.md §30).
+/// L'interface l'allume au démarrage si la fonction est livrée (`ANDROID_MUSIC` de
+/// `src/services/musicAndroid.ts`) ; éteint, la page YouTube Music se ferme. Le pont est celui
+/// d'iBox (`parse.js` + `bridge.js`). Sur PC : le plugin décide, cette commande refuse.
+#[tauri::command]
+pub async fn music_android_enable(app: AppHandle, on: bool) -> Result<(), String> {
+    #[cfg(mobile)]
+    {
+        let config = on.then_some(overlay::Config { hotkey: false, combo: None, webview: true, backdrop: false });
+        if overlay::config() != config {
+            overlay::configure(&app, config);
+            if !on {
+                ytm::close(&app);
+            }
+        }
+        Ok(())
+    }
+    #[cfg(desktop)]
+    {
+        let _ = (app, on);
+        Err("Sur PC, Music in the Box est un plugin.".into())
+    }
+}
+
 /// Démarre les raccourcis (clavier, manette) et le suivi de l'état pendant que le panneau est ouvert.
 pub fn start(app: AppHandle) {
     overlay::start(app.clone());

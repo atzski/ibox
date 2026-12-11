@@ -21,6 +21,10 @@ interface ShellState {
   ambientGame: Game | null;
   /** Fiche du jeu : fond net en haut de l'écran plutôt que flou. */
   ambientStage: boolean;
+  /** Deux écrans, menu en bas : jeu dont l'illustration remplit l'écran du haut, nette (`SplitStage`). */
+  splitArt: Game | null;
+  /** Fond d'une collection choisie sur l'accueil (son image de fond), sur tout l'écran (§43.24). */
+  ambientArt: string | null;
   title: string | null;
   /** Lecture immersive (grille de jaquettes) : le haut de l'écran se replie. */
   immersive: boolean;
@@ -33,6 +37,8 @@ export const useShell = create<ShellState>((set) => ({
   ambientTint: null,
   ambientGame: null,
   ambientStage: false,
+  splitArt: null,
+  ambientArt: null,
   title: null,
   immersive: false,
   set: (patch) => set(patch),
@@ -46,21 +52,24 @@ export const useShell = create<ShellState>((set) => ({
 export const ScreenActive = createContext(true);
 export const useScreenActive = () => useContext(ScreenActive);
 
-/** Déclare l'habillage du shell pour l'écran courant (réappliqué quand il revient au premier plan). */
+/**
+ * Déclare l'habillage du shell pour l'écran courant (réappliqué quand il revient au premier plan).
+ * `null` : l'écran le laisse à un composant enfant (iBox Platforms sur deux écrans).
+ */
 export function useScreenChrome(opts: {
   hints: Hint[];
   platform?: Platform | null;
   tint?: [string, string] | null;
   title?: string | null;
-}) {
+} | null) {
   const set = useShell((s) => s.set);
   // un écran qui s'efface (sortie animée) ne réécrit plus l'habillage de celui qui arrive
   const screenActive = useScreenActive();
   const present = useIsPresent();
   const active = screenActive && present;
-  const key = JSON.stringify(opts.hints) + (opts.platform?.id ?? "") + (opts.tint?.join() ?? "") + (opts.title ?? "");
+  const key = opts ? JSON.stringify(opts.hints) + (opts.platform?.id ?? "") + (opts.tint?.join() ?? "") + (opts.title ?? "") : null;
   useEffect(() => {
-    if (!active) return;
+    if (!active || !opts) return;
     set({
       hints: opts.hints,
       ambientPlatform: opts.platform ?? null,
@@ -156,6 +165,18 @@ export function stageAmbientGame(game: Game): () => void {
  * Jeu sélectionné (jaquette focalisée ou survolée) : l'arrière-plan suit, avec
  * un court délai pour ne pas clignoter quand on fait défiler une rangée.
  */
+let artTimer: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Fond d'une collection sur l'accueil (§43.24). Posé après un court délai : passer d'une collection à
+ * la suivante (perte puis prise du focus) ne laisse jamais voir le fond d'accueil entre les deux.
+ */
+export function showAmbientArt(url: string | null): void {
+  clearTimeout(artTimer);
+  artTimer = setTimeout(() => {
+    if (useShell.getState().ambientArt !== url) useShell.setState({ ambientArt: url });
+  }, 120);
+}
+
 export function focusAmbientGame(game: Game | null): void {
   clearTimeout(focusTimer);
   focusTimer = setTimeout(() => {

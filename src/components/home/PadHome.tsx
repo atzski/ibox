@@ -1,3 +1,5 @@
+import { PlatformFace, usePlatformTileView } from "./PlatformTile";
+import { useScreenOptions } from "@/input/options";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { motion } from "motion/react";
 import type { Game } from "@/domain/types";
@@ -14,10 +16,12 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 import { useCollections, useCollectionStyles } from "@/services/extras";
 import { useInetbox } from "@/services/inetbox";
 import { lastPlayed, recentlyAdded, useLibrary } from "@/services/library";
-import { tileGame } from "@/services/homeShare";
+import { absentRef, tileGame } from "@/services/homeShare";
 import { music } from "@/services/music";
 import { sound } from "@/services/sound";
 import { useWiiuImage } from "@/services/wiiuImages";
+import { ShortcutArt, openTile } from "./ShortcutTile";
+import { shortcutLabel } from "@/services/homeShortcuts";
 import { channelTiles, nudgeChannel, showsJacket, type Tile } from "@/services/homeTiles";
 import { playPackEvent, playPackStartup, usePackImage, useThemePack, type PackImage } from "@/services/themePack";
 import { aimChannel, channelLanding, channelPages } from "./ChannelHome";
@@ -115,17 +119,8 @@ export function PadHome({ onSearch, editing, onEditingChange, canCustomize }: {
     (root.current?.querySelector<HTMLElement>(at) ?? root.current?.querySelector<HTMLElement>(".ibox-pad-swap"))?.focus({ preventScroll: true });
   }, [plaza]);
   useBack(() => { swap(); return "quiet"; }, plaza && active);
-  useEffect(() => {
-    if (!active || editing) return;
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.key.toLowerCase() !== "f") return;
-      if ((e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]")) || document.querySelector('[aria-modal="true"]')) return;
-      e.preventDefault();
-      swap();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  // Y : la place (ou le retour au menu) est une option de l'écran (docs/design/touches-manette.md)
+  useScreenOptions(() => [{ id: "plaza", label: plaza ? "Retour au menu" : "La place", icon: "home", run: swap }], active && !editing);
   // la place a sa musique, si le pack en donne une
   useEffect(() => {
     music.setAlt(plaza && active);
@@ -377,8 +372,27 @@ function PadFace({ tile }: { tile: Tile }) {
     }
     case "game": {
       const g = tileGame(games, tile.config?.gameId);
-      return g ? <PadGame game={g} tile={tile} /> : <span className="grid size-full place-items-center text-ink-faint"><Icon name="front" size="2em" /></span>;
+      if (g) return <PadGame game={g} tile={tile} />;
+      // jeu d'un accueil reçu, absent d'ici : sa jaquette jointe par l'auteur, éteinte, sinon une place vide
+      const cover = tile.config?.cover;
+      if (cover) {
+        return (
+          <PadIcon label={absentRef(tile.config?.gameId)?.title ?? ""} tint="var(--pad-grey)" onOpen={library}>
+            <img src={cover} alt="" decoding="sync" draggable={false} className="absolute inset-0 size-full object-cover opacity-55 grayscale-[0.6]" />
+          </PadIcon>
+        );
+      }
+      return <span className="grid size-full place-items-center text-ink-faint"><Icon name="front" size="2em" /></span>;
     }
+    case "platform":
+      return <PlatformPad tile={tile} />;
+    case "app":
+    case "system":
+      return (
+        <PadIcon label={shortcutLabel(tile)} bare onOpen={() => openTile(tile)}>
+          <span className="absolute inset-0 grid place-items-center [container-type:size]"><ShortcutArt tile={tile} size="min(100cqw, 100cqh)" /></span>
+        </PadIcon>
+      );
     case "collection":
     case "image":
       return tile.config?.collectionId !== undefined ? <PadCollection id={tile.config.collectionId} /> : null;
@@ -515,5 +529,15 @@ function PadKey({ slot, label, caption = label, icon, color, onClick, badge, pre
       {/* libellé visible sous la touche (avant : une bulle seulement au survol ou au focus) */}
       <span className="ibox-pad-key-caption" aria-hidden>{caption}</span>
     </button>
+  );
+}
+
+/** Case Console sur l'accueil à la manette : l'image entière, comme une icône d'application. */
+function PlatformPad({ tile }: { tile: Tile }) {
+  const v = usePlatformTileView(tile);
+  return (
+    <PadIcon label={v.label} bare onOpen={v.open}>
+      <span className="absolute inset-0 grid place-items-center [container-type:size]"><PlatformFace src={v.src} color={v.color} label={v.label} /></span>
+    </PadIcon>
   );
 }

@@ -1,17 +1,19 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { TWEEN } from "@/motion/tokens";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
 
 export function Group({ title, icon, children, note }: { title?: string; icon?: IconName; note?: string; children: ReactNode }) {
   return (
-    <section className="mb-5 rounded-[1.75rem] bg-white px-6 py-5 shadow-[0_6px_0_light-dark(color-mix(in_srgb,var(--key-line)_8%,transparent),rgba(0,0,0,0.3))]">
+    <section data-note-host={note ? "" : undefined} className="mb-5 rounded-[1.75rem] bg-white px-6 py-5 shadow-[0_6px_0_light-dark(color-mix(in_srgb,var(--key-line)_8%,transparent),rgba(0,0,0,0.3))]">
       {title && (
         <div className="mb-2 flex items-center gap-2.5">
           {icon && <Icon name={icon} size="1.25em" className="shrink-0 text-ink" />}
           <h2 className="font-display text-[1.25rem] font-semibold text-ink">{title}</h2>
         </div>
       )}
-      {note && <p className="-mt-1 mb-3 text-[0.85rem] font-semibold text-ink-soft">{note}</p>}
+      {note && <p className="ibox-note">{note}</p>}
       <div className="flex flex-col divide-y-2 divide-[var(--ibox-cream)]">{children}</div>
     </section>
   );
@@ -19,10 +21,10 @@ export function Group({ title, icon, children, note }: { title?: string; icon?: 
 
 export function Row({ label, note, children }: { label: string; note?: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-3.5">
+    <div data-note-host={note ? "" : undefined} className="flex items-center justify-between gap-4 py-3.5">
       <div className="min-w-0">
         <div className="text-[0.98rem] font-bold text-ink">{label}</div>
-        {note && <div className="text-[0.8rem] font-semibold text-ink-soft">{note}</div>}
+        {note && <div className="ibox-note">{note}</div>}
       </div>
       {children}
     </div>
@@ -97,5 +99,53 @@ export function RoundButton({ icon, label, onClick, disabled, rotate = 0, silent
     >
       <Icon name={icon} size="1.1em" style={{ transform: `rotate(${rotate}deg)` }} />
     </button>
+  );
+}
+
+/**
+ * Moins de mots (docs/design/optimisation-espace.md) : les phrases d'aide des réglages (`note` de
+ * `Row` et `Group`) ne s'affichent plus sous chaque ligne. Une seule ligne, en bas de la vue, montre
+ * celle de l'élément choisi (manette, doigt) ou survolé (souris), comme les menus des consoles. Le
+ * texte reste dans la page pour les lecteurs d'écran (`.ibox-note`, global.css).
+ */
+export function SettingsHelp({ scope }: { scope: RefObject<HTMLElement | null> }) {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const root = scope.current;
+    if (!root) return;
+    const read = (target: EventTarget | null) => {
+      const host = target instanceof Element ? target.closest<HTMLElement>("[data-note-host]") : null;
+      setText(host && root.contains(host) ? (host.querySelector(":scope > .ibox-note, :scope > div > .ibox-note")?.textContent ?? "") : "");
+    };
+    const onFocus = (e: FocusEvent) => read(e.target);
+    const onOver = (e: PointerEvent) => e.pointerType === "mouse" && read(e.target);
+    const onOut = (e: FocusEvent) => !root.contains(e.relatedTarget as Node | null) && setText("");
+    root.addEventListener("focusin", onFocus);
+    root.addEventListener("focusout", onOut);
+    root.addEventListener("pointerover", onOver);
+    return () => {
+      root.removeEventListener("focusin", onFocus);
+      root.removeEventListener("focusout", onOut);
+      root.removeEventListener("pointerover", onOver);
+    };
+  }, [scope]);
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-4 pb-3">
+      <AnimatePresence mode="wait" initial={false}>
+        {text && (
+          <motion.p
+            key={text}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 4, transition: { duration: 0.1 } }}
+            transition={TWEEN.fast}
+            data-no-i18n
+            className="ibox-settings-help line-clamp-3 max-w-[48rem] rounded-[1.1rem] px-4 py-2 text-center text-[0.84rem] leading-snug font-semibold text-ink"
+          >
+            {text}
+          </motion.p>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 import { InetboxPanel } from "@/components/social/InetboxPanel";
 import { ManualSettings } from "@/components/manual/ManualSettings";
 import { SmartConfigSettings } from "@/components/smartconfig/SmartConfigSettings";
+import { BatteryPage, BluetoothPage, DevicePage, DeviceScreenPage, LauncherPage, WifiPage } from "./ConsolePage";
 import { ControlsPage } from "./ControlsPage";
 import { BackgroundsPage, CoversPage, ScreenPage, ThemePage } from "./DisplayPage";
 import { HomePage } from "./HomePage";
@@ -33,6 +34,12 @@ export function CategoryPage({ id }: { id: SettingsCategoryId }) {
     case "smartconfig": return <SmartConfigSettings ui={{ Group, Row, Toggle }} />;
     case "images": return <ImagesPage />;
     case "manuals": return <ManualSettings ui={{ Group, Row, Toggle }} />;
+    case "wifi": return <WifiPage />;
+    case "bluetooth": return <BluetoothPage />;
+    case "deviceScreen": return <DeviceScreenPage />;
+    case "battery": return <BatteryPage />;
+    case "launcher": return <LauncherPage />;
+    case "device": return <DevicePage />;
     case "controls": return <ControlsPage />;
     case "ingame": return <InGamePage />;
     case "remoteplay": return <RemotePlayPage />;

@@ -267,6 +267,28 @@ fn lib_err(e: LaunchError) -> crate::library::LibraryError {
     crate::library::LibraryError::Media(e.to_string())
 }
 
+/// Cœur qui manque pour lancer ce jeu (nom lisible, ex. « Snes9x »), ou `None`.
+#[tauri::command]
+pub fn launcher_core_need(lib: State<LibraryState>, game_id: i64) -> Res<Option<String>> {
+    Ok(lib.with(|c| repo::core_need(c, game_id).map_err(lib_err))?.map(|n| crate::emulators::cores::display_name(&n.core)))
+}
+
+/// Installe le cœur qui manque à ce jeu (serveur officiel de libretro) et le choisit pour sa console.
+#[tauri::command]
+pub async fn launcher_core_install(app: AppHandle, game_id: i64) -> Res<String> {
+    tauri::async_runtime::spawn_blocking(move || install_core_for(&app, game_id)).await.map_err(|e| e.to_string())?
+}
+
+/// Installe le cœur qui manque à `game_id` ; renvoie son nom lisible. Aussi utilisé par le jeu en ligne.
+pub fn install_core_for(app: &AppHandle, game_id: i64) -> Res<String> {
+    let need = app.state::<LibraryState>().with(|c| repo::core_need(c, game_id).map_err(lib_err))?.ok_or("Ce jeu ne manque d'aucun cœur.")?;
+    let name = crate::emulators::cores::display_name(&need.core);
+    let http = crate::emulators::download::client()?;
+    crate::emulators::cores::install(&http, &need.exe, &need.core, &AtomicBool::new(false)).map_err(|e| format!("Installation du cœur {name} impossible : {e}."))?;
+    app.state::<LibraryState>().with(|c| repo::set_core(c, need.emulator_id, &need.platform, &need.core).map_err(lib_err))?;
+    Ok(name)
+}
+
 #[tauri::command]
 pub fn emulators_list(lib: State<LibraryState>) -> Res<Vec<Emulator>> {
     lib.with(|c| repo::list(c).map_err(lib_err))
@@ -345,7 +367,7 @@ pub fn args_split(text: String) -> Vec<String> {
 }
 
 /// Commande qui serait exécutée (aperçu, ou erreur explicite si impossible).
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", feature = "essai")))]
 #[tauri::command]
 pub fn launch_plan(lib: State<LibraryState>, game_id: i64) -> Res<LaunchPlan> {
     lib.with(|c| repo::plan(c, game_id).map_err(lib_err))
@@ -369,30 +391,81 @@ pub fn launch_status(state: State<LauncherState>) -> Option<Running> {
 }
 
 /// Android : activité de l'émulateur choisi dans la table d'ES-DE (`android.rs`).
-#[cfg(target_os = "android")]
+/// Version d'essai sur PC (`essai`) : même chemin, Android simulé.
+#[cfg(any(target_os = "android", feature = "essai"))]
 #[tauri::command]
 pub async fn launch_plan(app: AppHandle, game_id: i64) -> Res<LaunchPlan> {
     tauri::async_runtime::spawn_blocking(move || super::android::plan(&app, game_id)).await.map_err(|e| e.to_string())?
 }
 
 /// Android : intent vers l'émulateur ; la session se termine au retour dans iBox.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "essai"))]
 #[tauri::command]
-pub async fn game_launch(app: AppHandle, game_id: i64) -> Res<Running> {
-    tauri::async_runtime::spawn_blocking(move || super::android::launch(&app, game_id)).await.map_err(|e| e.to_string())?
+pub async fn game_launch(app: AppHandle, game_id: i64, pads: Option<u32>, screens: Option<String>, confirm: Option<String>, confirm_set: Option<bool>, fps: Option<bool>, ingame_menu: Option<bool>) -> Res<Running> {
+    // manettes, bouton de validation et écrans : préparés dans l'émulateur (`android_emu_config`)
+    let prefs = crate::android_emu_config::Prefs {
+        pads,
+        confirm: confirm.as_deref().and_then(crate::android_emu_config::Confirm::parse),
+        confirm_set: confirm_set.unwrap_or(false),
+        screens,
+        fps: fps.unwrap_or(false),
+        menu: ingame_menu.unwrap_or(true),
+    };
+    tauri::async_runtime::spawn_blocking(move || super::android::launch(&app, game_id, &prefs)).await.map_err(|e| e.to_string())?
+}
+
+/// Ajustements d'un lancement demandés par un autre module (Online Multiplayer).
+#[cfg(not(target_os = "android"))]
+#[derive(Default)]
+pub struct LaunchHooks {
+    /// Modifie le plan juste avant les préparatifs (exécutable, arguments).
+    pub tweak: Option<Box<dyn FnOnce(&mut LaunchPlan) -> Result<(), String> + Send>>,
+    /// Appelé avec le pid dès que le processus a démarré.
+    pub started: Option<Box<dyn FnOnce(u32) + Send>>,
+    /// Appelé à la fin du processus, avant `launch://ended`.
+    pub ended: Option<Box<dyn FnOnce(&Ended) + Send>>,
+    /// Disposition des deux écrans choisie pour ce jeu (DS, 3DS : `dual_screen`).
+    pub screens: Option<String>,
 }
 
 /// Lance un jeu. La fin de session est signalée par `launch://ended`.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", feature = "essai")))]
 #[tauri::command]
-pub fn game_launch(app: AppHandle, game_id: i64, pads: Option<u32>) -> Res<Running> {
+pub fn game_launch(app: AppHandle, game_id: i64, pads: Option<u32>, screens: Option<String>) -> Res<Running> {
+    launch_game(app, game_id, pads, LaunchHooks { screens, ..LaunchHooks::default() })
+}
+
+/// Lancement complet (préparatifs, session de jeu, suivi), avec les ajustements de `hooks`.
+#[cfg(not(target_os = "android"))]
+pub fn launch_game(app: AppHandle, game_id: i64, pads: Option<u32>, hooks: LaunchHooks) -> Res<Running> {
     let state = app.state::<LauncherState>();
     let mut running = state.running.lock().map_err(|_| "État de lancement indisponible.".to_string())?;
     if let Some(r) = running.as_ref() {
         return Err(LaunchError::AlreadyRunning(r.title.clone()).to_string());
     }
     let lib = app.state::<LibraryState>();
-    let plan = lib.with(|c| repo::plan(c, game_id).map_err(lib_err))?;
+    let mut plan = lib.with(|c| repo::plan(c, game_id).map_err(lib_err))?;
+    let LaunchHooks { tweak, started: on_started, ended: on_ended, screens } = hooks;
+    // Online Multiplayer (seul à ajuster le plan) : RetroArch y refuse les états
+    let netplay = tweak.is_some();
+    if let Some(tweak) = tweak {
+        tweak(&mut plan)?;
+    }
+    // Remote Play activé : RetroArch ouvre le Network RetroPad (joueurs 2 à 6, UDP local) pour
+    // recevoir les manettes des invités sans ViGEmBus ; clés de retroarch.cfg remises après la partie
+    let retropad = if cfg!(windows) && plan.profile_id == "retroarch" && app.state::<crate::remote_play::RemotePlay>().enabled() {
+        let scratch = std::env::temp_dir().join("ibox-remote-play");
+        crate::remote_play::retropad::prepare(std::path::Path::new(&plan.exe), &mut plan.args, &scratch)
+    } else {
+        None
+    };
+    // menu en jeu : RetroArch ouvre ses commandes réseau (états sauvegardés et chargés depuis le
+    // menu) ; clés de retroarch.cfg remises après la partie
+    let ingame_ra = if cfg!(any(windows, target_os = "linux")) && plan.profile_id == "retroarch" && !netplay && !plan.detached && crate::ingame::enabled() {
+        crate::ingame::retroarch_prepare(std::path::Path::new(&plan.exe), &mut plan.args)
+    } else {
+        None
+    };
     // XSEmu : prérequis bloquants expliqués avant le lancement, profil Series S/X par défaut
     if plan.profile_id == "xsemu" {
         let exe_dir = std::path::Path::new(&plan.exe).parent();
@@ -418,16 +491,43 @@ pub fn game_launch(app: AppHandle, game_id: i64, pads: Option<u32>) -> Res<Runni
                 crate::pads::Outcome::AlreadyMapped(_) => {}
             }
         }
+        // disposition des deux écrans choisie avant de jouer (DS, 3DS ; Wii U : GamePad sur le second moniteur)
+        if let Some(layout) = screens.as_deref().filter(|_| crate::dual_screen::supported(&plan.profile_id)) {
+            let second = (layout == "two").then(|| crate::dual_projects::second_monitor(&app)).flatten();
+            match crate::dual_screen::prepare_on(&plan.profile_id, std::path::Path::new(&plan.exe), layout, second) {
+                crate::pads::Outcome::Written(path) => eprintln!("iBox : disposition des écrans écrite dans {}", path.display()),
+                crate::pads::Outcome::Skipped(why) => eprintln!("iBox : disposition des écrans non préparée ({why})"),
+                crate::pads::Outcome::AlreadyMapped(_) => {}
+            }
+        }
+        // « Quitter le jeu » du menu en jeu : l'émulateur se ferme sans demander « Voulez-vous quitter ? »
+        if !plan.detached && crate::ingame::enabled() {
+            match crate::quiet_exit::prepare(&plan.profile_id, std::path::Path::new(&plan.exe)) {
+                crate::pads::Outcome::Written(path) => eprintln!("iBox : confirmation de fermeture coupée dans {}", path.display()),
+                crate::pads::Outcome::Skipped(_) | crate::pads::Outcome::AlreadyMapped(_) => {}
+            }
+        }
     }
     let db_path = lib.db_path().to_path_buf();
     let (child, session_id) = launch::start(&db_path, &plan).map_err(|e| e.to_string())?;
+    let pid = child.id();
+    if retropad.is_some() {
+        crate::remote_play::retropad::started(pid);
+    }
+    if let Some(f) = on_started {
+        f(pid);
+    }
+    // menu en jeu (bouton Guide) : seulement un émulateur lancé par iBox, jamais une boutique
+    if plan.emulator_id.is_some() && !plan.detached {
+        crate::ingame::game_started(&app, pid, game_id, &plan.title, &plan.platform_id, ingame_ra.as_ref().map(|p| p.port));
+    }
 
     let info = Running {
         game_id,
         title: plan.title.clone(),
         emulator_name: plan.emulator_name.clone(),
         started_at: now_iso(),
-        pid: child.id(),
+        pid,
     };
     *running = Some(info.clone());
     drop(running);
@@ -442,8 +542,18 @@ pub fn game_launch(app: AppHandle, game_id: i64, pads: Option<u32>) -> Res<Runni
     let started_at = std::time::SystemTime::now();
     std::thread::spawn(move || {
         let ended: Ended = launch::watch(&db_path, &plan, child, session_id);
+        crate::ingame::game_ended(&app2, pid);
+        if let Some(prepared) = ingame_ra {
+            crate::ingame::retroarch_finish(prepared);
+        }
+        if let Some(prepared) = retropad {
+            crate::remote_play::retropad::finish(prepared, pid);
+        }
         if let Ok(mut r) = app2.state::<LauncherState>().running.lock() {
             *r = None;
+        }
+        if let Some(f) = on_ended {
+            f(&ended);
         }
         let _ = app2.emit("launch://ended", &ended);
         // lancé par une boutique : la partie continue après sa commande, iBox la suit et ne

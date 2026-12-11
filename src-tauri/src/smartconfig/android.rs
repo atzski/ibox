@@ -77,6 +77,7 @@ pub const EMULATORS: &[Emulator] = &[
     emu("CITRA", "android.citra", "Citra", &["Citra"], &["3ds"]),
     emu("EDEN", "android.eden", "Eden", &["Eden"], &["switch"]),
     emu("EDEN-NIGHTLY", "android.eden", "Eden", &["Eden"], &["switch"]),
+    emu("EDEN-DUO", "android.eden", "Eden", &["Eden"], &["switch"]),
     emu("MELONDS", "android.melonds", "melonDS", &["melonDS"], &["ds"]),
     emu("DRASTIC", "android.drastic", "DraStic", &["DraStic"], &["ds"]),
     emu("FLYCAST", "android.flycast", "Flycast", &["Flycast"], &["dreamcast"]),
@@ -319,17 +320,21 @@ pub fn prepare_launch(app: &tauri::AppHandle, game_id: i64, intent: &mut tauri_p
 }
 
 /// Émulateur Android choisi pour ce jeu, selon la règle du lanceur (`launcher::android::choice` :
-/// préférence enregistrée si installée, sinon le premier installé dans l'ordre d'ES-DE).
+/// choix du jeu, puis de la console, s'ils sont installés, sinon le premier installé dans l'ordre
+/// d'ES-DE).
 #[cfg(target_os = "android")]
 /// `None` : aucun émulateur installé ; `Some(None)` : émulateur installé mais non couvert.
-pub fn resolve(app: &tauri::AppHandle, platform: &str) -> Result<Option<Option<Launch>>, String> {
+pub fn resolve(app: &tauri::AppHandle, game_id: i64, platform: &str) -> Result<Option<Option<Launch>>, String> {
     use crate::launcher::android_table as table;
     use tauri::Manager;
     use tauri_plugin_ibox_android::IboxAndroidExt;
     let found = app.ibox_android().installed(&table::all_components()).map_err(|e| e.to_string())?;
     let installed: std::collections::HashSet<String> = found.components.into_iter().collect();
-    let choices = app.path().app_data_dir().ok().map(|d| table::load_choices(&d.join("android-emulators.json"))).unwrap_or_default();
-    let Some(c) = table::choose(platform, &installed, choices.get(platform).map(String::as_str)) else { return Ok(None) };
+    let data = app.path().app_data_dir().ok();
+    let choices = data.as_ref().map(|d| table::load_choices(&d.join("android-emulators.json"))).unwrap_or_default();
+    // émulateur choisi pour ce jeu (fiche du jeu), comme le lanceur
+    let own = data.as_ref().map(|d| table::load_choices(&d.join("android-game-emulators.json"))).and_then(|c| c.get(&game_id.to_string()).cloned());
+    let Some(c) = table::choose_for_game(platform, &installed, own.as_deref(), choices.get(platform).map(String::as_str)) else { return Ok(None) };
     Ok(Some(from_command(&c.command, c.component.as_deref().unwrap_or_default())))
 }
 

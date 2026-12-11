@@ -175,6 +175,8 @@ function GltfCaseModel({ spec, textures, open = false, discOut = false, lite = f
     });
     const front = root.getObjectByName("Front") ?? null;
     const card = root.getObjectByName("Card") ?? null;
+    // disque ou carte de jeu : il se signale au clic (three/pointerIntent), le reste est le boîtier
+    if (card) card.userData.owner = "disc";
     return { root, front, card, cardHome: card ? card.position.clone() : null };
   }, [gltf.scene, spec.glb, lite, textures]);
 
@@ -237,7 +239,6 @@ function GltfCaseModel({ spec, textures, open = false, discOut = false, lite = f
             out={manual.out}
             lift={0.0028}
             reduced={reduced}
-            onPress={manual.onPress}
           />,
           front,
         )}

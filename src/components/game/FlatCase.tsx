@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { Game } from "@/domain/types";
 import type { CaseSpec } from "@/three/cases/caseSpecs";
 import type { InspectController, ShownSide } from "@/three/inspectController";
@@ -17,6 +17,8 @@ export function FlatCase({
   open,
   discOut,
   onToggleOpen,
+  onTap,
+  onFlip,
 }: {
   game: Game;
   spec: CaseSpec;
@@ -29,6 +31,9 @@ export function FlatCase({
   onToggleOpen: () => void;
   manualOut?: boolean;
   onOpenManual?: () => void;
+  /** Fiche sans barre des faces (Android) : toucher et A font avancer le boîtier, Y le retourne. */
+  onTap?: () => void;
+  onFlip?: () => void;
 }) {
   // la fiche pilote le contrôleur (boutons, manette) : on suit la face visée
   const [side, setSide] = useState<ShownSide>(() => controller.currentView());
@@ -53,9 +58,19 @@ export function FlatCase({
     setSide(controller.currentView());
   };
 
+  // sans barre des faces, le boîtier à plat se prend à la manette comme le boîtier 3D
+  const bare = !!onTap;
+  const onKey = (e: ReactKeyboardEvent) => {
+    if (e.key === "Enter" || e.key === " ") onTap?.();
+    else if (e.key === "f" || e.key === "F") onFlip?.();
+    else return;
+    e.preventDefault();
+  };
+
   return (
     <div
-      className="absolute inset-0 grid touch-pan-y place-items-center p-[6%]"
+      {...(bare ? { "data-focusable": true, "data-autofocus": true, "data-viewer": true, tabIndex: 0, role: "application", "aria-label": game.title, onKeyDown: onKey } : {})}
+      className={`absolute inset-0 grid touch-pan-y place-items-center p-[6%] ${bare ? "ibox-focusable rounded-xl outline-none [--ring-radius:var(--radius-xl)]" : ""}`}
       onPointerDown={onDown}
       onPointerUp={onUp}
       onPointerCancel={() => (swipe.current = null)}
@@ -65,7 +80,7 @@ export function FlatCase({
           type="button"
           tabIndex={-1}
           aria-label={open ? "Fermer" : "Ouvrir"}
-          onClick={onToggleOpen}
+          onClick={onTap ?? onToggleOpen}
           className={`h-full max-h-full ${face === "spine" ? "w-[14%] max-w-[5rem]" : "aspect-auto"} flex items-center`}
         >
           <CoverImage

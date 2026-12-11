@@ -10,7 +10,7 @@
  */
 import type { Game } from "@/domain/types";
 import type { Collection, CollectionStyle, SmartRule } from "./extras";
-import { MAX_IMAGE, TILE_SIZES, type GameVisual, type HomeLayout, type ImageScale, type Tile, type TileConfig, type TileSize, type TileType } from "./homeTiles";
+import { COVER, GAME_VISUALS, MAX_COVER, MAX_IMAGE, TILE_SIZES, cleanGameArt, type GameVisual, type HomeLayout, type ImageScale, type Tile, type TileConfig, type TileSize, type TileType } from "./homeTiles";
 import type { CollectionBackground, HomeBackground, HomeBlur, SettingsState } from "./settings";
 import { PALETTES, paletteId } from "@/theme/appThemes";
 
@@ -48,8 +48,18 @@ export interface ShareTileConfig {
   visual?: GameVisual;
   image?: string;
   showName?: boolean;
+  /** jaquette du jeu (petit JPEG embarqué), pour qui ne l'a pas */
+  cover?: string;
+  /** mur d'iBox Community : l'image choisie est dans le zip joint (`tile/<id>`), remise dans `image` à la réception */
+  imageFile?: true;
   text?: string;
   scale?: ImageScale;
+  /** case Jeu personnalisée (carte, icône, autre jaquette) : adresses https ou mots-clés */
+  bg?: string;
+  logo?: string;
+  logoSize?: ImageScale;
+  icon?: string;
+  jacket?: string;
 }
 
 export interface ShareTile {
@@ -285,6 +295,9 @@ export function buildShare(src: ShareSource): HomeShare {
       if (t.config?.visual) config.visual = t.config.visual;
       if (t.config?.image) config.image = t.config.image;
       if (t.config?.showName !== undefined) config.showName = t.config.showName;
+      if (t.config) Object.assign(config, cleanGameArt({ ...t.config }));
+      // jeu absent ici aussi : la jaquette reçue repart avec lui
+      if (t.config?.cover) config.cover = t.config.cover;
     } else if (t.type === "title" && t.config?.text) {
       config.text = t.config.text;
     }
@@ -348,7 +361,7 @@ function parseRef(v: unknown): GameRef | undefined {
 
 function parseRule(v: unknown): SmartRule | undefined {
   if (!isObject(v)) return undefined;
-  const kind = oneOf(v.kind, ["unplayed", "multiplayer", "genre", "platform"] as const);
+  const kind = oneOf(v.kind, ["unplayed", "multiplayer", "genre", "platform", "dualScreen"] as const);
   if (!kind) return undefined;
   const rule: SmartRule = { kind, value: typeof v.value === "string" ? v.value.slice(0, 80) : "" };
   const source = text(v.source, 40);
@@ -424,10 +437,12 @@ function parseTile(v: unknown, keys: Set<number>): ShareTile | undefined {
     const game = parseRef(raw.game);
     if (!game) return undefined;
     config.game = game;
-    const visual = oneOf(raw.visual, ["cover", "jacket", "logo", "hero", "image"] as const);
+    const visual = oneOf(raw.visual, GAME_VISUALS);
     if (visual) config.visual = visual;
+    Object.assign(config, cleanGameArt(raw));
     if (typeof raw.image === "string" && raw.image.length < MAX_IMAGE && IMAGE.test(raw.image)) config.image = raw.image;
     if (typeof raw.showName === "boolean") config.showName = raw.showName;
+    if (typeof raw.cover === "string" && raw.cover.length < MAX_COVER && COVER.test(raw.cover)) config.cover = raw.cover;
   } else if (type === "title") {
     const label = text(raw.text, 60);
     if (label) config.text = label;
@@ -538,6 +553,55 @@ export function parseShare(source: string): HomeShare {
 }
 
 // ——— mur d'iBox Community ———
+
+/**
+ * Accueil tel qu'il part dans le mur avec ses fichiers joints (images des collections et des cases
+ * Décoration, fond, étagères : zip lu sur le disque par iBox) : seule la musique reste sur le PC.
+ */
+export function wallShare(share: HomeShare): HomeShare {
+  const out: HomeShare = { ...share };
+  delete out.music;
+  return out;
+}
+
+/**
+ * Images de PC posées sur des cases Jeu (data URL, jusqu'à 1,5 Mo chacune) sorties de la description
+ * d'un accueil du mur, qui fait 256 Ko au plus : elles partent dans le zip joint (`tile/<id>`).
+ */
+export function detachTileImages(share: HomeShare): { share: HomeShare; images: { id: string; data: string }[] } {
+  const images: { id: string; data: string }[] = [];
+  const tiles = share.tiles.map((t): ShareTile => {
+    const image = t.config?.image;
+    if (t.type !== "game" || !image?.startsWith("data:image/") || !/^[A-Za-z0-9_-]{1,40}$/.test(t.id)) return t;
+    images.push({ id: t.id, data: image });
+    const config: ShareTileConfig = { ...t.config, imageFile: true };
+    delete config.image;
+    return { ...t, config };
+  });
+  return { share: { ...share, tiles }, images };
+}
+
+/** Jaquettes jointes aux cases Jeu : leur poids total reste sous cette limite (la description du mur fait 256 Ko au plus). */
+export const COVERS_BUDGET = 150_000;
+
+/**
+ * Pose sur chaque case Jeu la jaquette de son jeu (`cover(game)` : petit JPEG en data URL, ou null), dans
+ * l'ordre de lecture et dans la limite de `budget` octets. Une case qui a déjà la sienne la garde.
+ */
+export async function withCovers(share: HomeShare, games: readonly Game[], cover: (game: Game) => Promise<string | null>, budget = COVERS_BUDGET): Promise<HomeShare> {
+  let left = budget;
+  const tiles: ShareTile[] = [];
+  for (const t of share.tiles) {
+    const ref = t.type === "game" ? t.config?.game : undefined;
+    const game = ref && !t.config?.cover ? findGame(games, ref) : undefined;
+    const url = game ? await cover(game).catch(() => null) : null;
+    if (url && COVER.test(url) && url.length < MAX_COVER && url.length <= left) {
+      left -= url.length;
+      tiles.push({ ...t, config: { ...t.config, cover: url } });
+    } else tiles.push(t);
+  }
+  return { ...share, tiles };
+}
 
 /**
  * Accueil tel qu'il part dans le mur d'iBox Community : sans rien de lourd ni rien qui renvoie à un
@@ -691,10 +755,14 @@ export function importedLayout(share: HomeShare, ids: ReadonlyMap<number, number
     } else if (t.type === "game") {
       const ref = t.config?.game;
       if (!ref) continue;
-      config.gameId = findGame(games, ref)?.id ?? absentGameId(ref);
+      const here = findGame(games, ref);
+      config.gameId = here?.id ?? absentGameId(ref);
+      // jaquette de l'auteur gardée seulement pour un jeu absent : elle tient sa place en attendant
+      if (!here && t.config?.cover) config.cover = t.config.cover;
       if (t.config?.visual) config.visual = t.config.visual;
       if (t.config?.image) config.image = t.config.image;
       if (t.config?.showName !== undefined) config.showName = t.config.showName;
+      if (t.config) Object.assign(config, cleanGameArt({ ...t.config }));
     } else if (t.type === "title" && t.config?.text) {
       config.text = t.config.text;
     }

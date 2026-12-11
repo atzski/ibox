@@ -237,6 +237,13 @@ fn context(app: &AppHandle) -> Result<Ctx, String> {
     Ok(Ctx { api, me, key, device, pins })
 }
 
+/// Identité de cet appareil pour Online Multiplayer (même clé, même déclaration et mêmes
+/// épinglages que Remote Play) : (api, compte, clé, identifiant d'appareil, fichier des épinglages).
+pub(crate) fn device_identity(app: &AppHandle) -> Result<(Api, String, DeviceKey, String, PathBuf), String> {
+    let ctx = context(app)?;
+    Ok((ctx.api, ctx.me, ctx.key, ctx.device, ctx.pins))
+}
+
 /// « Depuis mon PC » : clés des appareils actifs du compte iNetbox connecté. Déclare d'abord la
 /// clé de cet appareil (même déclaration que Remote Play), pour être reconnu des autres.
 pub(crate) fn own_device_keys(app: &AppHandle) -> Result<Vec<String>, String> {
@@ -321,6 +328,8 @@ fn stop_extras(app: &AppHandle, reason: Option<&str>) {
         .unwrap_or_default();
     let api = api_of(app).ok();
     for (session, host) in taken {
+        // invité du réseau local : aucune session iNetbox à fermer
+        let session = session.filter(|id| !id.starts_with("lan-"));
         if let (Some(id), Some((api, _))) = (session, api.as_ref()) {
             let _ = api.delete_invite(&id);
             let _ = api.end(&id);
@@ -495,6 +504,131 @@ pub(crate) fn release_local_host(app: &AppHandle, host: Option<&Arc<Host>>, canc
         }
     }
     update_status(app, |s| match outcome {
+        // un arrêt d'urgence a déjà affiché son message : on le garde
+        Ok(_) if s.stage == "failed" => {}
+        Ok(msg) => {
+            s.stage = "ended".into();
+            s.error = (!msg.is_empty()).then_some(msg);
+        }
+        Err(e) => {
+            if s.stage != "failed" {
+                s.stage = "failed".into();
+                s.error = Some(e);
+            }
+        }
+    });
+}
+
+// ——— Remote Play en réseau local (`remote_play::lan`) ———
+
+/// Place d'un appareil du réseau local dans la partie : premier invité (`extra = None`) ou invité
+/// supplémentaire (identifié par sa session `lan-…`).
+#[cfg(windows)]
+pub(crate) struct LanSlot {
+    pub cancel: Arc<AtomicBool>,
+    extra: Option<String>,
+}
+
+/// Places libres dans la partie (annoncées par la découverte du réseau local).
+#[cfg(windows)]
+pub(crate) fn lan_seats(app: &AppHandle) -> u32 {
+    let state = rp(app);
+    let hosting = busy_role(&state).as_deref() == Some("host") || state.online.lock().map(|s| s.extra.iter().any(ExtraHost::live)).unwrap_or(false);
+    if hosting { MAX_ONLINE_GUESTS.saturating_sub(guests_in_party(&state)) } else { MAX_ONLINE_GUESTS }
+}
+
+/// Un appareil du réseau local peut-il encore entrer ? (vérifié avant de déranger l'hôte)
+#[cfg(windows)]
+pub(crate) fn lan_room(app: &AppHandle) -> Result<(), String> {
+    let state = rp(app);
+    if !state.enabled() {
+        return Err("Remote Play est désactivé sur ce PC.".into());
+    }
+    match busy_role(&state).as_deref() {
+        Some("guest") => return Err("Ce PC a rejoint une autre partie.".into()),
+        Some(_) if state.online.lock().is_ok_and(|s| s.status.as_ref().is_some_and(|st| st.kind == "mypc")) => {
+            return Err("Une partie « Depuis mon PC » est en cours sur ce PC.".into())
+        }
+        _ => {}
+    }
+    if lan_seats(app) == 0 {
+        return Err(format!("La partie est complète : {MAX_ONLINE_GUESTS} invités au plus."));
+    }
+    Ok(())
+}
+
+/// Accord donné devant le PC : l'appareil prend la première place libre de la partie.
+#[cfg(windows)]
+pub(crate) fn claim_lan_guest(app: &AppHandle, status: Status) -> Result<LanSlot, String> {
+    lan_room(app)?;
+    let state = rp(app);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut s = state.online.lock().map_err(|_| "état indisponible")?;
+    let main_busy = s.cancel.is_some() && s.status.as_ref().is_some_and(|st| !matches!(st.stage.as_str(), "ended" | "failed"));
+    let hosting = state.host.lock().map(|h| h.is_some()).unwrap_or(true) || s.extra.iter().any(ExtraHost::live);
+    if main_busy || hosting {
+        let id = status.session_id.clone().unwrap_or_default();
+        s.extra.retain(ExtraHost::live);
+        s.extra.push(ExtraHost { status, cancel: cancel.clone(), host: None });
+        let main = s.status.clone();
+        drop(s);
+        if let Some(main) = main {
+            set_status(app, main);
+        }
+        return Ok(LanSlot { cancel, extra: Some(id) });
+    }
+    s.cancel = Some(cancel.clone());
+    s.guest = None;
+    s.extra.clear();
+    drop(s);
+    set_status(app, status);
+    Ok(LanSlot { cancel, extra: None })
+}
+
+#[cfg(windows)]
+pub(crate) fn attach_lan_host(app: &AppHandle, slot: &LanSlot, host: Arc<Host>) {
+    match slot.extra.as_deref() {
+        Some(id) => {
+            if let Ok(mut s) = rp(app).online.lock() {
+                if let Some(e) = s.extra.iter_mut().find(|e| e.status.session_id.as_deref() == Some(id)) {
+                    e.host = Some(host);
+                }
+            }
+        }
+        None => {
+            let previous = rp(app).host.lock().ok().and_then(|mut h| h.replace(host));
+            if let Some(p) = previous {
+                p.stop();
+            }
+        }
+    }
+    show_indicator(app);
+}
+
+#[cfg(windows)]
+pub(crate) fn mark_lan_live(app: &AppHandle, slot: &LanSlot) {
+    update_slot(app, slot.extra.as_deref(), |s| {
+        if s.stage == "connecting" {
+            s.stage = "live".into();
+        }
+    });
+}
+
+/// Fin de la session d'un appareil du réseau local : son hôte arrêté, état final affiché.
+#[cfg(windows)]
+pub(crate) fn release_lan_guest(app: &AppHandle, host: Option<&Arc<Host>>, slot: &LanSlot, outcome: Result<String, String>) {
+    if let Some(h) = host {
+        stop_host(app, h);
+    }
+    hide_indicator_if_idle(app);
+    if slot.extra.is_none() {
+        if let Ok(mut s) = rp(app).online.lock() {
+            if s.cancel.as_ref().is_some_and(|c| Arc::ptr_eq(c, &slot.cancel)) {
+                s.cancel = None;
+            }
+        }
+    }
+    update_slot(app, slot.extra.as_deref(), |s| match outcome {
         // un arrêt d'urgence a déjà affiché son message : on le garde
         Ok(_) if s.stage == "failed" => {}
         Ok(msg) => {
@@ -786,7 +920,7 @@ pub async fn remote_play_invite(app: AppHandle, args: InviteArgs) -> Result<Stat
             (None, None) => 20_000,
         };
         let opts = HostOptions {
-            network: Network::Internet { stun: cfg.stun_servers.clone() },
+            network: Network::Internet { stun: cfg.stun_servers.clone(), upnp: cfg.upnp },
             port: 0,
             target,
             fps: cfg.fps,
@@ -880,7 +1014,12 @@ pub async fn remote_play_online_stop(app: AppHandle) -> Result<(), String> {
                 let _ = api.end(&session);
             }
         }
-        // côté hôte : l'arrêt est immédiat (le fil de signalisation fait le reste), tous les invités
+        // côté hôte : l'arrêt est immédiat (le fil de signalisation fait le reste), tous les invités ;
+        // la partie se ferme aussi au réseau local
+        let hosting = rp(&app2).online.lock().ok().and_then(|s| s.status.as_ref().map(|st| st.role == "host")).unwrap_or(false);
+        if hosting {
+            super::lan::close_hosting(&app2);
+        }
         let host = rp(&app2).host.lock().ok().and_then(|mut h| h.take());
         if let Some(h) = host {
             h.stop();
@@ -915,6 +1054,7 @@ pub async fn remote_play_emergency_stop(app: AppHandle) -> Result<(), String> {
             h.stop();
         }
         stop_extras(&app2, Some("Arrêt d'urgence : partage coupé."));
+        super::lan::close_hosting(&app2);
         hide_indicator(&app2);
         update_status(&app2, |s| {
             s.stage = "failed".into();
@@ -1247,6 +1387,8 @@ pub fn on_enabled_changed(app: &AppHandle, enabled: bool) {
             let _ = sync_accept(&app);
             return;
         }
+        // plus aucune partie ouverte au réseau local, plus aucun lien d'invité
+        super::lan::shut_down(&app);
         let (cancel, guest) = match rp(&app).online.lock() {
             Ok(mut s) => {
                 s.invites.clear();

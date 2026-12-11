@@ -6,14 +6,18 @@
  */
 import { useCollections, useCollectionStyles } from "./extras";
 import {
-  HOME_SHARE_EXT, buildShare, lightShare, sharedGames, importedBackground, importedLayout, importedShelf, importedStyle, lookOf, missingArt, withArt, withoutArt, parseShare, planGameChoices, planImport,
-  type GameChoicesPlan, type HomeBefore, type ImportPlan, type PlannedCollection, type ShareArt, type SharedGameChoice, type ShareLook,
+  COVERS_BUDGET, HOME_SHARE_EXT, buildShare, detachTileImages, sharedGames, wallShare, withCovers, importedBackground, importedLayout, importedShelf, importedStyle, lookOf, missingArt, withArt, withoutArt, parseShare, planGameChoices, planImport,
+  type GameChoicesPlan, type HomeBefore, type HomeShare, type ImportPlan, type PlannedCollection, type ShareArt, type SharedGameChoice, type ShareLook,
 } from "./homeShare";
 import { manualOptions } from "./manuals";
+import { metadataApi } from "./metadata";
+import type { Game } from "@/domain/types";
+import { hasMedia } from "@/art/useMediaUrl";
 import type { HomeLayout } from "./homeTiles";
 import { tr } from "@/i18n";
 import { useLibrary } from "./library";
 import { isTauri } from "./native";
+import { androidApi, isAndroid } from "./android";
 import { useSettings } from "./settings";
 import { activatePack, refreshPacks, usePackLibrary } from "./themePack";
 import { forgetWallpaper } from "./wallpaper";
@@ -57,6 +61,12 @@ export async function shareFolder(): Promise<string> {
 /** Fait choisir un autre dossier d'export ; il est retenu pour les fois suivantes. */
 export async function chooseShareFolder(current: string): Promise<string | null> {
   if (!isTauri()) return null;
+  // Android : sélecteur d'iBox (le système renverrait une adresse `content://`)
+  if (isAndroid()) {
+    const folder = await androidApi.pickAnyFolder(tr("Choisir le dossier des accueils exportés"), current || null);
+    if (folder) useSettings.getState().set("homeShareFolder", folder);
+    return folder;
+  }
   const { open } = await import("@tauri-apps/plugin-dialog");
   const picked = await open({ directory: true, multiple: false, defaultPath: current || undefined, title: tr("Choisir le dossier des accueils exportés") });
   if (typeof picked !== "string") return null;
@@ -84,6 +94,7 @@ function describeHome(layout: HomeLayout, name: string) {
     music: s.menuMusic ? { name: s.menuMusicName ?? undefined } : null,
   });
   return {
+    share,
     name: share.name,
     manifest: JSON.stringify(share),
     art: share.collections.filter((c) => c.art.length).map((c) => ({ id: c.key, kinds: c.art })),
@@ -93,10 +104,78 @@ function describeHome(layout: HomeLayout, name: string) {
   };
 }
 
-/** L'accueil affiché, allégé pour le mur d'iBox Community : sa description et le nombre de jeux posés dessus. */
-export function describeLightHome(layout: HomeLayout, name: string): { manifest: string; games: number } {
-  const share = lightShare(JSON.parse(describeHome(layout, name).manifest));
-  return { manifest: JSON.stringify(share), games: sharedGames(share).length };
+/** Hauteur des jaquettes jointes aux cases Jeu : de quoi remplir une case, sans alourdir la description. */
+const COVER_HEIGHT = 220;
+
+/** Jaquette d'un jeu réduite en petit JPEG (data URL), pour qui recevra l'accueil sans avoir le jeu. */
+async function coverThumb(game: Game): Promise<string | null> {
+  if (game.dbId === undefined || !hasMedia(game, "front") || typeof createImageBitmap !== "function") return null;
+  const bitmap = await createImageBitmap(new Blob([await metadataApi.read(game.dbId, "front", 0)]));
+  try {
+    const scale = Math.min(1, COVER_HEIGHT / bitmap.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.72);
+  } finally {
+    bitmap.close();
+  }
+}
+
+const covered = (share: HomeShare, budget?: number) => withCovers(share, useLibrary.getState().games, coverThumb, budget);
+/** Description d'un accueil du mur : 256 Ko au plus (iNetbox), marge gardée. */
+const WALL_LAYOUT_MAX = 240_000;
+
+/**
+ * L'accueil affiché, tel qu'il part dans le mur d'iBox Community : sa description (sans musique, avec
+ * les jaquettes des cases Jeu), les images à joindre et le nombre de jeux posés dessus.
+ */
+export async function describeWallHome(layout: HomeLayout, name: string): Promise<{ manifest: string; games: number; files: WallFiles; tiles: { id: string; bytes: Uint8Array }[] }> {
+  const { bare, files, images } = wallParts(layout, name);
+  // les jaquettes prennent ce qui reste de place dans la description, jamais plus
+  const room = WALL_LAYOUT_MAX - new TextEncoder().encode(JSON.stringify(bare)).length;
+  const share = await covered(bare, Math.max(0, Math.min(COVERS_BUDGET, room)));
+  return { manifest: JSON.stringify(share), games: sharedGames(share).length, files, tiles: images.map((i) => ({ id: i.id, bytes: dataBytes(i.data) })) };
+}
+
+function wallParts(layout: HomeLayout, name: string) {
+  const home = describeHome(layout, name);
+  const { share: bare, images } = detachTileImages(wallShare(home.share));
+  return { bare, images, files: { art: home.art, wallpaper: home.wallpaper, shelf: home.shelf } };
+}
+
+const dataBytes = (url: string): Uint8Array => {
+  const raw = atob(url.slice(url.indexOf(",") + 1));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+};
+
+/** Images qu'iBox lit sur le disque et joint à un accueil du mur (zip, 12 Mo au plus). */
+export interface WallFiles { art: { id: number; kinds: string[] }[]; wallpaper: boolean; shelf: boolean }
+
+/** Ce qui ne partirait pas avec l'accueil du mur : trop lourd (une image, ou toutes ensemble au-delà de 12 Mo). */
+export interface WallReport { art: number; wallpaper: boolean; shelf: boolean; tiles: string[] }
+
+/** Bilan avant l'envoi dans le mur ; null hors de l'application ou si iBox ne sait pas répondre. */
+export async function wallCheck(layout: HomeLayout, name: string): Promise<WallReport | null> {
+  if (!isTauri()) return null;
+  const { files, images } = wallParts(layout, name);
+  const tiles = images.map((i) => ({ id: i.id, size: Math.floor(((i.data.length - i.data.indexOf(",") - 1) * 3) / 4) }));
+  return call<WallReport>("home_share_wall_check", { ...files, tiles }).catch(() => null);
+}
+
+/** Lignes d'avertissement du bilan (vides : tout part). */
+export function wallReportLines(r: WallReport | null): string[] {
+  if (!r) return [];
+  const lines: string[] = [];
+  if (r.wallpaper) lines.push("Le fond est trop lourd : il ne partira pas avec l’accueil.");
+  if (r.shelf) lines.push("L’image des étagères est trop lourde : elle ne partira pas avec l’accueil.");
+  if (r.art === 1) lines.push("1 image de décoration ou de collection est trop lourde : elle ne partira pas.");
+  else if (r.art > 1) lines.push(`${r.art} images de décoration ou de collection sont trop lourdes : elles ne partiront pas.`);
+  if (r.tiles.length === 1) lines.push("1 image de case Jeu est trop lourde : la case montrera sa jaquette.");
+  else if (r.tiles.length > 1) lines.push(`${r.tiles.length} images de cases Jeu sont trop lourdes : ces cases montreront leur jaquette.`);
+  if (lines.length) lines.push("Le mur accepte 12 Mo d’images au plus pour tout l’accueil : allégez-les pour qu’elles partent toutes.");
+  return lines;
 }
 
 /**
@@ -109,7 +188,8 @@ export async function openCommunityHome(id: string, manifest: string): Promise<O
 }
 
 export async function exportHome(layout: HomeLayout, name: string, folder: string, games = false): Promise<string> {
-  return call<string>("home_share_export", { folder, ...describeHome(layout, name), games });
+  const { share, ...home } = describeHome(layout, name);
+  return call<string>("home_share_export", { folder, ...home, manifest: JSON.stringify(await covered(share)), games });
 }
 
 /** Ce que joindrait un export avec les choix des jeux. */
@@ -167,6 +247,12 @@ export const revealExport = (path: string): Promise<void> => call<void>("home_sh
  */
 export async function openHome(from?: string): Promise<OpenedHome | null> {
   if (!isTauri()) throw new Error("Disponible dans l'application iBox.");
+  if (isAndroid()) {
+    // sauvegardes automatiques : dans les données d'iBox, hors des volumes (on n'en remonte pas)
+    const start = from || (await shareFolder().catch(() => "")) || null;
+    const picked = await androidApi.pickFile({ title: tr("Choisir un accueil iBox"), exts: [HOME_SHARE_EXT], start, root: from || null });
+    return picked ? readHome(picked) : null;
+  }
   const { open } = await import("@tauri-apps/plugin-dialog");
   const picked = await open({
     multiple: false,

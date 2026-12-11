@@ -117,7 +117,8 @@ export function EmptyState({ icon, title, body, children }: { icon: ReactNode; t
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ ...SPRING.smooth, opacity: TWEEN.base }}
-      className="mx-auto flex max-w-[34rem] flex-col items-center py-16 text-center"
+      // ibox-empty : resserré sur les écrans bas d'Android (styles/android.css)
+      className="ibox-empty mx-auto flex max-w-[34rem] flex-col items-center py-16 text-center"
     >
       <div className="mb-6 grid h-32 w-32 place-items-center rounded-[2.5rem] bg-white text-accent-text shadow-[var(--shadow-slab)]">
         {icon}

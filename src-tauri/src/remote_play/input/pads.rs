@@ -96,12 +96,63 @@ impl Pads for RetryPads {
                     GUEST_PAD_WAITING.store(false, Ordering::Relaxed);
                 }
                 Err(e) => {
-                    GUEST_PAD_WAITING.store(e == PadError::BusMissing, Ordering::Relaxed);
+                    // pilote absent, trop ancien ou cassé : la réinstallation est proposée à l'hôte
+                    GUEST_PAD_WAITING.store(e != PadError::NoFreeSlot, Ordering::Relaxed);
                     return Err(e);
                 }
             }
         }
         self.pads.as_mut().expect("bus connecté").update(pad, state)
+    }
+}
+
+/// Ouvre la voie préférée (Network RetroPad) ; None quand elle n'est pas possible.
+pub type OpenFirst = Box<dyn FnMut() -> Option<Box<dyn Pads>> + Send>;
+
+/// Choisit la voie de la manette d'un invité : la première (Network RetroPad, quand un jeu lancé
+/// par iBox dans RetroArch écoute) sinon le repli (ViGEmBus). La première est cherchée au plus
+/// toutes les 2 s tant que le repli n'a jamais servi : un jeu RetroArch lancé pendant que le
+/// pilote manque reprend la manette. Une fois une manette ViGEmBus branchée, on n'en change plus
+/// (une manette virtuelle restée branchée pourrait prendre la place d'un joueur dans RetroArch).
+pub struct RoutePads {
+    first: Option<Box<dyn Pads>>,
+    open_first: OpenFirst,
+    fallback: Box<dyn Pads>,
+    fallback_used: bool,
+    last_try: Option<std::time::Instant>,
+    retry: std::time::Duration,
+}
+
+impl RoutePads {
+    pub fn new(open_first: OpenFirst, fallback: Box<dyn Pads>) -> Self {
+        RoutePads { first: None, open_first, fallback, fallback_used: false, last_try: None, retry: std::time::Duration::from_secs(2) }
+    }
+}
+
+impl Pads for RoutePads {
+    fn update(&mut self, pad: u8, state: &PadState) -> Result<(), PadError> {
+        let now = std::time::Instant::now();
+        if self.first.is_none() && !self.fallback_used && self.last_try.is_none_or(|t| now.duration_since(t) >= self.retry) {
+            self.last_try = Some(now);
+            self.first = (self.open_first)();
+            if self.first.is_some() {
+                // plus besoin du pilote : le bandeau cesse de proposer son installation
+                GUEST_PAD_WAITING.store(false, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        if let Some(first) = self.first.as_mut() {
+            match first.update(pad, state) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    eprintln!("iBox : manette de l'invité rendue à ViGEmBus ({e})");
+                    self.first = None; // relâche tout et rend le joueur
+                    self.last_try = Some(now);
+                }
+            }
+        }
+        let r = self.fallback.update(pad, state);
+        self.fallback_used |= r.is_ok();
+        r
     }
 }
 
@@ -250,6 +301,63 @@ mod tests {
         assert_eq!(pads.update(0, &PadState::default()), Ok(()));
         assert_eq!(pads.update(0, &PadState::default()), Ok(()));
         assert_eq!(*sent.lock().unwrap(), 2);
+    }
+
+    /// Network RetroPad d'abord ; repli ViGEmBus quand RetroArch n'écoute pas ou plus ; plus de
+    /// changement de voie une fois une manette ViGEmBus branchée.
+    #[test]
+    fn route_pads_prefers_retroarch_then_falls_back() {
+        let retro = Arc::new(std::sync::Mutex::new(0));
+        let vigem = Arc::new(std::sync::Mutex::new(0));
+        let listening = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        struct Retro(Arc<std::sync::Mutex<u32>>, Arc<std::sync::atomic::AtomicBool>);
+        impl Pads for Retro {
+            fn update(&mut self, _pad: u8, _state: &PadState) -> Result<(), PadError> {
+                if !self.1.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err(PadError::Failed("jeu terminé".into()));
+                }
+                *self.0.lock().unwrap() += 1;
+                Ok(())
+            }
+        }
+        let (r, l) = (retro.clone(), listening.clone());
+        let opens = Arc::new(std::sync::Mutex::new(0));
+        let o = opens.clone();
+        let mut pads = RoutePads::new(
+            Box::new(move || {
+                *o.lock().unwrap() += 1;
+                l.load(std::sync::atomic::Ordering::Relaxed).then(|| Box::new(Retro(r.clone(), l.clone())) as Box<dyn Pads>)
+            }),
+            Box::new(Count(vigem.clone())),
+        );
+        pads.retry = std::time::Duration::ZERO;
+        for _ in 0..3 {
+            pads.update(0, &PadState::default()).unwrap();
+        }
+        assert_eq!((*retro.lock().unwrap(), *vigem.lock().unwrap(), *opens.lock().unwrap()), (3, 0, 1));
+        // le jeu RetroArch se ferme : repli ViGEmBus, et on y reste
+        listening.store(false, std::sync::atomic::Ordering::Relaxed);
+        pads.update(0, &PadState::default()).unwrap();
+        listening.store(true, std::sync::atomic::Ordering::Relaxed);
+        pads.update(0, &PadState::default()).unwrap();
+        assert_eq!((*retro.lock().unwrap(), *vigem.lock().unwrap()), (3, 2));
+    }
+
+    /// Pilote absent : un jeu RetroArch lancé ensuite reprend la manette de l'invité.
+    #[test]
+    fn route_pads_switches_to_retroarch_while_the_driver_is_missing() {
+        let listening = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let retro = Arc::new(std::sync::Mutex::new(0));
+        let (l, r) = (listening.clone(), retro.clone());
+        let mut pads = RoutePads::new(
+            Box::new(move || l.load(std::sync::atomic::Ordering::Relaxed).then(|| Box::new(Count(r.clone())) as Box<dyn Pads>)),
+            Box::new(NoPads),
+        );
+        pads.retry = std::time::Duration::ZERO;
+        assert_eq!(pads.update(0, &PadState::default()), Err(PadError::BusMissing));
+        listening.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(pads.update(0, &PadState::default()), Ok(()));
+        assert_eq!(*retro.lock().unwrap(), 1);
     }
 
     /// Branche une vraie manette virtuelle si ViGEmBus est installé et la relit par XInput : au

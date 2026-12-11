@@ -15,8 +15,15 @@ import { attachAndroidInput } from "./android";
  * Les actions sont traduites en touches clavier sur l'élément actif : toute
  * l'interface (navigation spatiale, visionneuse 3D, étagère) les comprend déjà.
  */
-export type PadFamily = "xbox" | "playstation" | "nintendo" | "deck" | "generic";
-export type ConfirmSide = "auto" | "south" | "east";
+/**
+ * `handheld` : manette intégrée d'une console Android (AYN, Retroid, Anbernic…), sans nom connu. Ses
+ * codes suivent les lettres imprimées (code A = bouton marqué A) : lettres A B X Y sur les codes
+ * 0 1 2 3, A valide. Si son firmware envoie les codes par position sur des boutons imprimés à la
+ * Nintendo, « Appuyez sur A » le reconnaît et la manette est lue comme `nintendo` (`familyFor`).
+ */
+export type PadFamily = "xbox" | "playstation" | "nintendo" | "deck" | "handheld" | "generic";
+/** `swap` : le bouton marqué B valide (habitude japonaise) ; `south` / `east` : anciens réglages par position. */
+export type ConfirmSide = "auto" | "swap" | "south" | "east";
 
 /**
  * Actions de la manette, identiques partout dans iBox :
@@ -24,11 +31,13 @@ export type ConfirmSide = "auto" | "south" | "east";
  *  - `quick` (X / □) : action rapide (jouer, recherche sur l'accueil) ;
  *  - `pagePrev` / `pageNext` (gâchettes) : défilement rapide, page par page ;
  *  - `first` / `last` (clic des sticks) : début / fin de la liste ;
- *  - `menu` (Start) : menu rapide ; `search` (Select) : recherche ; `home` (bouton central) : accueil.
+ *  - `menu` (Start) : menu rapide ; `search` (Select) : recherche ; `home` (bouton central) : accueil ;
+ *  - Start maintenu : `notifications` ; Select maintenu : `friends` (Start et Select agissent alors
+ *    au relâchement, docs/design/touches-manette.md).
  */
 export type PadAction =
   | "up" | "down" | "left" | "right" | "confirm" | "back" | "tabPrev" | "tabNext" | "flip" | "quick"
-  | "pagePrev" | "pageNext" | "first" | "last" | "menu" | "search" | "home";
+  | "pagePrev" | "pageNext" | "first" | "last" | "menu" | "search" | "home" | "notifications" | "friends";
 
 /** Index de la disposition standard (W3C Gamepad, « standard mapping »). */
 const B = { south: 0, east: 1, west: 2, north: 3, lb: 4, rb: 5, lt: 6, rt: 7, select: 8, start: 9, l3: 10, r3: 11, up: 12, down: 13, left: 14, right: 15, guide: 16 } as const;
@@ -44,10 +53,30 @@ export function detectFamily(id: string): PadFamily {
   return "generic";
 }
 
-/** Bouton de validation effectif. */
+/** Famille d'une manette : la manette intégrée d'une console Android (relayée, sans nom connu) est `handheld`. */
+export function familyFor(id: string, index: number, codes: "label" | "position" = "label"): PadFamily {
+  const family = detectFamily(id);
+  if (family !== "generic" || index < NATIVE_INDEX_BASE) return family;
+  return codes === "position" ? "nintendo" : "handheld";
+}
+
+/** Bouton de validation effectif : celui marqué A, sauf choix de l'utilisateur. */
 export function confirmButton(family: PadFamily, side: ConfirmSide): "south" | "east" {
-  if (side !== "auto") return side;
-  return family === "nintendo" ? "east" : "south";
+  const auto = family === "nintendo" ? "east" : "south";
+  if (side === "auto") return auto;
+  if (side === "swap") return auto === "east" ? "south" : "east";
+  return side;
+}
+
+/**
+ * « Appuyez sur A » : ce que dit le bouton pressé (`index` 0 ou 1 de la disposition standard).
+ * Manette intégrée d'Android : le firmware envoie-t-il les codes par lettre ou par position ? Autre
+ * manette : A est-il là où iBox l'attend ? Renvoie les réglages à poser.
+ */
+export function calibrateA(family: PadFamily, pressed: 0 | 1, relayedGeneric: boolean): { padCodes?: "label" | "position"; gamepadConfirm: ConfirmSide } {
+  if (relayedGeneric) return { padCodes: pressed === 0 ? "label" : "position", gamepadConfirm: "auto" };
+  const side = pressed === 0 ? "south" : "east";
+  return { gamepadConfirm: confirmButton(family, "auto") === side ? "auto" : side };
 }
 
 /** Libellés affichés dans la barre d'aide, selon la famille. */
@@ -58,6 +87,7 @@ export function padLabels(family: PadFamily, side: ConfirmSide) {
     playstation: { south: "✕", east: "○", lb: "L1", rb: "R1" },
     nintendo: { south: "B", east: "A", lb: "L", rb: "R" },
     deck: { south: "A", east: "B", lb: "L1", rb: "R1" },
+    handheld: { south: "A", east: "B", lb: "L1", rb: "R1" },
     generic: { south: "Bas", east: "Droite", lb: "L", rb: "R" },
   };
   const f = faces[family];
@@ -67,7 +97,8 @@ export function padLabels(family: PadFamily, side: ConfirmSide) {
     tabPrev: f.lb,
     tabNext: f.rb,
     dpad: "Croix",
-    quick: { xbox: "X", playstation: "□", nintendo: "Y", deck: "X", generic: "Gauche" }[family],
+    quick: { xbox: "X", playstation: "□", nintendo: "Y", deck: "X", handheld: "X", generic: "Gauche" }[family],
+    options: { xbox: "Y", playstation: "△", nintendo: "X", deck: "Y", handheld: "Y", generic: "Haut" }[family],
   };
 }
 
@@ -89,6 +120,10 @@ const REPEAT_RATE = 110;
 /** Maintenue longtemps, une direction accélère : les longues listes défilent vite. */
 const FAST_AFTER = 1300;
 const FAST_RATE = 45;
+/** B maintenu : retour à l'accueil, d'où que l'on soit (docs/design/touches-manette.md §3). */
+export const HOLD_HOME = 600;
+/** Start ou Select maintenus ce temps : Notifications ou Amis au lieu du menu ou de la recherche. */
+export const HOLD_PANEL = 600;
 /** Gâchettes maintenues : une page toutes les… */
 const PAGE_RATE = 170;
 
@@ -133,6 +168,10 @@ export class PadProcessor {
   private prev: Record<string, boolean> = {};
   private held: Record<string, number> = {};
   private lastRepeat: Record<string, number> = {};
+  /** L'accueil a déjà été demandé pendant cet appui de B. */
+  private homeFired = false;
+  /** Start et Select : début de l'appui (0 : relâché) et panneau déjà ouvert pendant cet appui. */
+  private hold: Record<"menu" | "search", { since: number; fired: boolean }> = { menu: { since: 0, fired: false }, search: { since: 0, fired: false } };
 
   update(state: PadState, confirm: "south" | "east", now: number): PadAction[] {
     const b = (i: number) => !!state.buttons[i];
@@ -153,8 +192,6 @@ export class PadProcessor {
       pageNext: (state.values?.[B.rt] ?? (b(B.rt) ? 1 : 0)) > TRIGGER,
       first: b(B.l3),
       last: b(B.r3),
-      menu: b(B.start),
-      search: b(B.select),
       home: b(B.guide),
     };
     const out: PadAction[] = [];
@@ -170,6 +207,28 @@ export class PadProcessor {
         this.lastRepeat[name] = now;
       }
       this.prev[name] = down;
+    }
+    // Start et Select : un appui court agit au relâchement ; maintenus, ils ouvrent un panneau de la barre
+    for (const [name, button, panel] of [["menu", B.start, "notifications"], ["search", B.select, "friends"]] as const) {
+      const h = this.hold[name];
+      if (b(button)) {
+        if (!h.since) {
+          h.since = now || 1;
+          h.fired = false;
+        } else if (!h.fired && now - h.since >= HOLD_PANEL) {
+          h.fired = true;
+          out.push(panel);
+        }
+      } else if (h.since) {
+        if (!h.fired) out.push(name);
+        h.since = 0;
+      }
+    }
+    // B maintenu : un premier retour à l'appui, puis l'accueil une fois le seuil passé
+    if (!pressed.back) this.homeFired = false;
+    else if (!this.homeFired && now - this.held.back >= HOLD_HOME) {
+      this.homeFired = true;
+      out.push("home");
     }
     return out;
   }
@@ -193,12 +252,13 @@ export const PLAYER_COLORS = ["#2F8CF0", "#F0503C", "#33B86B", "#F2B21B", "#9B5C
 export const MAX_PLAYERS = 8;
 
 /** Numéros de joueur : on garde ceux déjà attribués, les nouvelles manettes prennent le premier libre. */
-export function assignSlots(previous: PadPlayer[], pads: { index: number; id: string }[]): PadPlayer[] {
+export function assignSlots(previous: PadPlayer[], pads: { index: number; id: string }[], codes: "label" | "position" = "label"): PadPlayer[] {
+  const detectFamily = (id: string, index: number) => familyFor(id, index, codes);
   const out: PadPlayer[] = [];
   const taken = new Set<number>();
   for (const pad of pads) {
     const known = previous.find((p) => p.index === pad.index);
-    if (known) { out.push({ ...known, name: pad.id, family: detectFamily(pad.id) }); taken.add(known.slot); }
+    if (known) { out.push({ ...known, name: pad.id, family: detectFamily(pad.id, pad.index) }); taken.add(known.slot); }
   }
   for (const pad of pads) {
     if (out.some((p) => p.index === pad.index)) continue;
@@ -206,7 +266,7 @@ export function assignSlots(previous: PadPlayer[], pads: { index: number; id: st
     while (taken.has(slot)) slot++;
     if (slot > MAX_PLAYERS) break;
     taken.add(slot);
-    out.push({ index: pad.index, slot, name: pad.id, family: detectFamily(pad.id) });
+    out.push({ index: pad.index, slot, name: pad.id, family: detectFamily(pad.id, pad.index) });
   }
   return out.sort((a, b) => a.slot - b.slot);
 }
@@ -255,6 +315,8 @@ const KEYS: Record<PadAction, string> = {
   menu: "F1",
   search: "/",
   home: "BrowserHome",
+  friends: "F2",
+  notifications: "F3",
 };
 
 /** Champ de saisie de texte (le clavier virtuel s'ouvre dessus à la manette). */
@@ -345,6 +407,12 @@ const BACK_ECHO_MS = 300;
  *   manettes comptent même si gamescope n'a pas rendu le focus à la fenêtre au retour d'un jeu.
  */
 export const padPolicy = { paused: false, trustVisible: false };
+
+/**
+ * « Appuyez sur A » : tant qu'un écoutant est posé, le premier appui sur le bouton 0 ou 1 de n'importe
+ * quelle manette lui est donné et ne fait rien d'autre (ni Valider, ni Retour).
+ */
+export const padProbe: { onFace: ((pressed: 0 | 1, pad: { index: number; id: string; family: PadFamily }) => void) | null } = { onFace: null };
 let wakePads: (() => void) | null = null;
 
 /** Met en pause ou relance la lecture des manettes (veille de l'interface). */
@@ -361,6 +429,8 @@ export function attachGamepads(): () => void {
   let frame = 0;
   let running = false;
   let lastPadBack = 0;
+  /** Boutons déjà enfoncés quand l'écoute « Appuyez sur A » commence : seul un nouvel appui compte. */
+  const probeHeld = new Set<string>();
 
   // manettes du navigateur et manettes relayées par Android (nativePad.ts)
   // (`consume` : lecture de la boucle, qui reçoit aussi les appuis relayés plus brefs qu'une image)
@@ -370,7 +440,7 @@ export function attachGamepads(): () => void {
   const refreshInfo = () => {
     const pads = connectedPads();
     const before = useGamepad.getState().players;
-    const players = assignSlots(before, pads.map((p) => ({ index: p.index, id: p.id })));
+    const players = assignSlots(before, pads.map((p) => ({ index: p.index, id: p.id })), useSettings.getState().padCodes);
     for (const index of [...processors.keys()]) if (!pads.some((p) => p.index === index)) processors.delete(index);
     const newcomer = players.find((p) => !before.some((b) => b.index === p.index) && p.slot > 1);
     const first = players[0];
@@ -407,7 +477,27 @@ export function attachGamepads(): () => void {
         const player = players.find((p) => p.index === pad.index);
         let processor = processors.get(pad.index);
         if (!processor) { processor = new PadProcessor(); processors.set(pad.index, processor); }
-        const confirm = confirmButton(player?.family ?? detectFamily(pad.id), useSettings.getState().gamepadConfirm);
+        const family = player?.family ?? familyFor(pad.id, pad.index, useSettings.getState().padCodes);
+        const confirm = confirmButton(family, useSettings.getState().gamepadConfirm);
+        // « Appuyez sur A » : l'appui est pris par l'écoutant, l'état est lu pour ne pas le rejouer ensuite
+        // (les boutons 0 et 1 sont suivis à chaque image : un bouton déjà enfoncé à l'ouverture ne compte pas)
+        const probe = padProbe.onFace;
+        const face = ([0, 1] as const).find((i) => pad.buttons[i]?.pressed && !probeHeld.has(`${pad.index}:${i}`));
+        for (const i of [0, 1]) {
+          const key = `${pad.index}:${i}`;
+          if (pad.buttons[i]?.pressed) probeHeld.add(key);
+          else probeHeld.delete(key);
+        }
+        if (probe) {
+          processor.update({ buttons: pad.buttons.map((b) => b.pressed), values: pad.buttons.map((b) => b.value), axes: [...pad.axes] }, confirm, performance.now());
+          if (face !== undefined) {
+            padProbe.onFace = null;
+            probe(face, { index: pad.index, id: pad.id, family });
+            // la famille de la manette dépend du réglage qui vient d'être posé
+            refreshInfo();
+          }
+          continue;
+        }
         // gâchettes : zoom de l'objet 3D s'il y en a un (il annule alors l'événement), sinon défilement
         const zoom = (pad.buttons[B.rt]?.value ?? 0) - (pad.buttons[B.lt]?.value ?? 0);
         let zoomed = false;

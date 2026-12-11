@@ -1,4 +1,5 @@
 import { saved } from "@/services/saved";
+import { ANDROID_SINGLE_STEPS, openSetupWizard } from "@/services/androidSetup";
 import { syncRaProgress } from "@/services/achievementProgress";
 import { useEffect, useMemo, useState } from "react";
 import { shellApi, type UpdateInfo, HELP } from "@/services/shell";
@@ -10,15 +11,17 @@ import { Button, Segmented } from "@/components/ui/Button";
 import { getAppInfo, type AppInfo } from "@/services/native";
 import { BackupsPanel } from "@/components/library/BackupsPanel";
 import { StorageGroup } from "@/components/library/StorageGroup";
+import { AndroidStorage } from "@/components/android/AndroidStorage";
 import { duplicateGroups } from "@/components/game/Versions";
 import { notesIn, useUpdater } from "@/services/updater";
 import { useLibrary } from "@/services/library";
 import { CLIP_SECONDS_CHOICES } from "@/services/community";
-import { useNotifications } from "@/services/notifications";
+import { displayOf, NOTICE_CATEGORIES, useNotifications, type NoticeCategory, type NoticeDisplay } from "@/services/notifications";
 import { usePlatform } from "@/services/platform";
 import { useCapabilities } from "@/services/capabilities";
 import { reloadForLanguage } from "@/services/profiles";
 import { offeredLanguages } from "@/i18n/languages";
+import { tr } from "@/i18n";
 import { setScPref, useSmartConfigPrefs } from "@/services/smartconfig";
 import { Group, Row, Toggle } from "./ui";
 import { SavesGroup } from "./LibraryPage";
@@ -29,6 +32,21 @@ import { Icon } from "@/components/ui/Icon";
 import { humanError } from "@/services/humanError";
 
 // ——— Vous › Notifications ———
+
+/** Familles de notifications, dans Paramètres › Notifications › Affichage. */
+const CATEGORY_LABEL: Record<NoticeCategory, { label: string; note: string }> = {
+  tasks: { label: "Tâches de fond", note: "Jaquettes, images, jingles, émulateurs" },
+  games: { label: "Parties", note: "En jeu, session terminée" },
+  friends: { label: "Amis et invitations", note: "Activité, messages, invitations" },
+  achievements: { label: "Succès", note: "RetroAchievements" },
+  library: { label: "Bibliothèque", note: "Nouveaux jeux, doublons" },
+  system: { label: "iBox", note: "Erreurs, mises à jour" },
+};
+const DISPLAY_CHOICES: { value: NoticeDisplay; label: string; icon: import("@/components/ui/Icon").IconName }[] = [
+  { value: "screen", label: "Écran", icon: "eye" },
+  { value: "center", label: "Centre", icon: "history" },
+  { value: "off", label: "Coupé", icon: "eyeOff" },
+];
 
 export function NotificationsPage() {
   const s = useSettings();
@@ -55,9 +73,6 @@ export function NotificationsPage() {
         <Row label="Activité des amis" note="Quand un ami se connecte ou lance un jeu (les invitations à jouer sont toujours annoncées)">
           <Toggle checked={s.friendAlerts !== false} onChange={(v) => s.set("friendAlerts", v)} label="Notifications d'activité des amis" />
         </Row>
-        <Row label="Téléchargements" note="Jaquettes, illustrations et jingles récupérés">
-          <Toggle checked={s.downloadPopups !== false} onChange={(v) => s.set("downloadPopups", v)} label="Notifications de téléchargement" />
-        </Row>
         {caps.smartConfig && (
           <>
             <Row label="Optimisations SmartConfig" note="Optimisation appliquée, réglages d'origine restaurés, recommandation disponible ; une seule fois par événement">
@@ -65,6 +80,18 @@ export function NotificationsPage() {
             </Row>
           </>
         )}
+      </Group>
+      <Group title="Affichage" icon="eye">
+        {NOTICE_CATEGORIES.map((c) => (
+          <Row key={c} label={CATEGORY_LABEL[c].label} note={CATEGORY_LABEL[c].note}>
+            <Segmented<NoticeDisplay>
+              label={CATEGORY_LABEL[c].label}
+              value={displayOf(c, s)}
+              options={DISPLAY_CHOICES}
+              onChange={(v) => s.set("noticeDisplay", { ...s.noticeDisplay, [c]: v })}
+            />
+          </Row>
+        ))}
       </Group>
       <Group title="Historique" icon="history">
         <Row label="Notifications gardées" note={`${notifCount} notification${notifCount > 1 ? "s" : ""} gardée${notifCount > 1 ? "s" : ""}`}>
@@ -82,7 +109,7 @@ export function NotificationsPage() {
 export function InGamePage() {
   const s = useSettings();
   const caps = useCapabilities();
-  const captureTaken = useShortcuts((x) => x.captureTaken);
+  const ingameTaken = useShortcuts((x) => x.ingameTaken);
   return (
     <>
       <Group title="Pendant une partie" icon="play">
@@ -104,18 +131,28 @@ export function InGamePage() {
         </Row>
       </Group>
       {caps.systemNotifications && <IngameGroup />}
-      {/* Steam Deck : Steam fait déjà captures et enregistrements, et les raccourcis globaux n'existent pas sous gamescope */}
-      {caps.capture && (
-        <Group title="Overlay et clips" icon="gamepad">
-          <Row label="Overlay de capture" note="Son raccourci ouvre l'overlay iBox à tout moment : clips et Communauté en partie.">
-            <Toggle checked={s.captureHotkey !== false} onChange={(v) => s.set("captureHotkey", v)} label="Overlay de capture" />
+      {/* Linux et Steam Deck : menu en jeu sans capture ni clip (Steam les fait déjà), sans raccourci
+          global (absent sous gamescope et Wayland), et aussi L3 + R3 (le bouton Steam reste à Steam) */}
+      {caps.ingameMenu && (
+        <Group title={caps.capture ? "Menu en jeu et clips" : "Menu en jeu"} icon="gamepad">
+          <Row
+            label="Menu en jeu"
+            note={
+              caps.capture
+                ? "Un appui bref sur le bouton Guide, PS ou Home de la manette met le jeu en pause et ouvre le menu d'iBox : reprendre, sauvegarder l'état (RetroArch), voir les commandes, garder une capture ou un clip, quitter le jeu. Pour les jeux lancés avec un émulateur, jamais les jeux PC."
+                : "Un appui bref sur le bouton Guide, PS ou Home de la manette, ou sur les deux sticks à la fois (L3 + R3), met le jeu en pause et ouvre le menu d'iBox : reprendre, sauvegarder ou charger l'état (RetroArch), voir les commandes, revenir à iBox, quitter le jeu. Quand Steam est ouvert, il garde le bouton Steam : utilisez L3 + R3. Pour les jeux lancés avec un émulateur."
+            }
+          >
+            <Toggle checked={s.ingameMenu !== false} onChange={(v) => s.set("ingameMenu", v)} label="Menu en jeu" />
           </Row>
-          {s.captureHotkey !== false && (
-            <Row label="Raccourci de l’overlay" note="Choisissez une combinaison qu’aucun de vos jeux n’utilise.">
-              <ShortcutField label="Raccourci de l’overlay" value={s.captureKeys ?? DEFAULT_KEYS.capture} defaultValue={DEFAULT_KEYS.capture} taken={captureTaken} onChange={(v) => s.set("captureKeys", v)} />
+          {s.ingameMenu !== false && caps.globalShortcuts && (
+            <Row label="Raccourci du menu en jeu" note="Le même menu au clavier. Choisissez une combinaison qu’aucun de vos jeux n’utilise.">
+              <ShortcutField label="Raccourci du menu en jeu" value={s.ingameKeys ?? DEFAULT_KEYS.ingame} defaultValue={DEFAULT_KEYS.ingame} taken={ingameTaken} onChange={(v) => s.set("ingameKeys", v)} />
             </Row>
           )}
-          <Row label="Clips vidéo" note="iBox garde en mémoire les dernières secondes de la partie. Rien n’est écrit sans votre demande, et les clips restent sur ce PC.">
+          {caps.capture && (
+            <>
+              <Row label="Clips vidéo" note="iBox garde en mémoire les dernières secondes de la partie, à garder depuis le menu en jeu. Rien n’est écrit sans votre demande, et les clips restent sur ce PC.">
             <Toggle checked={s.captureClips !== false} onChange={(v) => s.set("captureClips", v)} label="Clips" />
           </Row>
           {s.captureClips !== false && (
@@ -144,12 +181,11 @@ export function InGamePage() {
               <Row label="Son de Windows" note="Tout ce que le PC joue : le jeu, mais aussi la musique ou les appels.">
                 <Toggle checked={s.clipSystemAudio !== false} onChange={(v) => s.set("clipSystemAudio", v)} label="Son de Windows" />
               </Row>
-              <Row label="Micro" note="Votre voix, par le micro par défaut de Windows. Les volumes se règlent dans iClips.">
+              <Row label="Micro" note="Votre voix, par le micro par défaut de Windows.">
                 <Toggle checked={s.clipMicrophone === true} onChange={(v) => s.set("clipMicrophone", v)} label="Micro" />
               </Row>
-              <Row label="Aussi hors des parties" note="La mémoire des dernières secondes tourne aussi sur le bureau.">
-                <Toggle checked={s.clipEverywhere === true} onChange={(v) => s.set("clipEverywhere", v)} label="Aussi hors des parties" />
-              </Row>
+            </>
+          )}
             </>
           )}
         </Group>
@@ -231,10 +267,13 @@ export function StartupPage() {
 
 export function StoragePage() {
   const caps = useCapabilities();
+  const platform = usePlatform();
   return (
     <>
       {/* Windows et Linux : un dossier au choix ; Android garde le stockage privé de l'application */}
       {caps.fileManager && <StorageGroup />}
+      {/* Android : place des stockages, déplacement vers la carte SD, reprise d'ES-DE */}
+      {platform.android && <AndroidStorage />}
       <SavesGroup />
       <Group title="Sauvegardes de la bibliothèque" icon="database">
         <div className="border-none">
@@ -260,9 +299,16 @@ export function HelpPage() {
   return (
     <>
       <Group title="Aide" icon="sparkle">
-        {caps.fileManager && (
-          <Row label="Rapport de problème" note="Crée sur ce PC un fichier qui décrit votre installation (sans clé ni mot de passe) à joindre à votre message">
-            <DiagnosticButton />
+        {(caps.fileManager || platform.android) && (
+          <Row
+            label="Rapport de problème"
+            note={
+              platform.android
+                ? "Crée dans le dossier Download de l'appareil un fichier qui décrit votre installation (sans clé ni mot de passe) à joindre à votre message"
+                : "Crée sur ce PC un fichier qui décrit votre installation (sans clé ni mot de passe) à joindre à votre message"
+            }
+          >
+            <DiagnosticButton android={!!platform.android} />
           </Row>
         )}
         {(platform.android || import.meta.env.DEV) && (
@@ -270,11 +316,22 @@ export function HelpPage() {
             <Button icon="chip" onClick={() => void runDeviceDiagnostic()}>Lancer le diagnostic</Button>
           </Row>
         )}
-        <Row label="Assistant de configuration" note={platform.android ? "Langue, profil et dossiers de jeux" : linux ? "Dossiers, émulateurs, jeux PC et clés gratuites" : "Dossiers, émulateurs, jeux PC, clés gratuites et comportement dans Windows"}>
+        <Row label="Assistant de configuration" note={platform.android ? "Boutons, écrans, autorisations, écran d'accueil, consoles et dossiers d'iBox" : linux ? "Dossiers, émulateurs, jeux PC et clés gratuites" : "Dossiers, émulateurs, jeux PC, clés gratuites et comportement dans Windows"}>
           <Button icon="sparkle" onClick={() => s.set("setupDone", false)}>
             Relancer
           </Button>
         </Row>
+        {platform.android && (
+          <Row label="Refaire une étape" note="Une seule étape de l'assistant, sans repasser par les autres">
+            <div className="flex flex-wrap justify-end gap-2" data-nav-group="setup-single-steps">
+              {ANDROID_SINGLE_STEPS.map((st) => (
+                <Button key={st.id} onClick={() => openSetupWizard(st.id)}>
+                  {st.label}
+                </Button>
+              ))}
+            </div>
+          </Row>
+        )}
       </Group>
       <Group title="À propos" icon="globe">
         <div className="flex items-start gap-4 border-none">
@@ -282,9 +339,6 @@ export function HelpPage() {
           <div className="min-w-0">
             <div className="font-display text-[1.4rem] font-semibold text-ink">iBox</div>
             {info && <p className="text-[0.85rem] font-semibold text-ink-soft">{`Version ${info.version}`}</p>}
-            <p className="mt-2 text-[0.9rem] text-ink-soft">
-              {platform.android ? "Retrouvez vos jeux de console dans une seule bibliothèque sur Android." : linux ? "Retrouvez vos jeux PC et console dans une seule bibliothèque sur Steam Deck." : "Retrouvez vos jeux PC et console dans une seule bibliothèque sur Windows."}
-            </p>
           </div>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-4 rounded-2xl border-none bg-[linear-gradient(135deg,#FFF1CC,#FFE1DA)] p-4">
@@ -436,7 +490,7 @@ function UpdatesPanel() {
   );
 }
 
-function DiagnosticButton() {
+function DiagnosticButton({ android }: { android: boolean }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
@@ -449,7 +503,7 @@ function DiagnosticButton() {
           setBusy(true);
           try {
             const path = await shellApi.saveDiagnostic(await buildDiagnostic());
-            setMsg(path ? "Rapport créé et affiché dans l'Explorateur." : "Disponible dans l'application Windows.");
+            setMsg(!path ? "Disponible dans l'application Windows." : android ? `${tr("Rapport créé :")} ${path}` : "Rapport créé et affiché dans l'Explorateur.");
           } catch (e) {
             setMsg(humanError(e));
           } finally {

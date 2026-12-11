@@ -23,6 +23,8 @@ export interface PlatformInfo {
   android?: boolean;
   /** Console portable PC reconnue (écran, puissance graphique), voir `services/device.ts`. */
   device?: HandheldDevice | null;
+  /** Développement : interface console d'Android forcée dans l'aperçu (`?console=1`, docs/ANDROID-INTERFACE.md). */
+  console?: boolean;
 }
 
 export const WINDOWS: PlatformInfo = { os: "windows", steamDeck: null, gameMode: false, preview: false };
@@ -34,7 +36,10 @@ export async function loadPlatform(): Promise<PlatformInfo> {
   // développement : `?platform=deck` simule un Steam Deck en Mode Jeu dans l'aperçu navigateur,
   // `?device=ally` (deck, ally-z1, legion-go, legion-go-s, claw) une console portable reconnue
   const sim = import.meta.env.DEV || import.meta.env.VITE_IBOX_BENCH === "1" ? new URLSearchParams(location.search) : null;
-  const device = sim?.get("device") ? (await import("./device")).simulatedPlatform(sim.get("device")!) : null;
+  // version d'essai Android sur PC (docs/ANDROID.md §20) : l'appareil choisi dans le panneau
+  const essaiDevice = import.meta.env.VITE_IBOX_ESSAI === "1" ? (await import("@/essai/devices")).essaiPrefs().device : null;
+  const deviceId = essaiDevice ?? sim?.get("device");
+  const device = deviceId ? (await import("./device")).simulatedPlatform(deviceId) : null;
   if (sim?.get("platform") === "deck") {
     usePlatform.setState({ os: "linux", steamDeck: "Steam Deck OLED", gameMode: true, preview: false }, true);
   } else if (device) {
@@ -47,6 +52,8 @@ export async function loadPlatform(): Promise<PlatformInfo> {
       /* on garde Windows */
     }
   }
+  // `?console=1` : interface console d'Android dans le navigateur, sans appareil (docs/ANDROID-INTERFACE.md §4.1)
+  if (sim?.get("console") === "1") usePlatform.setState({ console: true });
   // Android : mise en page des petits écrans tactiles (styles/android.css)
   if (usePlatform.getState().android) document.documentElement.dataset.platform = "android";
   return usePlatform.getState();

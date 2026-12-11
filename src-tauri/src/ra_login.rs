@@ -318,28 +318,44 @@ pub fn prepare(profile_id: &str, exe: &Path, version: Option<String>) -> Vec<Out
             if !config.is_dir() {
                 return vec![Outcome::Skipped("Dolphin pas encore ouvert une fois".into())];
             }
-            vec![write(&config.join("RetroAchievements.ini"), |cur| render_dolphin(cur, &account))]
+            prepare_dolphin(&config, &account)
         }
         "ppsspp" => {
             let system = crate::smartconfig::adapters::ppsspp::system_dir(&root);
-            let ini = system.join("ppsspp.ini");
-            if !opened(&ini) {
-                return vec![Outcome::Skipped("PPSSPP pas encore ouvert une fois".into())];
-            }
-            let already = std::fs::read(&ini).ok().and_then(|b| Ini::parse(&b).ok()).is_some_and(|i| has_user(&i, "Achievements", "AchievementsUserName"));
-            if already {
-                return vec![Outcome::AlreadyMapped(ini)];
-            }
-            let secret = system.join("ppsspp_retroachievements.dat");
-            let token = account.token.clone();
-            let first = write(&secret, move |_| Ok(Some(token.into_bytes())));
-            if matches!(first, Outcome::Skipped(_)) {
-                return vec![first];
-            }
-            vec![first, write(&ini, |cur| render_ppsspp(cur, &account))]
+            prepare_ppsspp(&system, &account)
         }
         _ => vec![write(&retroarch_cfg(&root), |cur| render_retroarch(cur, &account))],
     }
+}
+
+/// Compte relié dans iBox (aussi lu par la préparation Android, `android_emu_config`).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn account() -> Option<Account> {
+    stored()
+}
+
+/// Dolphin : `Config/RetroAchievements.ini` (dossier `Config` déjà créé par Dolphin).
+pub fn prepare_dolphin(config: &Path, account: &Account) -> Vec<Outcome> {
+    vec![write(&config.join("RetroAchievements.ini"), |cur| render_dolphin(cur, account))]
+}
+
+/// PPSSPP : `PSP/SYSTEM` (ppsspp.ini déjà créé par PPSSPP) ; le jeton dans son fichier à part.
+pub fn prepare_ppsspp(system: &Path, account: &Account) -> Vec<Outcome> {
+    let ini = system.join("ppsspp.ini");
+    if !ini.is_file() {
+        return vec![Outcome::Skipped("PPSSPP pas encore ouvert une fois".into())];
+    }
+    let already = std::fs::read(&ini).ok().and_then(|b| Ini::parse(&b).ok()).is_some_and(|i| has_user(&i, "Achievements", "AchievementsUserName"));
+    if already {
+        return vec![Outcome::AlreadyMapped(ini)];
+    }
+    let secret = system.join("ppsspp_retroachievements.dat");
+    let token = account.token.clone();
+    let first = write(&secret, move |_| Ok(Some(token.into_bytes())));
+    if matches!(first, Outcome::Skipped(_)) {
+        return vec![first];
+    }
+    vec![first, write(&ini, |cur| render_ppsspp(cur, account))]
 }
 
 #[cfg(test)]

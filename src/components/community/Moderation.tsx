@@ -11,13 +11,19 @@ import {
 import { uiLocale } from "@/i18n";
 import { useInetbox } from "@/services/inetbox";
 import { sound } from "@/services/sound";
+import biboxUrl from "@/assets/bibox.svg";
 
 const messageOf = (e: unknown) => (e as { message?: string }).message ?? "Action impossible pour le moment.";
 const day = (at: number) => relativeDay(new Date(at).toISOString());
 const FIELD = "ibox-focusable w-full rounded-2xl bg-cream-deep px-4 py-2.5 text-[0.92rem] font-semibold text-ink outline-none [--ring-radius:1rem]";
 
 /** Signaler une image ou un commentaire : un motif, un mot facultatif. L'auteur n'en sait rien. */
-export function ReportDialog({ target, id, onClose }: { target: ModerationTarget; id: string; onClose: () => void }) {
+export function ReportDialog({ target, id, custom, onClose }: {
+  target?: ModerationTarget; id?: string;
+  /** Autre chose qu'une image ou un commentaire (salon en ligne, joueur d'un salon) : titre et envoi, sans précision. */
+  custom?: { title: string; send: (reason: ReportReason) => Promise<unknown> };
+  onClose: () => void;
+}) {
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,7 +34,8 @@ export function ReportDialog({ target, id, onClose }: { target: ModerationTarget
     setBusy(true);
     setError(null);
     try {
-      await moderation.report(target, id, reason, note.trim());
+      if (custom) await custom.send(reason);
+      else await moderation.report(target!, id!, reason, note.trim());
       sound.play("confirm");
       setDone(true);
     } catch (e) {
@@ -38,7 +45,7 @@ export function ReportDialog({ target, id, onClose }: { target: ModerationTarget
     }
   };
   return (
-    <Modal title={target === "share" ? "Signaler cette image" : "Signaler ce commentaire"} width="34rem" layer={95} onClose={onClose}>
+    <Modal title={custom?.title ?? (target === "share" ? "Signaler cette image" : "Signaler ce commentaire")} width="34rem" layer={95} onClose={onClose}>
       {done ? (
         <>
           <p className="text-[0.95rem] font-semibold text-ink">Merci, l’équipe de modération va regarder. Votre nom n’est pas montré.</p>
@@ -56,8 +63,8 @@ export function ReportDialog({ target, id, onClose }: { target: ModerationTarget
               </button>
             ))}
           </div>
-          <input data-focusable value={note} onChange={(e) => setNote(e.target.value)} maxLength={300}
-            placeholder="Précision (facultatif)" aria-label="Précision (facultatif)" className={`mt-3 ${FIELD}`} />
+          {!custom && <input data-focusable value={note} onChange={(e) => setNote(e.target.value)} maxLength={300}
+            placeholder="Précision (facultatif)" aria-label="Précision (facultatif)" className={`mt-3 ${FIELD}`} />}
           {error && <p className="mt-2 text-[0.85rem] font-bold text-peach-deep">{error}</p>}
           <div className="mt-4 flex justify-end gap-2">
             <Button icon="x" onClick={onClose}>Annuler</Button>
@@ -320,7 +327,10 @@ function Item({ item, busy, own, onAct, onRemove, onSuspend }: {
           <span>{item.target === "share" ? "Image" : "Commentaire"}</span>
           <span>{day(item.createdAt)}</span>
           {item.hidden && (
-            <span className="rounded-full bg-peach-soft px-2.5 py-0.5 text-peach-deep">{item.hidden === "reports" ? "Masqué automatiquement" : "Masqué par l’équipe"}</span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-peach-soft px-2.5 py-0.5 text-peach-deep">
+              {item.hidden === "filter" && <img src={biboxUrl} alt="" draggable={false} className="-my-1 -ml-1 size-5" />}
+              {item.hidden === "reports" ? "Masqué automatiquement" : item.hidden === "filter" ? "Masqué par Bibox" : "Masqué par l’équipe"}
+            </span>
           )}
         </div>
         {(item.game || item.text) && (

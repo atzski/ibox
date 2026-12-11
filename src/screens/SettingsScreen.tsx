@@ -10,11 +10,13 @@ import { sound } from "@/services/sound";
 import { Avatar } from "@/components/profile/Avatar";
 import { capabilities } from "@/services/capabilities";
 import { CategoryPage } from "./settings/pages";
+import { ConsoleStrip } from "./settings/ConsolePage";
+import { SettingsHelp } from "./settings/ui";
 import {
-  SETTINGS_TABS,
   resolveSettingsCategory,
   tabOf,
   visibleSettingsCategories,
+  visibleSettingsTabs,
   type SettingsCategory,
   type SettingsCategoryId,
   type SettingsTabId,
@@ -31,16 +33,18 @@ let lastTab: SettingsTabId = "you";
  * Q / E (LB / RB) changent d'onglet sur les tuiles, de page sur une page. Tout est enregistré
  * automatiquement. `category` (liens, recherche, notifications) ouvre directement une page.
  */
-export function SettingsScreen({ category }: { category?: string } = {}) {
+export function SettingsScreen({ category, tab: askedTab }: { category?: string; tab?: SettingsTabId } = {}) {
   // pages présentes sur l'appareil (Android : ni SmartConfig, ni Remote Play, ni plugins ;
   // la plateforme est lue avant le premier rendu et ne change plus)
   const [PAGES] = useState(() => visibleSettingsCategories(capabilities()));
+  // onglet Console : Android seulement
+  const [TABS] = useState(() => visibleSettingsTabs(capabilities()));
   const visible = (id: SettingsCategoryId | undefined): id is SettingsCategoryId => !!id && PAGES.some((c) => c.id === id);
   const [page, setPage] = useState<SettingsCategoryId | null>(() => {
     const id = resolveSettingsCategory(category);
     return visible(id) ? id : null;
   });
-  const [tab, setTab] = useState<SettingsTabId>(() => (page ? tabOf(page) : lastTab));
+  const [tab, setTab] = useState<SettingsTabId>(() => (page ? tabOf(page) : askedTab && TABS.some((t) => t.id === askedTab) ? askedTab : lastTab));
   useEffect(() => void (lastTab = tab), [tab]);
   // une notification peut ouvrir une page précise alors que les Paramètres sont déjà affichés
   useEffect(() => {
@@ -57,7 +61,7 @@ export function SettingsScreen({ category }: { category?: string } = {}) {
   const avatar = useSettings((s) => s.profileAvatar);
   const pagesOf = (t: SettingsTabId) => PAGES.filter((c) => c.tab === t);
   const current = page ? PAGES.find((c) => c.id === page)! : null;
-  const currentTab = SETTINGS_TABS.find((t) => t.id === tab)!;
+  const currentTab = TABS.find((t) => t.id === tab) ?? TABS[0];
 
   useScreenChrome({
     title: "Paramètres",
@@ -103,6 +107,8 @@ export function SettingsScreen({ category }: { category?: string } = {}) {
   };
   const openPage = (id: SettingsCategoryId) => {
     sound.play("open");
+    // la bande de l'onglet Console mène aussi au stockage (onglet Système)
+    if (tabOf(id) !== tab) setTab(tabOf(id));
     setPage(id);
     focusLater(`[data-nav-group="settings-page"] [data-focusable]`);
   };
@@ -128,8 +134,8 @@ export function SettingsScreen({ category }: { category?: string } = {}) {
           setPage(next.id);
           focusLater(inMain ? `[data-nav-group="settings-page"] [data-focusable]` : `[data-settings-rail="${next.id}"]`);
         } else {
-          const i = SETTINGS_TABS.findIndex((t) => t.id === tab);
-          const next = SETTINGS_TABS[(i + d + SETTINGS_TABS.length) % SETTINGS_TABS.length];
+          const i = TABS.findIndex((t) => t.id === tab);
+          const next = TABS[(i + d + TABS.length) % TABS.length];
           chooseTab(next.id);
           focusLater(inMain ? `[data-settings-tile]` : `[data-settings-rail="${next.id}"]`);
         }
@@ -193,12 +199,12 @@ export function SettingsScreen({ category }: { category?: string } = {}) {
           <>
             <div className="mb-2 flex items-center gap-3 rounded-2xl px-2 py-2">
               <Avatar size={44} name={name} choice={avatar} />
+              {/* « Paramètres » est déjà le titre de la barre : la carte présente le joueur */}
               <div className="min-w-0">
-                <div className="font-display text-[1.2rem] font-semibold text-ink">Paramètres</div>
-                <div className="truncate text-[0.85rem] font-bold text-ink-soft">{name}</div>
+                <div data-no-i18n className="truncate font-display text-[1.2rem] font-semibold text-ink">{name}</div>
               </div>
             </div>
-            {SETTINGS_TABS.map((t) => (
+            {TABS.map((t) => (
               <RailItem key={t.id} id={t.id} icon={t.icon} label={t.label} sub={t.hint} big active={t.id === tab} reduced={reduced} onChoose={() => chooseTab(t.id)} />
             ))}
           </>
@@ -206,10 +212,12 @@ export function SettingsScreen({ category }: { category?: string } = {}) {
       </nav>
 
       {/* en haut et en bas de la vue le focus y reste (il partait dans le rail) ; gauche revient au rail */}
+      {/* la ligne d'aide (SettingsHelp) se pose sur le bas de la vue */}
+      <div className="relative flex min-h-0 flex-col">
       <section
         ref={mainRef}
         // `overflow-x-hidden` : la vue qui glisse en place (24 px) faisait apparaître une barre horizontale
-        className="min-h-0 overflow-x-hidden overflow-y-auto pr-1 pb-8"
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-1 pb-16"
         data-nav-group={page ? "settings-page" : "settings-tiles"}
         data-nav-contain="up down"
         data-nav-left={`[data-settings-rail="${railKey}"]`}
@@ -230,7 +238,9 @@ export function SettingsScreen({ category }: { category?: string } = {}) {
           ) : (
             <>
               <PageHeader icon={currentTab.icon} title={currentTab.label} hint={currentTab.hint} reduced={reduced} />
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-4 px-1" data-nav-group="settings-tile-grid">
+              {/* onglet Console : l'état de l'appareil en direct, chaque pastille ouvre sa page */}
+              {tab === "console" && <ConsoleStrip onOpen={(id) => (visible(id) ? openPage(id) : undefined)} />}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3.5 px-1" data-nav-group="settings-tile-grid">
                 {pagesOf(tab).map((c) => (
                   <Tile key={c.id} category={c} onOpen={() => openPage(c.id)} />
                 ))}
@@ -239,6 +249,8 @@ export function SettingsScreen({ category }: { category?: string } = {}) {
           )}
         </motion.div>
       </section>
+      <SettingsHelp scope={mainRef} />
+      </div>
     </div>
   );
 }
@@ -248,7 +260,7 @@ function pageHint(c: SettingsCategory): string {
   return c.id === "remoteplay" && !capabilities().remotePlayHost ? "Rejoindre la partie d'un ami sur un PC iBox" : c.hint;
 }
 
-/** Entrée du rail : un onglet (gros, avec sa phrase) ou une page de l'onglet ouvert. */
+/** Entrée du rail : un onglet (gros ; sa phrase en info-bulle) ou une page de l'onglet ouvert. */
 function RailItem({ id, icon, label, sub, big, active, reduced, onChoose }: {
   id: string;
   icon: SettingsCategory["icon"];
@@ -266,6 +278,7 @@ function RailItem({ id, icon, label, sub, big, active, reduced, onChoose }: {
       data-settings-rail={id}
       aria-current={active ? "page" : undefined}
       onClick={onChoose}
+      title={sub}
       // à la manette, passer sur une entrée l'affiche (comme les anciens Paramètres)
       onFocus={() => document.documentElement.dataset.input !== "pointer" && onChoose()}
       className={`ibox-focusable relative flex w-full items-center gap-3 rounded-full px-1.5 text-left [--ring-radius:999px] ${big ? "mt-1.5 py-2" : "py-1.5"}`}
@@ -285,31 +298,34 @@ function RailItem({ id, icon, label, sub, big, active, reduced, onChoose }: {
       </span>
       <span className="relative min-w-0">
         <span className={`block font-bold transition-colors duration-200 ${big ? "text-[1.05rem]" : "text-[0.98rem]"} ${active ? "text-ink" : "text-ink-soft"}`}>{label}</span>
-        {sub && <span className="block truncate text-[0.76rem] font-semibold text-ink-soft">{sub}</span>}
       </span>
     </button>
   );
 }
 
-/** Tuile d'une page : son icône, son nom, sa phrase. A ou un clic l'ouvre. */
+/**
+ * Tuile d'une page : son icône et son nom, sur une ligne (moins de mots : sa phrase n'est plus
+ * écrite dessous, elle passe dans la ligne d'aide quand la tuile est choisie). A ou un clic l'ouvre.
+ */
 function Tile({ category: c, onOpen }: { category: SettingsCategory; onOpen: () => void }) {
   return (
     <button
       data-focusable
       data-settings-tile={c.id}
+      data-note-host=""
       onClick={onOpen}
-      className="ibox-focusable ibox-lift flex min-h-[8.5rem] flex-col gap-2.5 rounded-[1.6rem] bg-white p-5 text-left [--ring-radius:1.6rem] shadow-[0_6px_0_light-dark(color-mix(in_srgb,var(--key-line)_8%,transparent),rgba(0,0,0,0.3))]"
+      className="ibox-focusable ibox-lift flex min-h-[4.6rem] items-center gap-3.5 rounded-[1.6rem] bg-white px-4 py-3 text-left [--ring-radius:1.6rem] shadow-[0_6px_0_light-dark(color-mix(in_srgb,var(--key-line)_8%,transparent),rgba(0,0,0,0.3))]"
     >
-      <span className="grid size-12 place-items-center rounded-full bg-cream-deep text-ink">
+      <span className="grid size-12 shrink-0 place-items-center rounded-full bg-cream-deep text-ink">
         <Icon name={c.icon} size="1.35em" />
       </span>
       <span className="font-display text-[1.2rem] leading-tight font-semibold text-ink">{c.label}</span>
-      <span className="text-[0.84rem] font-semibold text-ink-soft">{pageHint(c)}</span>
+      <span className="ibox-note">{pageHint(c)}</span>
     </button>
   );
 }
 
-/** En-tête : l'icône dans un bonbon blanc, le titre et une phrase ; sur une page, le chemin « Onglet › ». */
+/** En-tête : l'icône dans un bonbon blanc et le titre ; sur une page, le chemin « Onglet › ». */
 function PageHeader({ icon, title, hint, crumb, onCrumb, reduced }: {
   icon: SettingsCategory["icon"];
   title: string;
@@ -336,8 +352,8 @@ function PageHeader({ icon, title, hint, crumb, onCrumb, reduced }: {
             {`Paramètres › ${crumb}`}
           </button>
         )}
-        <h1 className="font-display text-[2rem] leading-tight font-semibold text-ink">{title}</h1>
-        <p className="mt-0.5 text-[0.95rem] font-semibold text-ink-soft">{hint}</p>
+        {/* moins de mots : la phrase de l'en-tête n'est plus écrite, elle reste en info-bulle */}
+        <h1 title={hint || undefined} className="font-display text-[2rem] leading-tight font-semibold text-ink">{title}</h1>
       </div>
     </div>
   );

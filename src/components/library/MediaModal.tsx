@@ -13,6 +13,7 @@ import { CoverImage } from "@/components/game/CoverImage";
 import { isDefaultBand, pcStores, PC_BAND_STORES, PC_STORE_NAMES, type PcBand, type PcBandMedia } from "@/domain/pcBand";
 import { humanError } from "@/services/humanError";
 
+// le scan complet (dos, tranche et face d'un seul tenant) n'a plus d'onglet : presque aucune source n'en a (1.0.65)
 const KINDS: { value: MediaKind; label: string }[] = [
   { value: "front", label: "Jaquette" },
   { value: "title", label: "Écran-titre" },
@@ -20,7 +21,6 @@ const KINDS: { value: MediaKind; label: string }[] = [
   { value: "hero", label: "Fond" },
   { value: "back", label: "Dos" },
   { value: "spine", label: "Tranche" },
-  { value: "full", label: "Scan complet" },
   { value: "disc", label: "Disque" },
 ];
 

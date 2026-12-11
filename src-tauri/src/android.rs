@@ -59,6 +59,8 @@ pub struct Browse {
     pub folders: Vec<FolderEntry>,
     /// Fichiers de jeu reconnus (extensions d'iBox) directement dans ce dossier.
     pub games: usize,
+    /// Fichiers à choisir (sélecteur de fichier : extensions demandées), triés ; vide pour un dossier.
+    pub files: Vec<FolderEntry>,
     /// Volumes (à la racine seulement) : nom affiché, chemin, amovible.
     pub volumes: Vec<tauri_plugin_ibox_android::Volume>,
 }
@@ -84,6 +86,26 @@ pub fn list_dir(dir: &Path) -> std::io::Result<(Vec<FolderEntry>, usize)> {
     Ok((folders, games))
 }
 
+/// Fichiers visibles du dossier dont l'extension est dans `exts` (sans le point, casse ignorée ;
+/// `*` : tous les fichiers, pour un fichier de sauvegarde), triés sans tenir compte de la casse.
+/// Pur : testé sous Windows.
+pub fn list_files(dir: &Path, exts: &[String]) -> std::io::Result<Vec<FolderEntry>> {
+    let mut files = Vec::new();
+    for e in std::fs::read_dir(dir)?.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let path = e.path();
+        if name.starts_with('.') || !path.is_file() {
+            continue;
+        }
+        let ext = path.extension().and_then(|x| x.to_str()).unwrap_or("");
+        if exts.iter().any(|x| x == "*" || x.trim_start_matches('.').eq_ignore_ascii_case(ext)) {
+            files.push(FolderEntry { name, path: path.to_string_lossy().to_string() });
+        }
+    }
+    files.sort_by_key(|f| f.name.to_lowercase());
+    Ok(files)
+}
+
 /// Parent d'un dossier, ou None s'il est la racine d'un volume.
 pub fn parent_in(dir: &Path, roots: &[String]) -> Option<String> {
     if roots.iter().any(|r| Path::new(r) == dir) {
@@ -92,18 +114,24 @@ pub fn parent_in(dir: &Path, roots: &[String]) -> Option<String> {
     dir.parent().map(|p| p.to_string_lossy().to_string())
 }
 
-/// Parcours des dossiers (accès à tous les fichiers) : volumes, puis dossiers.
+/// Parcours des dossiers (accès à tous les fichiers) : volumes, puis dossiers. `exts` : sélecteur de
+/// fichier, les fichiers de ces extensions sont listés aussi. `root` : dossier hors des volumes
+/// (données d'iBox, sauvegardes) traité comme une racine : on n'en remonte pas.
 #[tauri::command]
-pub async fn android_browse(app: AppHandle, path: Option<String>) -> Result<Browse, String> {
+pub async fn android_browse(app: AppHandle, path: Option<String>, exts: Option<Vec<String>>, root: Option<String>) -> Result<Browse, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let volumes: Vec<_> = app.ibox_android().storage_status().map_err(|e| e.to_string())?.volumes.into_iter().filter(|v| v.mounted).collect();
         let Some(path) = path else {
-            return Ok(Browse { path: None, parent: None, folders: Vec::new(), games: 0, volumes });
+            return Ok(Browse { path: None, parent: None, folders: Vec::new(), games: 0, files: Vec::new(), volumes });
         };
         let dir = PathBuf::from(&path);
         let (folders, games) = list_dir(&dir).map_err(|e| format!("Dossier illisible : {path} ({e})"))?;
-        let roots: Vec<String> = volumes.iter().map(|v| v.path.clone()).collect();
-        Ok(Browse { parent: parent_in(&dir, &roots), path: Some(path), folders, games, volumes: Vec::new() })
+        let files = match &exts {
+            Some(exts) => list_files(&dir, exts).map_err(|e| format!("Dossier illisible : {path} ({e})"))?,
+            None => Vec::new(),
+        };
+        let roots: Vec<String> = volumes.iter().map(|v| v.path.clone()).chain(root).collect();
+        Ok(Browse { parent: parent_in(&dir, &roots), path: Some(path), folders, games, files, volumes: Vec::new() })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -125,6 +153,20 @@ mod tests {
         assert_eq!(folders.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["gba", "PSP", "snes"]);
         assert_eq!(games, 1);
         assert!(list_dir(&t.path().join("absent")).is_err());
+    }
+
+    #[test]
+    fn fichiers_choisis_par_extension() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir(t.path().join("dossier.ibxhome")).unwrap();
+        for f in ["Salon.IBXHOME", "accueil.ibxhome", ".cache.ibxhome", "image.png", "notes.txt"] {
+            std::fs::write(t.path().join(f), b"x").unwrap();
+        }
+        let names = |exts: &[&str]| list_files(t.path(), &exts.iter().map(|e| e.to_string()).collect::<Vec<_>>()).unwrap().into_iter().map(|f| f.name).collect::<Vec<_>>();
+        assert_eq!(names(&["ibxhome"]), ["accueil.ibxhome", "Salon.IBXHOME"]);
+        assert_eq!(names(&[".png", "jpg"]), ["image.png"]);
+        assert!(names(&[]).is_empty());
+        assert_eq!(names(&["*"]), ["accueil.ibxhome", "image.png", "notes.txt", "Salon.IBXHOME"]);
     }
 
     #[test]

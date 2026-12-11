@@ -20,12 +20,48 @@ export type TileType =
   | "game" // un jeu seul
   | "consoles" // la rangée des consoles
   | "title" // une ligne de texte
-  | "spacer"; // un espace vide
+  | "spacer" // un espace vide
+  | "app" // une application installée (Android) : son icône dans le cadre d'iBox
+  | "system" // un raccourci du système (Android) : Paramètres, navigateur, Discord… (`services/homeShortcuts.ts`)
+  | "platform"; // une console ou un émulateur, avec son image (`components/home/PlatformTile.tsx`)
+
+/**
+ * Raccourcis du système (case « system »), dessinés par `components/ui/TileArt.tsx` (`AppTileId`
+ * sans « app ») ; ce qu'ils ouvrent : `services/homeShortcuts.ts`.
+ */
+export const SYSTEM_TILES = [
+  "discord", "browser", "settings", "quick", "maker", "music", "gallery", "files", "video", "pcStream", "store",
+] as const;
+export type SystemTileId = (typeof SYSTEM_TILES)[number];
+export const isSystemTileId = (v: unknown): v is SystemTileId => typeof v === "string" && (SYSTEM_TILES as readonly string[]).includes(v);
+
+/**
+ * Chemin d'un logiciel du PC pour une case Application : absolu (Windows `C:\…` ou Linux `/…`),
+ * 1024 caractères au plus, d'une extension que le natif sait ouvrir (`pc/apps.rs`).
+ */
+export const PC_APP_PATH = /^(?:[A-Za-z]:\\|\/)[^\n\r\0]{1,1020}\.(?:lnk|url|exe|desktop|appimage)$/i;
+
+/** Ce qui rend une case Application unique : le paquet Android ou le chemin du logiciel. */
+export const appKey = (c: Pick<TileConfig, "pkg" | "path"> | undefined): string | undefined => c?.pkg ?? c?.path;
+
+/** Nom de paquet Android plausible (`com.exemple.jeu`). */
+export const PACKAGE = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/;
 
 export type TileSize = "S" | "M" | "L" | "XL";
 
-/** Apparence d'une case jeu : jaquette, logo, illustration, ou image choisie. */
-export type GameVisual = "cover" | "jacket" | "logo" | "hero" | "image";
+/**
+ * Apparence d'une case jeu : jaquette, carte (fond et logo, comme une collection), icône, ou image
+ * choisie. « logo » et « hero » : apparences d'avant 1.0.65, toujours lues (une carte sans fond ou sans logo).
+ */
+export type GameVisual = "cover" | "jacket" | "card" | "icon" | "logo" | "hero" | "image";
+export const GAME_VISUALS: GameVisual[] = ["cover", "jacket", "card", "icon", "logo", "hero", "image"];
+
+/**
+ * Image de la personnalisation d'une case Jeu : une adresse https (catalogue d'illustrations, autres
+ * sources) ou un mot-clé (`TileArt`). Les images du PC passent par l'apparence « Image ».
+ */
+export const isTileArt = (v: unknown, words: readonly string[] = []): v is string =>
+  typeof v === "string" && (words.includes(v) || (v.length < 2048 && /^https:\/\/[^\s"']+$/.test(v)));
 
 export interface TileConfig {
   collectionId?: number;
@@ -34,12 +70,40 @@ export interface TileConfig {
   /** image choisie pour une case jeu : adresse, ou image du PC en data URL (1,5 Mo au plus) */
   image?: string;
   showName?: boolean;
+  /** case Jeu, carte : fond (adresse, image du PC réduite ; « color » : couleur de la console ; absent : illustration du jeu) */
+  bg?: string;
+  /** case Jeu, carte : logo (adresse, image du PC réduite ; « none » : sans logo ; absent : logo du jeu) */
+  logo?: string;
+  /** case Jeu, carte : taille du logo */
+  logoSize?: ImageScale;
+  /** case Jeu, icône : adresse de l'icône choisie */
+  icon?: string;
+  /** case Jeu, jaquette : autre jaquette choisie (absent : celle du jeu) */
+  jacket?: string;
+  /**
+   * case Jeu venue d'un accueil partagé dont le jeu n'est pas ici : sa jaquette, jointe par l'auteur
+   * (petit JPEG en data URL), montrée éteinte jusqu'à ce que le jeu soit ajouté.
+   */
+  cover?: string;
   text?: string;
   /**
    * case Média : taille de l'image dans la case (Petit, Moyen, Grand), la case restant à sa place.
    * Absente (dispositions d'avant) : la taille choisie à la création de la décoration (`decorSize`).
    */
   scale?: ImageScale;
+  /** case Application : nom du paquet Android et nom affiché (gardé pour l'application absente) */
+  pkg?: string;
+  /**
+   * case Application sur PC : raccourci du menu Démarrer (`.lnk`, `.url`), programme (`.exe`) ou
+   * application du bureau Linux (`.desktop`, `.AppImage`), au chemin absolu (`src-tauri/src/pc/apps.rs`)
+   */
+  path?: string;
+  label?: string;
+  /** case Système : le raccourci */
+  system?: SystemTileId;
+  /** case Console : la console iBox (`PLATFORMS`), ou l'émulateur (Windows, Linux) */
+  platformId?: string;
+  emulatorId?: number;
 }
 
 export type ImageScale = "s" | "m" | "l";
@@ -178,6 +242,10 @@ export const TILE_SIZES: Record<TileType, Partial<Record<TileSize, [number, numb
   consoles: { XL: [12, 3] },
   title: { XL: [12, 1] },
   spacer: { S: [2, 3], M: [3, 4], L: [4, 6] },
+  // une icône carrée, comme un jeu : Petit par défaut
+  app: { S: [2, 3], M: [3, 4] },
+  system: { S: [2, 3], M: [3, 4] },
+  platform: { S: [2, 3], M: [3, 4], L: [4, 6] },
 };
 
 export const TILE_TYPES = Object.keys(TILE_SIZES) as TileType[];
@@ -347,8 +415,30 @@ export function migrateBlocks(blocks: HomeBlock[], collections: CollectionRef[])
 
 /** Image du PC gardée dans la disposition : ~1,1 Mo de fichier une fois en base64. */
 export const MAX_IMAGE = 1_500_000;
+/** Jaquette d'une case Jeu absente (`TileConfig.cover`) : petite image embarquée, jamais une adresse. */
+export const MAX_COVER = 120_000;
+export const COVER = /^data:image\/(jpeg|png|webp);base64,[a-z0-9+/=]+$/i;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+/** Fond ou logo d'une case Jeu venu du PC : réduit à l'import (`fitPcImage`), gardé dans la disposition. */
+export const MAX_TILE_ART = 700_000;
+const PC_ART = /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i;
+const isPcArt = (v: unknown): v is string => typeof v === "string" && v.length < MAX_TILE_ART && PC_ART.test(v);
+
+/**
+ * Personnalisation d'une case Jeu (carte, icône, autre jaquette), commune à la disposition et au
+ * partage. `pc` : fond et logo du PC acceptés (disposition) ; un accueil partagé ne les emporte pas.
+ */
+export function cleanGameArt(raw: Record<string, unknown>, pc = false): Pick<TileConfig, "bg" | "logo" | "logoSize" | "icon" | "jacket"> {
+  const c: Pick<TileConfig, "bg" | "logo" | "logoSize" | "icon" | "jacket"> = {};
+  if (isTileArt(raw.bg, ["color"]) || (pc && isPcArt(raw.bg))) c.bg = raw.bg;
+  if (isTileArt(raw.logo, ["none"]) || (pc && isPcArt(raw.logo))) c.logo = raw.logo;
+  if (raw.logoSize === "s" || raw.logoSize === "m" || raw.logoSize === "l") c.logoSize = raw.logoSize;
+  if (isTileArt(raw.icon)) c.icon = raw.icon;
+  if (isTileArt(raw.jacket)) c.jacket = raw.jacket;
+  return c;
+}
 
 function cleanConfig(type: TileType, raw: unknown): TileConfig | undefined {
   if (!isObject(raw)) return undefined;
@@ -357,11 +447,28 @@ function cleanConfig(type: TileType, raw: unknown): TileConfig | undefined {
   if (type === "image" && (raw.scale === "s" || raw.scale === "m" || raw.scale === "l")) c.scale = raw.scale;
   if (type === "game") {
     if (typeof raw.gameId === "string") c.gameId = raw.gameId;
-    if (raw.visual === "cover" || raw.visual === "jacket" || raw.visual === "logo" || raw.visual === "hero" || raw.visual === "image") c.visual = raw.visual;
+    if (GAME_VISUALS.includes(raw.visual as GameVisual)) c.visual = raw.visual as GameVisual;
+    Object.assign(c, cleanGameArt(raw, true));
     if (typeof raw.image === "string" && raw.image.length < MAX_IMAGE) c.image = raw.image;
     if (typeof raw.showName === "boolean") c.showName = raw.showName;
+    if (typeof raw.cover === "string" && raw.cover.length < MAX_COVER && COVER.test(raw.cover)) c.cover = raw.cover;
   }
   if (type === "title" && typeof raw.text === "string") c.text = raw.text.slice(0, 60);
+  if (type === "app") {
+    if (typeof raw.pkg === "string" && raw.pkg.length <= 255 && PACKAGE.test(raw.pkg)) c.pkg = raw.pkg;
+    else if (typeof raw.path === "string" && PC_APP_PATH.test(raw.path)) c.path = raw.path;
+    if ((c.pkg || c.path) && typeof raw.label === "string" && raw.label.trim()) c.label = raw.label.trim().slice(0, 80);
+    // logo choisi (catalogue d'illustrations) : une adresse https seulement
+    if ((c.pkg || c.path) && typeof raw.image === "string" && raw.image.length < 2048 && /^https:\/\/[^\s"']+$/.test(raw.image)) c.image = raw.image;
+  }
+  if (type === "system" && isSystemTileId(raw.system)) c.system = raw.system;
+  if (type === "platform") {
+    if (typeof raw.platformId === "string" && /^[a-z0-9_-]{1,40}$/.test(raw.platformId)) c.platformId = raw.platformId;
+    else if (typeof raw.emulatorId === "number" && Number.isInteger(raw.emulatorId)) c.emulatorId = raw.emulatorId;
+    if (typeof raw.image === "string" && raw.image.length < MAX_IMAGE) c.image = raw.image;
+    if (typeof raw.showName === "boolean") c.showName = raw.showName;
+    if (typeof raw.label === "string" && raw.label.trim()) c.label = raw.label.trim().slice(0, 80);
+  }
   return Object.keys(c).length ? c : undefined;
 }
 
@@ -379,6 +486,7 @@ export function normalizeLayout(saved: unknown, collections: CollectionRef[], bl
   const seenIds = new Set<string>();
   const seenSingles = new Set<TileType>();
   const seenCollections = new Set<number>();
+  const seenShortcuts = new Set<string>();
   const tiles: Tile[] = [];
   for (const raw of saved.tiles as unknown[]) {
     if (!isObject(raw) || typeof raw.type !== "string" || !(raw.type in TILE_SIZES)) continue;
@@ -392,6 +500,12 @@ export function normalizeLayout(saved: unknown, collections: CollectionRef[], bl
       type = decor.get(id) ? "image" : "collection";
     }
     if (type === "game" && !config?.gameId) continue;
+    // une application ou un raccourci n'a qu'une case
+    if (type === "app" || type === "system") {
+      const key = type === "app" ? appKey(config) : config?.system;
+      if (!key || seenShortcuts.has(`${type}:${key}`)) continue;
+      seenShortcuts.add(`${type}:${key}`);
+    }
     if (SINGLE.has(type)) {
       if (seenSingles.has(type)) continue;
       seenSingles.add(type);
@@ -701,6 +815,19 @@ export function channelTiles(layout: HomeLayout): Tile[] {
   const ordered = (layout.channels ?? []).map((id) => byId.get(id)).filter((t): t is Tile => !!t);
   const seen = new Set(ordered.map((t) => t.id));
   return [...ordered, ...list.filter((t) => !seen.has(t.id))];
+}
+
+/** Case Application ou Système (Android) : elle ouvre autre chose qu'iBox. */
+export const isShortcutTile = (t: Pick<Tile, "type">): boolean => t.type === "app" || t.type === "system";
+
+/** Applications et raccourcis déjà sur l'accueil (`app:<paquet>`, `system:<id>`), pour ne pas les proposer deux fois. */
+export function shortcutKeys(layout: HomeLayout): Set<string> {
+  const out = new Set<string>();
+  for (const t of layout.tiles) {
+    if (t.type === "app" && appKey(t.config)) out.add(`app:${appKey(t.config)}`);
+    if (t.type === "system" && t.config?.system) out.add(`system:${t.config.system}`);
+  }
+  return out;
 }
 
 /** Pose la chaîne `id` à la place `to` (bornée) ; même disposition (même objet) si rien ne bouge. */

@@ -162,7 +162,7 @@ fn fill(value: &str, ctx: &Context) -> String {
     let rom = ctx.rom.to_string_lossy();
     let dir = ctx.rom.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
     let base = ctx.rom.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-    value
+    let filled = value
         .replace("%ROMSAF%", ctx.saf.or(ctx.provider).unwrap_or(&rom))
         .replace("%ROMPROVIDER%", ctx.provider.or(ctx.saf).unwrap_or(&rom))
         .replace("%ROMRAW%", &rom)
@@ -171,7 +171,17 @@ fn fill(value: &str, ctx: &Context) -> String {
         .replace("%BASENAME%", &base)
         .replace("%EXTERNALDATA%", "/storage/emulated/0")
         .replace("%INTERNALDATA%", "/data/data")
-        .replace("%ANDROIDPACKAGE%", ctx.package)
+        .replace("%ANDROIDPACKAGE%", ctx.package);
+    inject(filled, &dir)
+}
+
+/// `%INJECT%=fichier` (ES-DE) : contenu du fichier voisin du jeu (identifiant d'un jeu Vita ou PS3 rangé
+/// dans `Jeu.psvita`), rien s'il manque.
+fn inject(value: String, dir: &str) -> String {
+    let Some(at) = value.find("%INJECT%=") else { return value };
+    let name = &value[at + "%INJECT%=".len()..];
+    let content = std::fs::read_to_string(Path::new(dir).join(name)).map(|s| s.lines().next().unwrap_or("").trim().to_string()).unwrap_or_default();
+    format!("{}{content}", &value[..at])
 }
 
 /// Intent complet pour une activité installée (`component` : « paquet/activité »).
@@ -274,6 +284,12 @@ pub fn choose(platform: &str, installed: &HashSet<String>, preferred: Option<&st
         .cloned()
 }
 
+/// Émulateur d'un jeu : celui choisi pour ce jeu s'il est installé, sinon la règle de la
+/// console (`choose`).
+pub fn choose_for_game(platform: &str, installed: &HashSet<String>, game: Option<&str>, console: Option<&str>) -> Option<Choice> {
+    game.and_then(|g| options(platform, installed).into_iter().find(|c| c.label == g && c.component.is_some())).or_else(|| choose(platform, installed, console))
+}
+
 /// Message quand rien n'est installé : les émulateurs proposés par ES-DE pour la console.
 pub fn missing_message(platform: &str, platform_name: &str) -> String {
     let mut names: Vec<String> = Vec::new();
@@ -318,6 +334,27 @@ pub fn save_choices(path: &Path, choices: &Choices) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
+mod game_choice_tests {
+    use super::*;
+
+    #[test]
+    fn emulateur_choisi_pour_un_jeu() {
+        let t = table();
+        let ds = &t.platforms["ds"];
+        let standalone = ds.iter().find(|c| c.label == "melonDS (Standalone)").unwrap();
+        let ra = ds.iter().find(|c| c.label == "melonDS DS").unwrap();
+        let comp = |c: &Command| t.emulators[&parse(&c.command).unwrap().emulator][0].clone();
+        let installed: HashSet<String> = [comp(standalone), comp(ra)].into_iter().collect();
+        // rien de choisi : l'autonome d'abord
+        assert_eq!(choose_for_game("ds", &installed, None, None).unwrap().label, "melonDS (Standalone)");
+        // choix du jeu avant celui de la console
+        assert_eq!(choose_for_game("ds", &installed, Some("melonDS DS"), Some("melonDS (Standalone)")).unwrap().label, "melonDS DS");
+        // choix du jeu désinstallé : règle de la console
+        assert_eq!(choose_for_game("ds", &installed, Some("DraStic (Standalone)"), Some("melonDS DS")).unwrap().label, "melonDS DS");
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -326,10 +363,23 @@ mod tests {
     }
 
     #[test]
+    fn contenu_injecte_depuis_le_fichier_voisin() {
+        let dir = std::env::temp_dir().join(format!("ibox-inject-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Jeu.psvita"), "PCSB00245\n").unwrap();
+        let rom = dir.join("Jeu.psvita");
+        let ctx = Context { rom: &rom, package: "org.vita3k.emulator", saf: None, provider: None };
+        assert_eq!(fill("-r,%INJECT%=%BASENAME%.psvita", &ctx), "-r,PCSB00245");
+        let other = dir.join("Autre.psvita");
+        assert_eq!(fill("-r,%INJECT%=%BASENAME%.psvita", &Context { rom: &other, ..ctx }), "-r,");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn table_lue_et_complete() {
         let t = table();
         assert!(t.source.contains("ES-DE"));
-        for id in ["gamecube", "wii", "ds", "3ds", "ps1", "ps2", "psp", "snes", "gba", "dreamcast", "n64"] {
+        for id in ["gamecube", "wii", "ds", "3ds", "ps1", "ps2", "psp", "snes", "gba", "dreamcast", "n64", "arcade", "vita", "ps4", "pc"] {
             assert!(!t.platforms[id].is_empty(), "{id}");
         }
         // toutes les commandes se découpent et visent un émulateur connu

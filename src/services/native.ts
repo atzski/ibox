@@ -36,7 +36,8 @@ export async function quitApp(): Promise<void> {
 
 /** Plein écran de la fenêtre (sans effet dans un navigateur). */
 export async function setFullscreen(on: boolean): Promise<void> {
-  if (!isTauri()) return;
+  // version d'essai Android sur PC : la fenêtre garde la taille de l'écran simulé (src/essai/sim.ts)
+  if (!isTauri() || import.meta.env.VITE_IBOX_ESSAI === "1") return;
   try {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     const win = getCurrentWindow();

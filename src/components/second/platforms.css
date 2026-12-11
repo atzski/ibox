@@ -1,0 +1,216 @@
+/* iBox Platforms sur l'écran du bas (deux écrans, docs/ANDROID.md §54).
+   Animations en transform et opacity seulement (120 Hz). */
+
+.ibx2p {
+  --pf-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  color: var(--ibox-ink);
+}
+.ibx2p-halo {
+  position: absolute;
+  inset: -20% -10% 30%;
+  z-index: -1;
+  background: radial-gradient(ellipse 60% 55% at 50% 0%, var(--pf-glow), transparent 70%);
+  opacity: 0.28;
+  transition: opacity 0.5s var(--pf-ease);
+}
+.ibx2p.is-detail .ibx2p-halo { opacity: 0.4; }
+
+/* la croix est en bas : un fil de lumière du côté de la charnière */
+.ibx2p-hand {
+  position: absolute;
+  top: 0;
+  left: 12%;
+  right: 12%;
+  height: 3px;
+  border-radius: 3px;
+  z-index: 30;
+  background: linear-gradient(90deg, transparent, var(--pf-accent), transparent);
+  opacity: 0;
+  transform: scaleX(0.4);
+  transition: opacity 0.35s var(--pf-ease), transform 0.45s var(--pf-ease);
+  pointer-events: none;
+}
+.ibx2p-hand.is-on { opacity: 1; transform: none; }
+
+/* deux vues l'une sur l'autre : la frise descend, les infos montent */
+.ibx2p-view {
+  position: absolute;
+  inset: 0;
+  transition: transform 0.5s var(--pf-ease), opacity 0.35s var(--pf-ease);
+  will-change: transform, opacity;
+}
+.ibx2p.is-detail .ibx2p-timeline { transform: translateY(3.75rem); opacity: 0; pointer-events: none; }
+.ibx2p-infos { transform: translateY(3.75rem); opacity: 0; pointer-events: none; }
+.ibx2p.is-detail .ibx2p-infos { transform: none; opacity: 1; pointer-events: auto; }
+
+/* ——— frise ——— */
+.ibx2p-filters {
+  display: flex;
+  gap: 0.9rem;
+  padding: 1.88rem 2.25rem 0.38rem;
+  overflow-x: auto;
+  scroll-padding-inline: 2.25rem;
+}
+.ibx2p-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3.6rem;
+  padding: 0 1.5rem;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 1.27rem;
+  color: var(--ibox-ink-soft);
+  background: color-mix(in oklab, var(--ibox-white) 55%, transparent);
+  transition: transform 0.2s var(--pf-ease);
+}
+.ibx2p-chip[aria-pressed="true"] { background: var(--ibox-ink); color: var(--ibox-cream); }
+.ibx2p-chip.is-pad,
+.ibx2p-btn.is-pad { outline: 3px solid var(--pf-accent); outline-offset: 3px; transform: scale(1.04); }
+
+.ibx2p-decade {
+  position: absolute;
+  left: 2.1rem;
+  top: 7.5rem;
+  font-family: var(--font-display);
+  font-size: 9.3rem;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: transparent;
+  -webkit-text-stroke: 1.5px color-mix(in oklab, var(--ibox-ink) 16%, transparent);
+  pointer-events: none;
+}
+
+.ibx2p-track { position: absolute; left: 0; right: 0; top: 52%; height: 15.75rem; transform: translateY(-50%); }
+.ibx2p-line { position: absolute; left: 0; right: 0; top: 11.02rem; height: 1px; background: color-mix(in oklab, var(--ibox-ink) 14%, transparent); }
+.ibx2p-cursor {
+  /* ni plaque ni contour derrière la console choisie (demande de atzski, 11/12) :
+     une lumière sans bord, à la couleur de la console */
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 14rem;
+  margin-left: -7rem;
+  height: 100%;
+  background: radial-gradient(ellipse 50% 42% at 50% 42%, color-mix(in oklab, var(--pf-accent) 22%, transparent), transparent 72%);
+  pointer-events: none;
+}
+.ibx2p-rail {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 100%;
+  display: flex;
+  gap: 3.3rem;
+  transition: transform 0.45s var(--pf-ease);
+  will-change: transform;
+}
+.ibx2p-item {
+  position: relative;
+  flex: none;
+  width: 8.4rem;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 0.75rem;
+}
+.ibx2p-photo { height: 5.7rem; width: 7.8rem; display: flex; align-items: flex-end; justify-content: center; transition: transform 0.4s var(--pf-ease); transform-origin: 50% 100%; }
+.ibx2p-photo img { max-width: 100%; max-height: 100%; object-fit: contain; opacity: 0.55; transition: opacity 0.3s; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.25)); }
+.ibx2p-dot { position: absolute; top: 10.65rem; width: 0.68rem; height: 0.68rem; border-radius: 50%; background: color-mix(in oklab, var(--ibox-ink) 30%, transparent); transition: transform 0.35s var(--pf-ease); }
+.ibx2p-year { margin-top: 1.95rem; font-size: 1.08rem; font-weight: 800; color: var(--ibox-ink-faint); }
+.ibx2p-name { font-size: 1.17rem; font-weight: 800; color: var(--ibox-ink-soft); white-space: nowrap; }
+.ibx2p-era { position: absolute; top: 0.45rem; left: 0.3rem; font-size: 0.99rem; font-weight: 800; letter-spacing: 0.08em; color: var(--ibox-ink-faint); }
+.ibx2p-item.is-on .ibx2p-photo { transform: translateY(-1.35rem) scale(1.35); }
+.ibx2p-item.is-on img { opacity: 1; }
+.ibx2p-item.is-on .ibx2p-dot { background: var(--pf-accent); transform: scale(1.8); }
+.ibx2p-item.is-on .ibx2p-year { color: var(--ibox-ink); }
+.ibx2p-item.is-on .ibx2p-name { color: var(--ibox-ink); }
+
+.ibx2p-scrub { position: absolute; left: 2.4rem; right: 2.4rem; bottom: 2.4rem; height: 3.3rem; touch-action: none; cursor: pointer; }
+.ibx2p-scrub-track,
+.ibx2p-scrub-fill { position: absolute; left: 0; right: 0; top: 50%; height: 0.45rem; margin-top: -0.22rem; border-radius: 0.3rem; }
+.ibx2p-scrub-track { background: color-mix(in oklab, var(--ibox-ink) 12%, transparent); }
+.ibx2p-scrub-fill { background: var(--pf-accent); opacity: 0.8; transform-origin: 0 50%; transition: transform 0.45s var(--pf-ease); }
+.ibx2p-scrub-knob {
+  position: absolute;
+  top: 50%;
+  width: 1.8rem;
+  height: 1.8rem;
+  margin: -0.9rem 0 0 -0.9rem;
+  border-radius: 50%;
+  background: var(--ibox-white);
+  border: 3px solid var(--pf-accent);
+  box-shadow: var(--shadow-slab-sm);
+  transition: left 0.45s var(--pf-ease);
+}
+
+/* ——— infos ——— */
+.ibx2p-infos { padding: 2.1rem 2.4rem 1.5rem; overflow-y: auto; }
+.ibx2p-infos > * { transition: transform 0.5s var(--pf-ease), opacity 0.4s var(--pf-ease); }
+.ibx2p:not(.is-detail) .ibx2p-infos > * { transform: translateY(1.2rem); opacity: 0; }
+.ibx2p-infos > :nth-child(3) { transition-delay: 0.04s; }
+.ibx2p-infos > :nth-child(4) { transition-delay: 0.08s; }
+.ibx2p-infos > :nth-child(5) { transition-delay: 0.12s; }
+
+.ibx2p-back {
+  position: absolute;
+  top: 1.65rem;
+  right: 1.8rem;
+  width: 4.2rem;
+  height: 4.2rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--ibox-ink-soft);
+  background: color-mix(in oklab, var(--ibox-white) 55%, transparent);
+}
+.ibx2p-facts { display: flex; gap: 3.3rem; align-items: flex-end; padding-right: 5.25rem; }
+.ibx2p-fact b { display: block; font-family: var(--font-display); font-size: 3.45rem; line-height: 1; font-weight: 700; letter-spacing: -0.02em; }
+.ibx2p-fact span { display: block; margin-top: 0.45rem; font-size: 1.2rem; font-weight: 700; color: var(--ibox-ink-soft); }
+
+.ibx2p-card {
+  margin-top: 1.95rem;
+  padding: 1.65rem 1.88rem;
+  border-radius: 1.8rem;
+  background: color-mix(in oklab, var(--ibox-white) 60%, transparent);
+  box-shadow: var(--shadow-slab-sm);
+}
+.ibx2p-card-head { display: flex; align-items: center; gap: 1.05rem; flex-wrap: wrap; }
+/* pastille d'état à l'échelle de l'écran du bas */
+.ibx2p-card .ibx2p-pill { font-size: 1.15rem; padding: 0.3rem 0.9rem; gap: 0.5rem; }
+.ibx2p-card .ibx2p-pill > span { width: 0.6rem; height: 0.6rem; }
+.ibx2p-emu { font-family: var(--font-display); font-size: 2.03rem; font-weight: 700; }
+.ibx2p-ask { margin: 1.2rem 0 0; font-size: 1.3rem; font-weight: 700; color: var(--ibox-ink-soft); }
+.ibx2p-row { display: flex; gap: 1.12rem; flex-wrap: wrap; margin-top: 1.12rem; }
+.ibx2p-more { margin-top: 1.65rem; }
+.ibx2p-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.68rem;
+  min-height: 4.35rem;
+  padding: 0 2.1rem;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 1.42rem;
+  color: var(--ibox-ink);
+  background: color-mix(in oklab, var(--ibox-ink) 10%, transparent);
+  transition: transform 0.2s var(--pf-ease);
+}
+.ibx2p-btn.is-main { background: var(--ibox-ink); color: var(--ibox-cream); min-width: 9rem; justify-content: center; }
+.ibx2p-progress { margin-top: 1.35rem; height: 0.6rem; border-radius: 0.45rem; overflow: hidden; background: color-mix(in oklab, var(--ibox-ink) 12%, transparent); }
+.ibx2p-progress i { display: block; height: 100%; background: var(--pf-accent); transform-origin: 0 50%; transition: transform 0.3s linear; }
+.ibx2p-history { margin: 1.65rem 0 0; max-width: 48rem; font-size: 1.29rem; line-height: 1.5; font-weight: 600; color: var(--ibox-ink-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ibx2p *, .ibx2p { transition-duration: 0.01s !important; }
+}
+html[data-motion="reduced"] .ibx2p,
+html[data-motion="reduced"] .ibx2p * { transition-duration: 0.01s !important; }

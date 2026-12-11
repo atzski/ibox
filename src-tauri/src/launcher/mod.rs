@@ -12,6 +12,8 @@ pub mod detect;
 pub mod launch;
 pub mod profiles;
 pub mod repo;
+/// Réglages de RetroArch posés par `--appendconfig` et remis après la partie.
+pub mod retroarch_cfg;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LaunchError {

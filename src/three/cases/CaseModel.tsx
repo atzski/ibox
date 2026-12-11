@@ -10,8 +10,6 @@ import { RetroBox, TRAY_TRAVEL } from "./RetroBox";
 /** Manuel du jeu rangé dans le boîtier (carnet cliquable). */
 export interface CaseManual {
   texture: Texture;
-  /** Carnet pressé (boîtier ouvert) : le lecteur s'ouvre au relâchement. */
-  onPress: () => void;
   /** Lecteur ouvert : le carnet est sorti de ses clips. */
   out: boolean;
 }

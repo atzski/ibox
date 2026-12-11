@@ -2,6 +2,15 @@ import { defaultLang, tr } from "@/i18n";
 import { isTauri } from "./native";
 import { useSettings } from "./settings";
 import type { MediaRef } from "./metadata";
+import formats from "../../shared/platform-formats.json";
+
+/** Extensions de jeux de toutes les consoles, hors PC (sélecteur de fichiers d'Android). */
+export function gameFileExtensions(): string[] {
+  const all = Object.entries((formats as { platforms: Record<string, { extensions: string[] }> }).platforms)
+    .filter(([id]) => id !== "pc")
+    .flatMap(([, f]) => f.extensions.map((e) => e.replace(/^\./, "").toLowerCase()));
+  return [...new Set(all)];
+}
 
 /**
  * Commandes natives de la bibliothèque (Rust › library::commands).
@@ -188,6 +197,10 @@ export const nativeLibrary = {
   /** Sélecteur de fichier natif (« Ajouter un jeu ») : tous les fichiers, les formats de jeux sont trop nombreux pour un filtre. null si l'utilisateur annule. */
   async pickGameFile(title = tr("Choisir un jeu")): Promise<string | null> {
     if (!isTauri()) return null;
+    // Android : sélecteur d'iBox (vrai chemin lisible par Rust), limité aux formats des consoles
+    // (les programmes PC n'y ont pas de sens). docs/ANDROID.md §38
+    const android = await import("./android");
+    if (android.isAndroid()) return android.androidApi.pickFile({ title, exts: gameFileExtensions() });
     const { open } = await import("@tauri-apps/plugin-dialog");
     const picked = await open({ directory: false, multiple: false, title });
     return typeof picked === "string" ? picked : null;

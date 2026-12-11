@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PadProcessor, confirmButton, detectFamily, padLabels, type PadState } from "./gamepad";
+import { HOLD_HOME, HOLD_PANEL, PadProcessor, calibrateA, confirmButton, detectFamily, familyFor, padLabels, type PadState } from "./gamepad";
 
 const pad = (pressed: number[] = [], axes: number[] = [0, 0, 0, 0]): PadState => {
   const buttons = Array.from({ length: 17 }, (_, i) => pressed.includes(i));
@@ -23,7 +23,56 @@ describe("familles de manettes", () => {
   });
 });
 
+describe("manette intégrée des consoles Android (touches-manette.md §3.1)", () => {
+  const odin = "Odin Controller (Vendor: 2020 Product: 3001)";
+  it("est « handheld » quand elle est relayée sans nom connu, lettres sur les codes, A valide", () => {
+    expect(familyFor(odin, 100)).toBe("handheld");
+    expect(confirmButton("handheld", "auto")).toBe("south");
+    expect(padLabels("handheld", "auto")).toMatchObject({ confirm: "A", back: "B", quick: "X", options: "Y", tabPrev: "L1" });
+  });
+  it("firmware par position (réglage Xbox sur des boutons Nintendo) : lue comme Nintendo", () => {
+    expect(familyFor(odin, 100, "position")).toBe("nintendo");
+    expect(confirmButton(familyFor(odin, 100, "position"), "auto")).toBe("east");
+  });
+  it("ne touche ni une manette connue ni une manette du navigateur", () => {
+    expect(familyFor("Xbox Wireless Controller", 101, "position")).toBe("xbox");
+    expect(familyFor("8BitDo SN30", 0)).toBe("generic");
+  });
+  it("« B valide » inverse le bouton marqué A, quelle que soit la famille", () => {
+    expect(confirmButton("xbox", "swap")).toBe("east");
+    expect(confirmButton("nintendo", "swap")).toBe("south");
+    expect(padLabels("handheld", "swap")).toMatchObject({ confirm: "B", back: "A" });
+  });
+  it("« Appuyez sur A » : code reçu → réglages", () => {
+    // manette intégrée : le code dit si le firmware suit les lettres ou les positions
+    expect(calibrateA("handheld", 0, true)).toEqual({ padCodes: "label", gamepadConfirm: "auto" });
+    expect(calibrateA("handheld", 1, true)).toEqual({ padCodes: "position", gamepadConfirm: "auto" });
+    // manette connue : A là où iBox l'attend, sinon la position est imposée
+    expect(calibrateA("xbox", 0, false)).toEqual({ gamepadConfirm: "auto" });
+    expect(calibrateA("xbox", 1, false)).toEqual({ gamepadConfirm: "east" });
+    expect(calibrateA("nintendo", 1, false)).toEqual({ gamepadConfirm: "auto" });
+  });
+});
+
 describe("PadProcessor", () => {
+  it("B maintenu : retour à l'appui, puis l'accueil une seule fois", () => {
+    const p = new PadProcessor();
+    expect(p.update(pad([1]), "south", 0)).toEqual(["back"]);
+    expect(p.update(pad([1]), "south", HOLD_HOME - 10)).toEqual([]);
+    expect(p.update(pad([1]), "south", HOLD_HOME)).toEqual(["home"]);
+    expect(p.update(pad([1]), "south", HOLD_HOME * 3)).toEqual([]);
+    expect(p.update(pad([]), "south", HOLD_HOME * 3 + 16)).toEqual([]);
+    // un appui bref ne mène pas à l'accueil
+    expect(p.update(pad([1]), "south", 5000)).toEqual(["back"]);
+    expect(p.update(pad([]), "south", 5100)).toEqual([]);
+  });
+
+  it("B maintenu suit le bouton de retour (manette Nintendo : bouton du bas)", () => {
+    const p = new PadProcessor();
+    expect(p.update(pad([0]), "east", 0)).toEqual(["back"]);
+    expect(p.update(pad([0]), "east", HOLD_HOME)).toEqual(["home"]);
+  });
+
   it("déclenche une action à l'appui, pas en continu", () => {
     const p = new PadProcessor();
     expect(p.update(pad([0]), "south", 0)).toEqual(["confirm"]);
@@ -142,10 +191,37 @@ describe("commandes 0.1.65", () => {
     expect(seq.length).toBeGreaterThanOrEqual(3);
   });
 
-  it("Start, Select, bouton central et clics des sticks", () => {
+  it("Start et Select : un appui bref agit au relâchement", () => {
     const p = new PadProcessor();
-    expect(p.update(pad([9]), "south", 0)).toEqual(["menu"]);
-    expect(p.update(pad([8]), "south", 16)).toEqual(["search"]);
+    expect(p.update(pad([9]), "south", 0)).toEqual([]);
+    expect(p.update(pad([]), "south", 120)).toEqual(["menu"]);
+    expect(p.update(pad([8]), "south", 200)).toEqual([]);
+    expect(p.update(pad([]), "south", 320)).toEqual(["search"]);
+  });
+
+  it("Start maintenu : Notifications ; Select maintenu : Amis (une fois, rien au relâchement)", () => {
+    const p = new PadProcessor();
+    expect(p.update(pad([9]), "south", 1000)).toEqual([]);
+    expect(p.update(pad([9]), "south", 1000 + HOLD_PANEL - 10)).toEqual([]);
+    expect(p.update(pad([9]), "south", 1000 + HOLD_PANEL)).toEqual(["notifications"]);
+    expect(p.update(pad([9]), "south", 1000 + HOLD_PANEL * 3)).toEqual([]);
+    expect(p.update(pad([]), "south", 1000 + HOLD_PANEL * 3 + 16)).toEqual([]);
+    expect(p.update(pad([8]), "south", 5000)).toEqual([]);
+    expect(p.update(pad([8]), "south", 5000 + HOLD_PANEL)).toEqual(["friends"]);
+    expect(p.update(pad([]), "south", 5000 + HOLD_PANEL + 16)).toEqual([]);
+    // un nouvel appui bref redevient le menu
+    expect(p.update(pad([9]), "south", 9000)).toEqual([]);
+    expect(p.update(pad([]), "south", 9100)).toEqual(["menu"]);
+  });
+
+  it("Start maintenu n'interrompt pas les autres boutons", () => {
+    const p = new PadProcessor();
+    expect(p.update(pad([9]), "south", 0)).toEqual([]);
+    expect(p.update(pad([9, 0]), "south", 100)).toEqual(["confirm"]);
+  });
+
+  it("bouton central et clics des sticks", () => {
+    const p = new PadProcessor();
     expect(p.update(pad([16]), "south", 32)).toEqual(["home"]);
     expect(p.update(pad([10]), "south", 48)).toEqual(["first"]);
     expect(p.update(pad([11]), "south", 64)).toEqual(["last"]);

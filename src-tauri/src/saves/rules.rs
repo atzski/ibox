@@ -274,6 +274,9 @@ pub fn find(g: &GameInfo) -> Vec<SaveItem> {
         }
         _ => {}
     }
+    if cfg!(target_os = "android") {
+        android_places(&mut out, g, serial, &stem, &crate::android_emu_config::volume_roots());
+    }
     out.0
 }
 
@@ -641,6 +644,9 @@ fn retroarch(out: &mut Out, exe_dir: Option<&Path>, stem: &str) {
 /// Dossiers de sauvegarde de RetroArch (le premier qui existe reçoit une sauvegarde venue
 /// d'un autre appareil).
 pub fn retroarch_dirs(exe_dir: Option<&Path>) -> Vec<PathBuf> {
+    if cfg!(target_os = "android") {
+        return android_retroarch_dirs(&crate::android_emu_config::volume_roots());
+    }
     let mut configs: Vec<PathBuf> = exe_dir.map(|d| d.join("retroarch.cfg")).into_iter().collect();
     if let Some(a) = std::env::var_os("APPDATA") {
         configs.push(PathBuf::from(a).join("RetroArch").join("retroarch.cfg"));
@@ -670,10 +676,15 @@ pub fn retroarch_dirs(exe_dir: Option<&Path>) -> Vec<PathBuf> {
 
 fn dolphin(out: &mut Out, g: &GameInfo, serial: &str, exe_dir: Option<&Path>, docs: Option<&Path>) {
     let roots = dedup([located(g, "dolphin"), docs.map(|d| d.join("Dolphin Emulator")), exe_dir.map(|d| d.join("User"))].into_iter().flatten().collect());
+    dolphin_in(out, g, serial, &roots);
+}
+
+/// Sauvegardes Dolphin d'un jeu dans des dossiers utilisateur donnés (`GC`, `Wii`).
+fn dolphin_in(out: &mut Out, g: &GameInfo, serial: &str, roots: &[PathBuf]) {
     if g.platform == "wii" {
         // un dossier par jeu, nommé d'après les 4 premiers caractères de l'identifiant
         let hex: String = serial[..4].bytes().map(|b| format!("{b:02x}")).collect();
-        for r in &roots {
+        for r in roots {
             out.game(r.join("Wii").join("title").join("00010000").join(&hex), "Dolphin");
         }
         return;
@@ -686,7 +697,7 @@ fn dolphin(out: &mut Out, g: &GameInfo, serial: &str, exe_dir: Option<&Path>, do
         b'J' => "JAP",
         _ => "EUR",
     };
-    for r in &roots {
+    for r in roots {
         for reg in ["EUR", "USA", "JAP"] {
             if let Ok(entries) = std::fs::read_dir(r.join("GC").join(reg).join("Card A")) {
                 for e in entries.flatten() {
@@ -780,6 +791,120 @@ fn xemu_disk(exe_dir: Option<&Path>) -> Option<PathBuf> {
     })
 }
 
+// ——— Android (docs/ANDROID.md §29) ———
+//
+// Depuis Android 11, `Android/data/<paquet>` et les données internes d'un émulateur sont fermés
+// à iBox, même avec « Accès à tous les fichiers ». Ne sont lus ici que les dossiers du stockage
+// partagé (mémoire interne et cartes SD) : ceux qu'un émulateur y range de lui-même ou que le
+// joueur a choisis. Un émulateur qui garde tout dans son dossier privé (DuckStation, NetherSX2,
+// Eden, Dolphin récent…) n'a pas de sauvegarde visible : le panneau le dit.
+
+/// Famille de sauvegarde (profil iBox du bureau, pour que les copies passent d'un appareil à
+/// l'autre) d'un émulateur Android, d'après sa clé ES-DE. `None` : rien de lisible connu.
+pub fn android_family(emulator: &str) -> Option<&'static str> {
+    Some(match emulator {
+        "RETROARCH" => "retroarch",
+        "PPSSPP" => "ppsspp",
+        "DOLPHIN" | "DOLPHIN-MMJR" | "DOLPHIN-MMJR2" => "dolphin",
+        "AZAHAR" | "AZAHARPLUS" | "CITRA" | "CITRA-CANARY" | "CITRA-MMJ" | "LIME3DS" | "MANDARINE" => "azahar",
+        "DUCKSTATION" => "duckstation",
+        "NETHERSX2" | "NETHERSX2-TURNIP" | "NETHERSX2-TURNIP-CLASSIC" | "ARMSX2" => "pcsx2",
+        "MELONDS" | "MELONDS-NIGHTLY" => "melonds",
+        "DRASTIC" => "drastic",
+        "FLYCAST" => "flycast",
+        "EDEN" | "EDEN-DUO" | "EDEN-NIGHTLY" => "eden",
+        "CEMU" => "cemu",
+        _ => return None,
+    })
+}
+
+/// Fichiers `retroarch.cfg` qu'iBox peut essayer de lire sur Android : celui de RetroArch dans
+/// son dossier privé (lisible jusqu'à Android 10) et ceux laissés dans le stockage partagé.
+fn android_retroarch_configs(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for root in roots {
+        for package in ["com.retroarch", "com.retroarch.aarch64", "com.retroarch.ra32"] {
+            out.push(root.join("Android").join("data").join(package).join("files").join("retroarch.cfg"));
+        }
+        out.push(root.join("RetroArch").join("retroarch.cfg"));
+    }
+    out
+}
+
+/// Dossiers de sauvegarde de RetroArch sur Android : `savefile_directory` des configurations
+/// lisibles (chemin absolu seulement), puis `RetroArch/saves` de chaque volume. Le premier qui
+/// existe reçoit une sauvegarde venue d'un autre appareil.
+pub fn android_retroarch_dirs(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for cfg_path in android_retroarch_configs(roots) {
+        let Some(cfg) = std::fs::read(&cfg_path).ok().and_then(|b| Cfg::parse(&b).ok()) else { continue };
+        if let Some(d) = cfg.get("savefile_directory").filter(|d| Path::new(d).is_absolute()) {
+            dirs.push(PathBuf::from(d));
+        }
+    }
+    dirs.extend(roots.iter().map(|r| r.join("RetroArch").join("saves")));
+    dedup(dirs)
+}
+
+/// Emplacements des émulateurs Android dans le stockage partagé (`roots` : racines des volumes).
+fn android_places(out: &mut Out, g: &GameInfo, serial: &str, stem: &str, roots: &[PathBuf]) {
+    let dirs = crate::android_emu_config::find_dirs(roots);
+    match g.platform.as_str() {
+        "psp" if !serial.is_empty() && uses(g, &["ppsspp"]) => {
+            let id = serial.replace('-', "");
+            // `PSP/SYSTEM/ppsspp.ini` trouvé : sa carte mémoire est le dossier au-dessus de `PSP`
+            let mut sticks: Vec<PathBuf> = dirs.ppsspp_system.as_deref().and_then(Path::parent).and_then(Path::parent).map(Path::to_path_buf).into_iter().collect();
+            sticks.extend(roots.iter().cloned());
+            for s in dedup(sticks) {
+                starting_with(out, &s.join("PSP").join("SAVEDATA"), &id, "PPSSPP");
+            }
+        }
+        "wii" | "gamecube" if serial.len() >= 4 && uses(g, &["dolphin"]) => {
+            let users: Vec<PathBuf> = roots.iter().map(|r| r.join("dolphin-emu")).filter(|d| d.is_dir()).collect();
+            dolphin_in(out, g, serial, &users);
+        }
+        "3ds" if uses(g, &["azahar"]) => {
+            if let (Some(id), Some(dir)) = (n3ds_id(g), dirs.azahar.as_deref()) {
+                let (high, low) = split_id(id);
+                let zero = "0".repeat(32);
+                out.game(dir.join("sdmc").join("Nintendo 3DS").join(&zero).join(&zero).join("title").join(high).join(low), "Azahar");
+            }
+        }
+        "dreamcast" if fam(g).as_deref() == Some("flycast") => {
+            for r in roots {
+                out.push(r.join("Flycast").join("data").join("vmu_save_A1.bin"), "Flycast", Shape::Card);
+            }
+        }
+        _ => {}
+    }
+    // DraStic : `DraStic/backup/<nom du jeu>.dsv`
+    if !stem.is_empty() && fam(g).as_deref() == Some("drastic") {
+        for r in roots {
+            out.game(r.join("DraStic").join("backup").join(format!("{stem}.dsv")), "DraStic");
+        }
+    }
+}
+
+/// Sauvegardes Android d'un jeu, pour des volumes donnés (essais sous Windows).
+pub fn find_android(g: &GameInfo, roots: &[PathBuf]) -> Vec<SaveItem> {
+    let mut out = Out(Vec::new());
+    let serial = g.serial.as_deref().unwrap_or("");
+    let stem = g.rom.as_deref().and_then(Path::file_stem).map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    if fam(g).as_deref() == Some("retroarch") && !stem.is_empty() {
+        for d in android_retroarch_dirs(roots) {
+            let mut places = vec![d.clone()];
+            places.extend(subdirs(&d));
+            for p in places {
+                for ext in ["srm", "sav"] {
+                    out.game(p.join(format!("{stem}.{ext}")), "RetroArch");
+                }
+            }
+        }
+    }
+    android_places(&mut out, g, serial, &stem, roots);
+    out.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -794,6 +919,77 @@ mod tests {
             exe: exe.map(Path::to_path_buf),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn android_familles_des_emulateurs() {
+        assert_eq!(android_family("RETROARCH"), Some("retroarch"));
+        assert_eq!(android_family("DOLPHIN-MMJR2"), Some("dolphin"));
+        assert_eq!(android_family("LIME3DS"), Some("azahar"));
+        assert_eq!(android_family("NETHERSX2-TURNIP"), Some("pcsx2"));
+        assert_eq!(android_family("EDEN-DUO"), Some("eden"));
+        assert_eq!(android_family("DRASTIC"), Some("drastic"));
+        assert_eq!(android_family("MY-BOY"), None);
+    }
+
+    /// Volume Android d'essai : dossiers des émulateurs dans le stockage partagé.
+    #[test]
+    fn android_sauvegardes_du_stockage_partage() {
+        let vol = tempfile::tempdir().unwrap();
+        let sd = tempfile::tempdir().unwrap();
+        let v = vol.path();
+        let mk = |p: PathBuf| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"s").unwrap();
+            p
+        };
+        let roots = vec![v.to_path_buf(), sd.path().to_path_buf()];
+        let rom = sd.path().join("ROMs").join("Zelda.sfc");
+        mk(rom.clone());
+
+        // RetroArch : dossier par défaut du stockage partagé, rangé par cœur
+        let srm = mk(v.join("RetroArch").join("saves").join("Snes9x").join("Zelda.srm"));
+        // savefile_directory absolu d'une configuration lisible
+        let custom = sd.path().join("Saves");
+        mk(v.join("RetroArch").join("retroarch.cfg"));
+        std::fs::write(v.join("RetroArch").join("retroarch.cfg"), format!("savefile_directory = \"{}\"\n", custom.display())).unwrap();
+        let other = mk(custom.join("Zelda.srm"));
+        let g = game("snes", "retroarch", &rom, None);
+        let found: Vec<String> = find_android(&g, &roots).into_iter().map(|s| s.path).collect();
+        assert!(found.contains(&srm.display().to_string()), "{found:?}");
+        assert!(found.contains(&other.display().to_string()), "{found:?}");
+        assert_eq!(android_retroarch_dirs(&roots)[0], custom);
+
+        // PPSSPP : `PSP/SAVEDATA` d'une carte mémoire choisie (ici sur la carte SD)
+        mk(sd.path().join("Jeux").join("PSP").join("SYSTEM").join("ppsspp.ini"));
+        let psp = sd.path().join("Jeux").join("PSP").join("SAVEDATA").join("ULES00151DATA00");
+        std::fs::create_dir_all(&psp).unwrap();
+        let g = GameInfo { serial: Some("ULES-00151".into()), ..game("psp", "ppsspp", &rom, None) };
+        assert_eq!(find_android(&g, &roots).iter().map(|s| PathBuf::from(&s.path)).collect::<Vec<_>>(), vec![psp]);
+
+        // Dolphin : ancien dossier `dolphin-emu` seulement
+        let wii = v.join("dolphin-emu").join("Wii").join("title").join("00010000").join("524d4745");
+        std::fs::create_dir_all(&wii).unwrap();
+        let g = GameInfo { serial: Some("RMGE01".into()), ..game("wii", "dolphin", &rom, None) };
+        assert_eq!(find_android(&g, &roots).iter().map(|s| PathBuf::from(&s.path)).collect::<Vec<_>>(), vec![wii]);
+
+        // Azahar : dossier utilisateur choisi au premier démarrage
+        let az = v.join("Azahar");
+        mk(az.join("config").join("config.ini"));
+        let zero = "0".repeat(32);
+        let title = az.join("sdmc").join("Nintendo 3DS").join(&zero).join(&zero).join("title").join("00040000").join("00055d00");
+        std::fs::create_dir_all(&title).unwrap();
+        let g = GameInfo { serial: Some("0004000000055D00".into()), ..game("3ds", "azahar", &rom, None) };
+        assert_eq!(find_android(&g, &roots).iter().map(|s| PathBuf::from(&s.path)).collect::<Vec<_>>(), vec![title]);
+
+        // DraStic : `DraStic/backup/<jeu>.dsv`
+        let dsv = mk(v.join("DraStic").join("backup").join("Zelda.dsv"));
+        let g = game("nds", "drastic", &rom, None);
+        assert_eq!(find_android(&g, &roots).iter().map(|s| PathBuf::from(&s.path)).collect::<Vec<_>>(), vec![dsv]);
+
+        // émulateur au dossier privé (DuckStation) : rien de lisible, rien d'inventé
+        let g = GameInfo { serial: Some("SCUS-94163".into()), ..game("ps1", "duckstation", &rom, None) };
+        assert!(find_android(&g, &roots).is_empty());
     }
 
     #[test]

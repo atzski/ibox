@@ -454,9 +454,134 @@ impl Client {
     }
 }
 
+// ——— Recherche commune (jeux, consoles, licences) et galeries groupées ———
+
+/// Types d'images d'un jeu proposés aux sélecteurs d'iBox, dans l'ordre d'affichage.
+/// Les captures (`screenshot`) et les extraits sonores (`soundbite`) n'en font pas partie.
+pub const PARENT_IMAGE_TYPES: [&str; 6] = ["iisu_boxart", "boxart", "icon", "logo", "banner", "hero"];
+
+/// Jeu trouvé par une recherche libre, avec sa jaquette d'aperçu quand iiDB en a une.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ParentHit {
+    pub id: i64,
+    pub name: String,
+    pub year: Option<i64>,
+    pub platform: Option<String>,
+    pub thumb: Option<String>,
+    pub assets: i64,
+}
+
+/// Console trouvée par une recherche libre.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformHit {
+    pub id: i64,
+    pub name: String,
+    pub console_id: Option<String>,
+    pub thumb: Option<String>,
+    pub assets: i64,
+}
+
+pub fn parse_parent_hits(v: &Value) -> Vec<ParentHit> {
+    v.get("results").and_then(Value::as_array).map(|r| r.iter().filter_map(|p| Some(ParentHit {
+        id: p.get("parent_id")?.as_i64()?,
+        name: p.get("name")?.as_str()?.to_string(),
+        year: p.get("initial_release_year").and_then(Value::as_i64),
+        platform: p.get("primary_platform").and_then(Value::as_str).map(str::to_string),
+        thumb: p.get("boxart_url").and_then(Value::as_str).map(str::to_string),
+        assets: p.get("asset_count").and_then(Value::as_i64).unwrap_or(0),
+    })).collect()).unwrap_or_default()
+}
+
+pub fn parse_platform_hits(v: &Value) -> Vec<PlatformHit> {
+    v.get("results").and_then(Value::as_array).map(|r| r.iter().filter_map(|p| Some(PlatformHit {
+        id: p.get("platform_id")?.as_i64()?,
+        name: p.get("name")?.as_str()?.to_string(),
+        console_id: p.get("console_id").and_then(Value::as_str).map(str::to_string),
+        thumb: p.get("icon_url").and_then(Value::as_str).map(str::to_string),
+        assets: p.get("asset_count").and_then(Value::as_i64).unwrap_or(0),
+    })).collect()).unwrap_or_default()
+}
+
+/// Groupe d'images d'un même type (réponse groupée des galeries).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtGroup {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub items: Vec<Artwork>,
+    pub total: i64,
+}
+
+/// Une page de galerie (`GET …/gallery?asset_type=…`) devenue groupe : doublons retirés.
+/// La route groupée `POST …/gallery` est décrite par la documentation mais répond 404 (vu le 10/12/2026).
+pub fn group_from(v: &Value, kind: &str) -> Result<ArtGroup> {
+    let page = parse_gallery(v)?;
+    let mut seen = std::collections::HashSet::new();
+    let items: Vec<Artwork> = page.items.into_iter().filter(|a| seen.insert(a.id)).collect();
+    let total = page.total.max(items.len() as i64);
+    Ok(ArtGroup { kind: kind.to_string(), items, total })
+}
+
+/// Types qu'on peut demander pour chaque cible (jamais captures ni sons).
+pub fn allowed_type(scope: &str, kind: &str) -> bool {
+    match scope {
+        "game" => PARENT_IMAGE_TYPES.contains(&kind),
+        "platform" => PLATFORM_SLOTS.contains(&kind),
+        "licence" => kind == "collection_icon",
+        _ => false,
+    }
+}
+
+impl Client {
+    /// Jeux d'une recherche libre (50 au plus), avec aperçu.
+    pub fn find_parents(&self, q: &str, limit: u32) -> Result<Vec<ParentHit>> {
+        let v = self.call("/search/parents", &[("q", q.to_string()), ("limit", limit.clamp(1, 50).to_string()), ("assets_only", "true".to_string())], None)?;
+        Ok(parse_parent_hits(&v))
+    }
+
+    /// Consoles d'une recherche libre (50 au plus), avec icône.
+    pub fn find_platforms(&self, q: &str, limit: u32) -> Result<Vec<PlatformHit>> {
+        let v = self.call("/search/platforms", &[("q", q.to_string()), ("limit", limit.clamp(1, 50).to_string()), ("assets_only", "true".to_string())], None)?;
+        Ok(parse_platform_hits(&v))
+    }
+
+    /// Images d'un type pour un jeu, une console ou une licence (48 au plus).
+    pub fn art_group(&self, scope: &str, id: i64, kind: &str) -> Result<ArtGroup> {
+        let base = match scope {
+            "game" => "parents",
+            "platform" => "platforms",
+            "licence" => "collections",
+            _ => return Err(IidbError::Unexpected),
+        };
+        let v = self.call(&format!("/assets/{base}/{id}/gallery"), &[("asset_type", kind.to_string()), ("limit", "48".to_string())], None)?;
+        group_from(&v, kind)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recherche_commune_et_groupes() {
+        let hits = parse_parent_hits(&json!({"query": "zelda", "normalized_query": "zelda", "results": [
+            {"parent_id": 5, "name": "The Legend of Zelda", "initial_release_year": 1986, "primary_platform": "NES", "boxart_url": "https://assets.iisu.network/z.png", "asset_count": 40},
+            {"name": "sans identifiant"}]}));
+        assert_eq!(hits.len(), 1);
+        assert_eq!((hits[0].id, hits[0].thumb.as_deref(), hits[0].assets), (5, Some("https://assets.iisu.network/z.png"), 40));
+        let p = parse_platform_hits(&json!({"results": [{"platform_id": 7, "name": "Wii", "tier": "primary", "console_id": "wii", "icon_url": "https://assets.iisu.network/w.png"}]}));
+        assert_eq!((p[0].id, p[0].console_id.as_deref()), (7, Some("wii")));
+
+        let v = json!({"parent_id": 5, "name": "Zelda", "type": "icon", "items": [
+            {"id": 1, "type": "icon", "url": "https://assets.iisu.network/b.png"}, {"id": 1, "type": "icon", "url": "https://assets.iisu.network/b.png"}],
+            "page": {"limit": 48, "total": 9, "has_more": true, "next_cursor": "c"}});
+        let g = group_from(&v, "icon").unwrap();
+        assert_eq!((g.kind.as_str(), g.items.len(), g.total), ("icon", 1, 9), "doublons retirés, total gardé");
+        assert!(allowed_type("game", "hero") && !allowed_type("game", "screenshot") && !allowed_type("game", "soundbite"));
+        assert!(allowed_type("platform", "platform_border") && !allowed_type("licence", "icon"));
+    }
 
     #[test]
     fn acces_sans_relire_la_cle() {

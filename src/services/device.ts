@@ -195,6 +195,12 @@ const SIMULATED: Record<string, Simulated> = {
   "rp4-pro": { os: "linux", android: true, device: android("Retroid Pocket 4 Pro", "MT6891", "Dimensity 1100", "low", 8) },
   t820: { os: "linux", android: true, device: android("Anbernic RG556", "T820", "Unisoc T820", "weak", 8) },
   t618: { os: "linux", android: true, device: android("Anbernic RG405M", "T618", "Unisoc T618", "minimal", 4) },
+  // formats d'écran à passer en revue (docs/design/optimisation-espace.md) : la taille vient de la fenêtre
+  "rp-mini": { os: "linux", android: true, device: android("Retroid Pocket Mini", "SM8250", "Snapdragon 865", "low", 6) },
+  "rg-cube": { os: "linux", android: true, device: android("Anbernic RG Cube", "T820", "Unisoc T820", "weak", 8) },
+  odin2: { os: "linux", android: true, device: android("AYN Odin 2", "SM8550", "Snapdragon 8 Gen 2", "mid", 12) },
+  "odin2-portal": { os: "linux", android: true, device: android("AYN Odin 2 Portal", "SM8550", "Snapdragon 8 Gen 2", "mid", 12) },
+  phone: { os: "linux", android: true, device: android("Téléphone", "SM8650", "Snapdragon 8 Gen 3", "mid", 12) },
 };
 
 export function simulatedPlatform(id: string): PlatformInfo | null {

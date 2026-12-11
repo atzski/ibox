@@ -121,6 +121,34 @@ pub async fn android_device_state(app: AppHandle) -> Result<tauri_plugin_ibox_an
     tauri::async_runtime::spawn_blocking(move || app.ibox_android().device_state().map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
 }
 
+/// Onglet Console des Paramètres (docs/ANDROID.md §51) : Wi-Fi, Bluetooth, manettes, écran, son.
+#[tauri::command]
+pub async fn android_console_state(app: AppHandle) -> Result<serde_json::Value, String> {
+    use tauri_plugin_ibox_android::IboxAndroidExt;
+    tauri::async_runtime::spawn_blocking(move || app.ibox_android().console_state().map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
+}
+
+/// Autorisation facultative de l'onglet Console (`location` ou `bluetooth`) ; répond l'état après le dialogue.
+#[tauri::command]
+pub async fn android_console_permission(app: AppHandle, kind: String) -> Result<serde_json::Value, String> {
+    use tauri_plugin_ibox_android::IboxAndroidExt;
+    tauri::async_runtime::spawn_blocking(move || app.ibox_android().console_permission(&kind).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
+}
+
+/// Lumières des sticks (consoles AYN, docs/ANDROID.md §51.7) : `{ available, zones }`.
+#[tauri::command]
+pub async fn android_lights_probe(app: AppHandle) -> Result<serde_json::Value, String> {
+    use tauri_plugin_ibox_android::IboxAndroidExt;
+    tauri::async_runtime::spawn_blocking(move || app.ibox_android().lights_probe().map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
+}
+
+/// Couleur des lumières des sticks (0, 0, 0 : éteintes).
+#[tauri::command]
+pub async fn android_lights_set(app: AppHandle, r: u8, g: u8, b: u8) -> Result<serde_json::Value, String> {
+    use tauri_plugin_ibox_android::IboxAndroidExt;
+    tauri::async_runtime::spawn_blocking(move || app.ibox_android().lights_set(r, g, b).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
+}
+
 /// Fréquence d'affichage voulue pour la fenêtre d'iBox (0 : choix du système) ; renvoie celle obtenue.
 #[tauri::command]
 pub async fn android_frame_rate(app: AppHandle, hz: u32) -> Result<u32, String> {

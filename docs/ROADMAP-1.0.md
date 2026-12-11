@@ -29,7 +29,7 @@ Réglages par console : Paramètres › Consoles (émulateur, plein écran, lanc
 ## Phase 3 — iNetbox en ligne (en cours)
 
 Serveur hébergé sur Render (offre gratuite, mise en veille après inactivité) avec base Neon :
-https://inetbox-server.onrender.com — iBox s'y connecte par défaut depuis le 13/11/2026.
+iNetbox en ligne (Render) : adresse fournie à la compilation (inetbox.txt), jamais dans les sources.
 Activité des amis en direct (notifications de connexion et de jeu) : faite. Invitations à jouer :
 déployées (serveur 0.2 en ligne le 13/11/2026).
 

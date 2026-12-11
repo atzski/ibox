@@ -20,7 +20,7 @@ function untranslated(): Found[] {
   return (JSON.parse(json) as Found[]).filter((f) => {
     if (!SURE.test(f.text)) return false;
     // sources hors interface : dictionnaire lui-même, notes de version et textes légaux traduits à part
-    if (f.files.every((p) => /^src\/(i18n|content)\//.test(p))) return false;
+    if (f.files.every((p) => /^src\/(i18n|content|essai)\//.test(p))) return false;
     // morceaux de code pris pour du texte par l'analyse lexicale
     if (/[<>=;\\]|\{(?!\d+\})|(?<!\{\d+)\}/.test(f.text)) return false;
     // un gabarit se vérifie avec des valeurs à la place des marqueurs ; collé à un mot, le

@@ -1,4 +1,5 @@
-import { useId, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { ensureDefs, type Family } from "./iconArt";
 
 /**
  * Icônes de la DA iBox (décembre 2026) : trait épais d'une seule couleur façon iiSU, intérieur blanc,
@@ -10,25 +11,11 @@ import { useId, type ReactNode } from "react";
  */
 export type BrandIconName = "home" | "consoles" | "community" | "achievements" | "edit" | "bell" | "bellRing" | "settings" | "minimize" | "power";
 
-type Stops = readonly (readonly [number, string])[];
-
-// barre du haut : cloche en rose, Paramètres et Réduire en lavande (la paire « système »), Éteindre en rouge corail
-const BELL_FACE: Stops = [[0, "#FFB3D0"], [0.5, "#FF5F8F"], [1, "#E2355B"]];
-const BELL_DEPTH: Stops = [[0, "#D64F88"], [1, "#AD1E43"]];
-const SYSTEM_FACE: Stops = [[0, "#DCD8F5"], [0.5, "#A29CD6"], [1, "#6B64A3"]];
-const SYSTEM_DEPTH: Stops = [[0, "#827CB4"], [1, "#4A4478"]];
-
-const PALETTE: Record<BrandIconName, { face: Stops; depth: Stops }> = {
-  home: { face: [[0, "#FFC63F"], [0.5, "#FF6B45"], [1, "#E8306E"]], depth: [[0, "#E0802A"], [1, "#B21F55"]] },
-  consoles: { face: [[0, "#52F0E2"], [0.5, "#22AEF2"], [1, "#3B5BEF"]], depth: [[0, "#1B9FC0"], [1, "#2838B0"]] },
-  community: { face: [[0, "#B6EE5A"], [0.5, "#2DD08E"], [1, "#0FA0A6"]], depth: [[0, "#5FAE2E"], [1, "#0B6F7A"]] },
-  achievements: { face: [[0, "#FFE95C"], [0.5, "#FFB521"], [1, "#F5701E"]], depth: [[0, "#D99A16"], [1, "#BF4B17"]] },
-  edit: { face: [[0, "#E0A6FF"], [0.5, "#9E6CFF"], [1, "#5A48EA"]], depth: [[0, "#9358DA"], [1, "#3A2CAE"]] },
-  bell: { face: BELL_FACE, depth: BELL_DEPTH },
-  bellRing: { face: BELL_FACE, depth: BELL_DEPTH },
-  settings: { face: SYSTEM_FACE, depth: SYSTEM_DEPTH },
-  minimize: { face: SYSTEM_FACE, depth: SYSTEM_DEPTH },
-  power: { face: [[0, "#FF9F7A"], [0.5, "#F2484F"], [1, "#C21F45"]], depth: [[0, "#C9452F"], [1, "#8E1530"]] },
+// barre du haut : cloche en rose, Paramètres et Réduire en lavande (la paire « système »), Éteindre en rouge corail.
+// Mêmes familles et mêmes dégradés partagés que les icônes communes (`iconArt.tsx`) : une palette les recolore aussi.
+const FAMILY: Record<BrandIconName, Family> = {
+  home: "play", consoles: "blue", community: "green", achievements: "gold", edit: "violet",
+  bell: "pink", bellRing: "pink", settings: "nav", minimize: "nav", power: "red",
 };
 
 const HOUSE = "M12.6 21.6 24 12.2l11.4 9.4V36a4 4 0 0 1-4 4H16.6a4 4 0 0 1-4-4z";
@@ -134,29 +121,22 @@ function shape(name: BrandIconName, st: string, fi: string): ReactNode {
   }
 }
 
-const gradient = (id: string, stops: Stops) => (
-  <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="38" y2="44">
-    {stops.map(([at, color]) => <stop key={at} offset={at} stopColor={color} />)}
-  </linearGradient>
-);
-
 export function BrandIcon({ name, size = "1em", tone = "color", className }: {
   name: BrandIconName;
   size?: string | number;
   tone?: "color" | "white";
   className?: string;
 }) {
-  // identifiants de dégradés propres à chaque icône (plusieurs icônes par page)
-  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  ensureDefs();
   const white = tone === "white";
-  const pal = PALETTE[name];
-  const face = white ? "#FFFFFF" : `url(#${id}f)`;
-  const depth = white ? "rgba(120,20,40,0.35)" : `url(#${id}d)`;
+  const fam = FAMILY[name];
+  // blanc sur la pastille de la couleur d'action ; la palette peut le foncer quand cette couleur est claire (Neutral la nuit)
+  const face = white ? "var(--ico-on-solid, #FFFFFF)" : `url(#ibox-ico-${fam}-f)`;
+  const depth = white ? "var(--ico-on-solid-depth, rgba(120,20,40,0.35))" : `url(#ibox-ico-${fam}-d)`;
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden className={className}>
-      {!white && <defs>{gradient(`${id}f`, pal.face)}{gradient(`${id}d`, pal.depth)}</defs>}
       <g transform="translate(1 2)">{shape(name, depth, depth)}</g>
-      {shape(name, face, white ? "rgba(255,255,255,0.18)" : "#FFFFFF")}
+      {shape(name, face, white ? "rgba(255,255,255,0.18)" : "url(#ibox-ico-fill)")}
     </svg>
   );
 }

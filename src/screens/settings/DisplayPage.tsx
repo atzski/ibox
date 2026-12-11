@@ -28,6 +28,7 @@ import { isLinux } from "@/services/platform";
 import { Group, Row, Toggle } from "./ui";
 import { platformOnDevice, useCapabilities } from "@/services/capabilities";
 import { SecondScreenPage } from "./SecondScreenPage";
+import { splashWanted } from "@/services/launcher";
 import { humanError } from "@/services/humanError";
 
 // ——— Affichage › Thème et couleurs ———
@@ -50,7 +51,7 @@ export function ThemePage() {
         <div data-nav-group="settings-mode" className={`grid grid-cols-3 gap-3 border-none py-1 ${forcedLight || forcedDark ? "opacity-55" : ""}`}>
           {(
             [
-              { value: "system", label: "Système", note: isLinux() ? "Suit le système" : "Suit Windows" },
+              { value: "system", label: "Système", note: isLinux() || usePlatform.getState().android ? "Suit le système" : "Suit Windows" },
               { value: "light", label: "Clair", note: "Pastels lumineux" },
               { value: "dark", label: "Sombre", note: "Doux pour le soir" },
             ] as { value: ThemePreference; label: string; note: string }[]
@@ -121,6 +122,7 @@ const UI_SCALES = [
 export function ScreenPage() {
   const s = useSettings();
   const caps = useCapabilities();
+  const android = usePlatform((p) => p.android === true);
   return (
     <>
       <Group title="Écran" icon="grid">
@@ -157,6 +159,9 @@ export function ScreenPage() {
         </Row>
         <Row label="Animation de lancement" note="Le boîtier se referme et le disque s'avance avant le jeu">
           <Toggle checked={s.launchAnimation} onChange={(v) => s.set("launchAnimation", v)} label="Animation de lancement" />
+        </Row>
+        <Row label="Écran de lancement du jeu" note="L'illustration, le logo et la console du jeu pendant que l'émulateur démarre, sans attente ; il remplace l'animation du boîtier. Coupé en mode allégé et avec les animations réduites.">
+          <Toggle checked={splashWanted(s, android)} onChange={(v) => s.set("launchSplash", v)} label="Écran de lancement du jeu" />
         </Row>
       </Group>
       {/* consoles Android à deux écrans (AYN Thor) */}
@@ -288,10 +293,16 @@ function ThemePacksGroup() {
   };
   const palette = PALETTES.find((t) => t.id === paletteId((s.themePack ? s.paletteBeforePack : s.appTheme) ?? "ibox")) ?? APP_THEMES[0];
   return (
-    <Group title="Thème" icon="image">
-      <p className="mb-3 text-[0.82rem] font-semibold text-ink-soft">
-        Un pack de thème remplace les images, les sons, la musique et le curseur d'iBox. Il s'installe depuis une archive .ibxpack ou un dossier de votre PC ; iBox en garde une copie et n'en fournit aucun.
-      </p>
+    // Android : ni curseur ni PC. Moins de mots : la phrase passe dans la ligne d'aide (SettingsHelp)
+    <Group
+      title="Thème"
+      icon="image"
+      note={
+        usePlatform.getState().android
+          ? "Un pack de thème remplace les images, les sons et la musique d'iBox. Il s'installe depuis une archive .ibxpack ou un dossier de votre appareil ; iBox en garde une copie et n'en fournit aucun."
+          : "Un pack de thème remplace les images, les sons, la musique et le curseur d'iBox. Il s'installe depuis une archive .ibxpack ou un dossier de votre PC ; iBox en garde une copie et n'en fournit aucun."
+      }
+    >
       <div data-nav-group="themes-packs" className="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3 border-none py-1">
         <ChoiceCard
           active={!s.themePack}

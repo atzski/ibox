@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "os": "windows",
+  "engine": "ppsspp",
+  "retroarch": null,
+  "ppsspp": "1.20.4",
+  "core": { "file": "ppsspp", "name": "PPSSPP", "version": "1.20.4", "installed": true },
+  "game": {
+    "found": true,
+    "fingerprint": { "crc": "5A1B2C3D", "size": 0, "data": "ULUS10391 1.01", "patch": null }
+  },
+  "status": "ready",
+  "problems": []
+}

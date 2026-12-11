@@ -1,12 +1,16 @@
 [package]
 name = "ibox"
-version = "1.0.64"
+version = "1.0.65"
 description = "iBox — bibliothèque de jeux et frontend d'émulation"
 edition = "2021"
 
 [lib]
 name = "ibox_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# version d'essai Android sur PC (scripts/essai-android.ps1, docs/ANDROID.md §20) ; jamais publiée
+essai = ["tauri-plugin-ibox-android/essai"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -16,6 +20,8 @@ tempfile = "3.27.0"
 tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# disposition des écrans DS : melonDS.toml modifié sans perdre le reste (dual_screen.rs)
+toml_edit = "0.25"
 rusqlite = { version = "0.42.0", features = ["bundled"] }
 walkdir = "2.5.0"
 thiserror = "2.0.21"
@@ -49,6 +55,9 @@ tar = { version = "0.4", default-features = false }
 # icônes et écrans de démarrage des jeux Wii U en .wua (zstd, décodeur en Rust pur, MIT)
 ruzstd = "0.9"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# tunnel d'iNetbox des salons Dolphin (`netplay::tunnel`) : client WebSocket synchrone (MIT/Apache-2.0),
+# TLS fourni à part (native-tls sur le bureau)
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 # bureau seulement (Windows, Linux) : ni instance unique, ni démarrage automatique, ni mise à
 # jour intégrée sur Android (docs/ANDROID.md)
@@ -57,6 +66,11 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-updater = "2"
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "native-tls", "gzip"] }
+# ouverture d'un port sur la box de l'hôte (UPnP IGD, MIT), `remote_play::transport::portmap` :
+# UDP du Remote Play (Windows), TCP de la porte d'Online Multiplayer (Windows et Steam Deck)
+igd-next = { version = "0.18.0", default-features = false, features = ["io_sync"] }
+# TLS du tunnel des salons Dolphin (déjà tiré par reqwest)
+native-tls = "0.2"
 
 # Android : pas d'OpenSSL dans le système, HTTPS par rustls (ring, Rust + C de l'API NDK) et
 # vérification des certificats par Android lui-même (rustls-platform-verifier, initialisé au
@@ -67,12 +81,22 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-platform-verifier = "0.7"
 jni = "0.22"
 ndk-context = "0.1"
+# clés des services chiffrées par une clé du Keystore Android (SharedPreferences), `metadata/keys.rs`
+android-native-keyring-store = "2.0.0"
+
+# Linux (bureau, hors SteamOS) : clés des services dans le trousseau du système (Secret Service :
+# GNOME Keyring, KWallet), D-Bus en Rust pur (zbus, déjà tiré par Tauri) ; fenêtre du jeu sous X11
+# (Music in the Box, veille devant un plein écran) : client X11 en Rust pur, sans libX11 ni son
+# gestionnaire d'erreurs global (celui de GTK). docs/HANDHELD.md §7
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
+x11rb = "0.13"
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = "1.1.0"
 winreg = "0.56"
 windows = { version = "0.62", features = ["Win32_Foundation", "Foundation_Collections", "Globalization", "Media_SpeechRecognition", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media_MediaFoundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Graphics_Capture", "Foundation", "Media_Control", "Security_Authorization_AppCapabilityAccess", "Storage_Streams", "Graphics", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D12", "Win32_Graphics_Gdi", "Win32_System_Performance", "Win32_System_Variant", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_Ole", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_UI_Shell_PropertiesSystem", "Win32_Devices_FunctionDiscovery", "Win32_Media_Speech"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Security_Cryptography", "Win32_UI_HiDpi", "Win32_System_RemoteDesktop", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_Networking_WinSock", "Win32_UI_Shell", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_System_Shutdown"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Security_Cryptography", "Win32_UI_HiDpi", "Win32_System_RemoteDesktop", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_Networking_WinSock", "Win32_UI_Shell", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_System_Shutdown", "Win32_UI_Input", "Win32_Devices_HumanInterfaceDevice"] }
 # manettes virtuelles Remote Play : client ViGEmBus en Rust pur (MIT), utilisé seulement si le pilote est déjà installé
 vigem-client = { version = "0.1.4", features = ["unstable_xtarget_notification"] }
 # transport P2P Remote Play (MIT/Apache-2.0, sans E/S) ; cryptographie Windows CNG : ni OpenSSL ni AWS-LC à livrer

@@ -16,18 +16,28 @@ import { humanError } from "@/services/humanError";
  * `purpose: "roms"` : après le choix, si aucune autorisation SAF ne couvre le dossier, iBox propose
  * de le confirmer une fois dans le sélecteur du système (ouvert directement dessus) : les émulateurs
  * qui attendent une adresse SAF peuvent alors ouvrir le jeu et ses fichiers voisins.
+ *
+ * `purpose: "file"` : choisir un fichier des extensions `exts` (image, accueil `.ibxhome`, pack de
+ * thème, musique) ; `"folder"` : un dossier quelconque, sans question d'autorisation.
  */
-interface Request {
+type Purpose = "roms" | "bios" | "folder" | "file";
+interface Options {
   title: string;
-  purpose: "roms" | "bios";
+  purpose: Purpose;
   start?: string | null;
+  /** sélecteur de fichier : extensions acceptées, sans le point */
+  exts?: string[];
+  /** dossier hors des volumes traité comme une racine */
+  root?: string | null;
+}
+interface Request extends Options {
   resolve: (path: string | null) => void;
 }
 
 const useFolderBrowser = create<{ request: Request | null }>(() => ({ request: null }));
 
 /** Ouvre le sélecteur ; null si l'utilisateur annule. */
-export function browseFolder(opts: { title: string; purpose: "roms" | "bios"; start?: string | null }): Promise<string | null> {
+export function browseFolder(opts: Options): Promise<string | null> {
   return new Promise((resolve) => {
     useFolderBrowser.getState().request?.resolve(null);
     useFolderBrowser.setState({ request: { ...opts, resolve } });
@@ -49,19 +59,21 @@ function FolderBrowser({ request, onDone }: { request: Request; onDone: (path: s
   const [error, setError] = useState<string | null>(null);
   const [authorize, setAuthorize] = useState<string | null>(null);
 
-  const open = useCallback((path: string | null) => {
+  // `fallback` : dossier de départ absent (dossier des exports pas encore créé) : la liste des volumes
+  const open = useCallback((path: string | null, fallback = false) => {
     setError(null);
     androidApi
-      .browse(path)
+      .browse(path, request.exts, request.root)
       .then((b) => {
         setBrowse(b);
         // la liste change sous le focus : on repart du premier élément
         requestAnimationFrame(() => input.focusInitial());
       })
-      .catch((e: Error) => setError(e.message));
-  }, []);
+      .catch((e: Error) => (fallback && path ? open(null) : setError(e.message)));
+  }, [request.exts, request.root]);
 
-  useEffect(() => open(request.start ?? null), [open, request.start]);
+  useEffect(() => open(request.start ?? null, true), [open, request.start]);
+  const picking = request.purpose === "file";
 
   // B / Retour : remonter d'un dossier (la fenêtre se ferme depuis la liste des volumes)
   useEffect(() => {
@@ -83,6 +95,11 @@ function FolderBrowser({ request, onDone }: { request: Request; onDone: (path: s
         return;
       }
     }
+    onDone(path);
+  };
+
+  const pickFile = (path: string) => {
+    sound.play("select");
     onDone(path);
   };
 
@@ -143,15 +160,34 @@ function FolderBrowser({ request, onDone }: { request: Request; onDone: (path: s
       ) : (
         <>
           <div className="flex flex-wrap gap-2.5">
-            <Button icon="back" onClick={() => open(browse.parent)}>
+            <Button icon="back" autoFocusScreen={picking && browse.files.length === 0} onClick={() => open(browse.parent)}>
               {browse.parent ? "Dossier parent" : "Volumes"}
             </Button>
-            <Button variant="primary" icon="check" autoFocusScreen onClick={() => void choose(here)}>
-              {browse.games > 0 ? `Choisir ce dossier (${browse.games} jeu${browse.games > 1 ? "x" : ""} ici)` : "Choisir ce dossier"}
-            </Button>
+            {!picking && (
+              <Button variant="primary" icon="check" autoFocusScreen onClick={() => void choose(here)}>
+                {request.purpose === "roms" && browse.games > 0 ? `Choisir ce dossier (${browse.games} jeu${browse.games > 1 ? "x" : ""} ici)` : "Choisir ce dossier"}
+              </Button>
+            )}
           </div>
           <div data-nav-group="folder-list" className="mt-4 flex max-h-[46vh] flex-col gap-1.5 overflow-y-auto pr-1">
-            {browse.folders.length === 0 && <p className="px-1 text-[0.9rem] font-semibold text-ink-soft">Aucun sous-dossier.</p>}
+            {/* sélecteur de fichier : les fichiers d'abord, le premier reçoit le focus */}
+            {picking && browse.files.map((f, i) => (
+              <button
+                key={f.path}
+                data-focusable
+                data-autofocus={i === 0 || undefined}
+                onClick={() => pickFile(f.path)}
+                className="ibox-focusable flex shrink-0 items-center gap-3 rounded-lg bg-white/80 px-3.5 py-2.5 text-left ring-1 ring-accent/25 [--ring-radius:var(--radius-md)]"
+              >
+                <Icon name="check" className="shrink-0 text-accent-text" />
+                <span data-no-i18n className="min-w-0 flex-1 truncate text-[0.95rem] font-bold text-ink">
+                  {f.name}
+                </span>
+              </button>
+            ))}
+            {browse.folders.length === 0 && (!picking || browse.files.length === 0) && (
+              <p className="px-1 text-[0.9rem] font-semibold text-ink-soft">{picking ? "Aucun fichier à choisir ici." : "Aucun sous-dossier."}</p>
+            )}
             {browse.folders.map((f) => (
               <button
                 key={f.path}
@@ -169,11 +205,14 @@ function FolderBrowser({ request, onDone }: { request: Request; onDone: (path: s
           </div>
         </>
       )}
-      <div className="mt-5 flex justify-end">
-        <Button variant="ghost" icon="open" onClick={() => void systemPicker(here)}>
-          Sélecteur du système
-        </Button>
-      </div>
+      {/* le sélecteur du système ne choisit que des dossiers (adresse convertie en chemin) */}
+      {!picking && (
+        <div className="mt-5 flex justify-end">
+          <Button variant="ghost" icon="open" onClick={() => void systemPicker(here)}>
+            Sélecteur du système
+          </Button>
+        </div>
+      )}
     </Modal>
   );
 }

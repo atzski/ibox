@@ -10,6 +10,30 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.65",
+    date: "2026-12-11",
+    highlights: [
+      { icon: "sparkle", title: "Un nouveau visage", text: "Une barre du haut plus compacte, avec Amis, Notifications et Paramètres réunis. Les cases glissent sous un verre flou quand l’accueil défile. La fiche du jeu range ses actions en cartes et ses outils en pilules ; son boîtier, plus grand, se tourne directement à la souris, au doigt ou au stick." },
+      { icon: "gamepad", title: "Un seul schéma de manette", text: "X lance le jeu, Y ouvre les options, B maintenu revient à l’accueil, LT et RT changent de console sur l’étagère. Select maintenu ouvre Amis, Start maintenu les Notifications. L’aide montre les vrais boutons de votre manette." },
+      { icon: "clock", title: "Les notifications au même endroit", text: "Messages, invitations et alertes se rangent dans l’onglet Notifications au lieu de surgir à l’écran. Chaque famille se règle ou se masque dans les Paramètres." },
+      { icon: "front", title: "Des boîtiers plus justes", text: "Les tranches sont découpées en suivant l’image, sans marges ni déformation. Nouvelle source ScreenScraper pour les tranches, les dos et les boîtiers complets : ajoutez votre compte ScreenScraper dans Paramètres › Jaquettes et informations pour aller plus vite." },
+      { icon: "download", title: "Émulateurs : plus de choix", text: "Chaque console propose plus d’émulateurs et de cœurs. Sous Windows et Linux, le cœur RetroArch qui manque s’installe tout seul au lancement, vérifié, puis le jeu démarre." },
+      { icon: "globe", title: "Jouer en ligne", text: "Créez un salon dans iBox Community › Salons, entre amis ou ouvert à tous (public ou avec mot de passe). Chacun joue avec sa copie du jeu : RetroArch pour les consoles rétro, Dolphin pour la GameCube, PPSSPP pour la PSP. iBox vérifie que tout le monde a le même jeu, puis relie les joueurs directement quand c’est possible, sinon par un relais." },
+      { icon: "user", title: "Demander à rejoindre", text: "Un ami est en partie en ligne ? Demandez à le rejoindre depuis sa présence dans le panneau Amis, son profil ou la rangée « Amis en partie » des Salons. « Inviter à jouer » demande maintenant comment jouer : en ligne, chacun avec sa copie, ou en Remote Play." },
+      { icon: "gamepad", title: "Le menu en jeu", text: "Un appui bref sur le bouton Guide (ou PS) met le jeu en pause et ouvre le menu d’iBox par-dessus : sauvegarder ou charger un état, capture, « Retour sur iBox » qui garde le jeu en pause, et « Quitter le jeu » sans la question de l’émulateur. Alt+X l’ouvre aussi, jeux PC compris." },
+      { icon: "copy", title: "Accueils du mur avec leurs images", text: "Un accueil partagé sur le mur d’iBox Community part avec ses images (cases Décoration, collections, images posées sur les cases Jeu) et les jaquettes de ses jeux : chez qui n’a pas un jeu, sa jaquette tient la case. Les publications du mur s’effacent au bout de trois semaines." },
+      { icon: "disc", title: "Les deux écrans de la DS et de la 3DS", text: "Au premier lancement d’un jeu DS ou 3DS, iBox demande comment afficher les deux écrans, et s’en souvient pour ce jeu." },
+      { icon: "download", title: "Cœurs RetroArch à la demande", text: "« Jouer » sans cœur pour la console propose de l’installer (Snes9x par exemple) depuis le serveur officiel de libretro, puis lance le jeu." },
+      { icon: "front", title: "Images : une seule recherche", text: "Logo, fond, icône d’une collection, fond de l’accueil, bannière et photo de profil : un seul champ cherche partout à la fois. Les illustrations du catalogue iiDB viennent en tête (jaquettes, icônes, logos, bannières, fonds), les autres sources en dessous. Nouvelle case « Une console » sur l’accueil : la console (ou un émulateur) avec l’image de votre choix." },
+      { icon: "grid", title: "L’accueil à votre taille", text: "En personnalisant l’accueil, étirez une case par sa poignée, ou choisissez sa largeur et sa hauteur à la manette (bouton Y). Les tailles Moyen, Grand et Toute la largeur restent à un appui. « Partager mon accueil » et la photo de l’accueil marchent aussi sur Steam Deck." },
+      { icon: "gamepad", title: "Le Steam Deck rattrape Windows", text: "Sur Steam Deck et sous Linux : le menu en jeu (bouton Guide, ou L3 + R3 puisque Steam garde le Guide), Music in the Box pendant la partie (Vue + Y), le temps de jeu des jeux lancés depuis Steam, et les clés des services gardées dans le trousseau du système." },
+      { icon: "globe", title: "Encore plus de jeux en ligne", text: "Les salons accueillent maintenant Flycast (Dreamcast, arcade), xemu (Xbox), Azahar (3DS), Eden (Switch) et melonDS (DS), avec ce qu’il faut pour jouer ensemble affiché à l’avance. Nouveau mode « Serveurs du jeu » : les serveurs recréés de la PSP, de la PS3 (RPCN) et de 46 jeux PS2 (PS Rewired). iBox règle l’émulateur pour la partie, puis le remet comme avant." },
+      { icon: "grid", title: "Vos applications sur l’accueil", text: "Ajoutez une application (Android) ou un logiciel (PC) sur l’accueil : iBox propose d’office son logo du catalogue iiDB, ou son icône, ou une autre image. Discord, Chrome ou votre lanceur préféré s’ouvrent comme un jeu." },
+      { icon: "user", title: "Remote Play sur ce réseau", text: "Jouez en Remote Play entre deux appareils de la maison, sans compte ni Internet : sur le PC, « Sur ce réseau » sur la fiche du jeu ; sur l’autre appareil (PC, Steam Deck ou console Android), Paramètres › Remote Play. Un code à six chiffres et votre accord devant le PC à chaque entrée." },
+      { icon: "power", title: "Corrections et petits plus", text: "Jeux PC ajoutés à la main : « Changer l’exécutable… » sur la fiche, après une mise à jour qui le déplace. Remote Play : la manette des invités va directement à RetroArch, et le port s’ouvre tout seul sur la box. Notifications lisibles en thème sombre, et la fiche d’un jeu masqué s’ouvre depuis une collection." },
+    ],
+  },
+  {
     version: "1.0.64",
     date: "2026-12-06",
     highlights: [

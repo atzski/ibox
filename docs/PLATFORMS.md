@@ -9,6 +9,7 @@ Espace de découverte des consoles (galerie, fiches) et installation des
 |---|---|
 | Galerie (frise chronologique, filtres, recherche) | `src/screens/PlatformsScreen.tsx` |
 | Fiche d'une console | `src/screens/PlatformSheet.tsx` |
+| Deux écrans (Thor) : consoles en haut, frise et infos en bas | `src/components/platforms/SplitPlatforms.tsx`, `platformsSplit.ts`, `src/components/second/BottomPlatforms.tsx` (docs/ANDROID.md §54) |
 | Console exposée, halo d'ambiance | `src/components/platforms/ConsoleStage.tsx` |
 | Émulateur recommandé, installation, prérequis | `src/components/platforms/EmulatorPanel.tsx` |
 | État d'une console (prête, à installer, BIOS manquant…) | `src/components/platforms/status.ts` |

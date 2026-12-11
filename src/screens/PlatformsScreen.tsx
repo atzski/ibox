@@ -17,10 +17,9 @@ import { consoleStatus } from "@/components/platforms/status";
 import { androidStatus, useAndroidEmulators } from "@/services/androidEmulators";
 import { usePlatform } from "@/services/platform";
 import { useCapability } from "@/services/capabilities";
-
-type Filter = { kind: "all" } | { kind: "maker"; value: string } | { kind: "type"; value: "home" | "handheld" | "arcade" } | { kind: "state"; value: "ready" | "discover" };
-
-const MAKERS = ["Nintendo", "Sony", "Microsoft", "Sega", "Atari"];
+import { useSplitActive } from "@/services/secondScreen";
+import { SplitPlatforms } from "@/components/platforms/SplitPlatforms";
+import { PLATFORM_FILTERS, PLATFORM_MAKERS, passesFilter, toggleFilter } from "@/components/platforms/platformsSplit";
 const GENERATION = (n: number | null) => (n ? `${n}${n === 1 ? "re" : "e"} génération` : null);
 
 /**
@@ -36,12 +35,17 @@ export function PlatformsScreen() {
   const { platformMap, emulators } = useLauncher();
   const overview = useEmulators((s) => s.overview);
   const progress = useEmulators((s) => s.progress);
-  const [filter, setFilter] = useState<Filter>({ kind: "all" });
+  // filtre : index de PLATFORM_FILTERS (0 : toutes)
+  const [filterIndex, setFilterIndex] = useState(0);
+  const filter = PLATFORM_FILTERS[filterIndex]?.f ?? PLATFORM_FILTERS[0].f;
+  // deux écrans, accueil en bas : consoles en haut, frise et infos en bas (docs/ANDROID.md §54)
+  const split = useSplitActive();
   const [query, setQuery] = useState("");
 
   // sans souris (Android), pas de molette à rappeler
   const keyboard = useCapability("keyboard");
-  useScreenChrome({
+  const myPc = useCapability("myPc");
+  useScreenChrome(split ? null : {
     title: "iBox Platforms",
     hints: [
       { keys: ["←", "→"], label: keyboard ? "Parcourir (ou molette)" : "Parcourir" },
@@ -57,31 +61,21 @@ export function PlatformsScreen() {
   useEffect(() => {
     if (android) void useAndroidEmulators.getState().load();
   }, [android]);
-  const status = (c: ConsoleInfo) => (android ? androidStatus(c.id, androidSummary) : consoleStatus(c, { platformMap, emulators, overview, progress }));
+  const status = (c: ConsoleInfo) => (android && c.id !== "pc" ? androidStatus(c.id, androidSummary) : consoleStatus(c, { platformMap, emulators, overview, progress }));
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
     return [...CONSOLES]
       .filter((c) => {
-        // Android : pas encore de « Depuis mon PC », et pas de jeux PC
-        if (android && c.id === "pc") return false;
-        if (q && !`${c.name} ${c.manufacturer} ${c.year}`.toLowerCase().includes(q)) return false;
-        switch (filter.kind) {
-          case "maker":
-            return c.manufacturer === filter.value;
-          case "type":
-            return filter.value === "home" ? c.kind === "home" || c.kind === "hybrid" : filter.value === "handheld" ? c.kind === "handheld" || c.kind === "hybrid" : c.kind === "arcade";
-          case "state": {
-            const s = status(c);
-            return filter.value === "ready" ? s === "ready" : s !== "ready";
-          }
-          default:
-            return true;
-        }
+        // Android : le PC seulement pour « Depuis mon PC » (jouer aux jeux de ses PC, §31)
+        if (android && c.id === "pc" && !myPc) return false;
+        // deux écrans : pas de champ de recherche (filtres seulement, sur l'écran du bas)
+        if (q && !split && !`${c.name} ${c.manufacturer} ${c.year}`.toLowerCase().includes(q)) return false;
+        return passesFilter(c, filter, () => status(c));
       })
       .sort((a, b) => a.year - b.year || a.name.localeCompare(b.name));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, query, platformMap, emulators, overview, androidSummary, android]);
+  }, [filterIndex, query, platformMap, emulators, overview, androidSummary, android, myPc, split]);
 
   const initial = rememberedFocus({ name: "platforms" })?.replace("console:", "") ?? "gamecube";
   const [activeId, setActiveId] = useState<string>(initial);
@@ -152,18 +146,29 @@ export function PlatformsScreen() {
     go({ name: "platform", platformId: c.id });
   };
 
-  const chips: { label: string; f: Filter }[] = [
-    { label: "Toutes", f: { kind: "all" } },
-    ...MAKERS.map((m) => ({ label: m, f: { kind: "maker", value: m } as Filter })),
-    { label: "Arcade", f: { kind: "type", value: "arcade" } },
-    { label: "Salon", f: { kind: "type", value: "home" } },
-    { label: "Portables", f: { kind: "type", value: "handheld" } },
-    { label: "Prêtes à jouer", f: { kind: "state", value: "ready" } },
-    { label: "À découvrir", f: { kind: "state", value: "discover" } },
-  ];
-  const same = (a: Filter, b: Filter) => JSON.stringify(a) === JSON.stringify(b);
-
   const count = active ? (counts.get(active.id) ?? 0) : 0;
+
+  if (split) {
+    return (
+      <SplitPlatforms
+        list={list}
+        active={active}
+        reduced={reduced}
+        counts={counts}
+        filter={filterIndex}
+        setFilter={setFilterIndex}
+        status={status}
+        select={select}
+        step={(d) => {
+          if (!active) return;
+          const i = list.indexOf(active);
+          const next = list[Math.min(list.length - 1, Math.max(0, i + d))];
+          if (next && next.id !== active.id) select(next);
+          else sound.play("limit");
+        }}
+      />
+    );
+  }
 
   return (
     // au-delà du 21:9, l'écran s'étend jusqu'aux bords (contenu gardé dans la scène par ses marges) :
@@ -174,8 +179,8 @@ export function PlatformsScreen() {
       {/* filtres : discrets, une seule ligne */}
       <div className="flex items-center gap-4 px-[3rem] pt-1">
         <div data-nav-group="platform-filters" className="ibox-pf-filters flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          {chips.map((c, i) => {
-            const on = same(filter, c.f);
+          {PLATFORM_FILTERS.map((c, i) => {
+            const on = i === filterIndex;
             return (
               <button
                 key={c.label}
@@ -183,12 +188,12 @@ export function PlatformsScreen() {
                 data-focus-id={`pf-filter:${i}`}
                 onClick={() => {
                   sound.play("toggle");
-                  setFilter(on && c.f.kind !== "all" ? { kind: "all" } : c.f);
+                  setFilterIndex(toggleFilter(filterIndex, i));
                 }}
                 aria-pressed={on}
                 className={`ibox-focusable rounded-full px-3 py-1 text-[0.82rem] font-bold transition-colors [--ring-radius:999px] ${
                   on ? "bg-ink text-cream" : "text-ink-soft hover:bg-white"
-                } ${i === MAKERS.length + 1 || i === MAKERS.length + 4 ? "ml-3" : ""}`}
+                } ${i === PLATFORM_MAKERS.length + 1 || i === PLATFORM_MAKERS.length + 4 ? "ml-3" : ""}`}
               >
                 {c.label}
               </button>
@@ -290,8 +295,11 @@ export function PlatformsScreen() {
                   }}
                   onClick={() => open(c)}
                   aria-label={`${c.name}, ${c.year}`}
-                  className={`ibox-focusable group mt-4 flex w-[7.2rem] flex-col items-center rounded-xl px-2 pt-2 pb-1.5 transition-[background,transform] duration-300 ease-[var(--ease-out-soft)] [--ring-radius:var(--radius-lg)] ${
-                    on ? "-translate-y-1 bg-white shadow-[var(--shadow-slab-sm)]" : "hover:bg-white/60"
+                  // ni carte ni anneau autour de la console choisie (demande de atzski, 10/12) :
+                  // elle se soulève, grossit, reprend ses couleurs et porte un point de lumière
+                  style={{ outlineColor: "transparent" }}
+                  className={`ibox-focusable group mt-4 flex w-[7.2rem] flex-col items-center px-2 pt-2 pb-1.5 transition-transform duration-300 ease-[var(--ease-out-soft)] ${
+                    on ? "-translate-y-1.5" : ""
                   }`}
                 >
                   <img
@@ -300,11 +308,15 @@ export function PlatformsScreen() {
                     loading="lazy"
                     decoding="async"
                     draggable={false}
-                    className={`h-[3.6rem] w-full object-contain transition-[filter,opacity] duration-300 ${on ? "" : "opacity-80 grayscale-[35%] group-hover:opacity-100 group-hover:grayscale-0"}`}
+                    className={`h-[3.6rem] w-full origin-bottom object-contain drop-shadow-[0_6px_8px_rgba(10,14,24,0.22)] transition-[filter,opacity,transform] duration-300 ease-[var(--ease-out-soft)] ${on ? "scale-[1.18]" : "opacity-80 grayscale-[35%] group-hover:scale-[1.06] group-hover:opacity-100 group-hover:grayscale-0"}`}
                   />
                   <span data-no-i18n className={`mt-1.5 w-full truncate text-center text-[0.74rem] font-bold ${on ? "text-ink" : "text-ink-soft"}`}>
                     {shortName(c)}
                   </span>
+                  <span
+                    aria-hidden
+                    className={`mt-1 size-[0.4rem] rounded-full bg-[var(--focus-ring)] transition-[opacity,transform] duration-300 ease-[var(--ease-out-soft)] ${on ? "scale-100 opacity-100" : "scale-50 opacity-0"}`}
+                  />
                 </button>
               </div>
             );

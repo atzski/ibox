@@ -9,9 +9,12 @@
 //! | [`IboxApps::launch`] | ouvre l'application (intent de lancement) |
 //! | [`IboxApps::is_installed`], [`IboxApps::uninstall`] | présence, page de désinstallation d'Android |
 //! | [`IboxApps::update_dir`], [`IboxApps::install_apk`] | dossier des téléchargements, installeur d'Android |
+//! | [`IboxApps::open_steps`], [`IboxApps::probe`] | cases Application et Système de l'accueil (étapes vérifiées par l'appelant) |
+//! | [`IboxApps::quick_state`], [`IboxApps::quick_set`] | réglages rapides : Wi-Fi, son, luminosité, batterie, mode avion |
 //!
 //! Comme le reste du plugin : appels bloquants (réponse de Kotlin), jamais depuis le fil principal.
 
+#[cfg_attr(feature = "essai", allow(unused_imports))]
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -102,8 +105,14 @@ impl<R: Runtime> IboxApps<R> {
 
 #[cfg(not(target_os = "android"))]
 impl<R: Runtime> IboxApps<R> {
+    #[cfg(not(feature = "essai"))]
     fn call<T>(&self, _: &str, _: impl Serialize) -> Result<T> {
         Err(Error::Unsupported)
+    }
+
+    #[cfg(feature = "essai")]
+    fn call<T: serde::de::DeserializeOwned>(&self, command: &str, args: impl Serialize) -> Result<T> {
+        crate::essai::call(command, args)
     }
 }
 
@@ -141,6 +150,74 @@ impl<R: Runtime> IboxApps<R> {
     /// Installeur d'Android sur un APK (l'utilisateur confirme).
     pub fn install_apk(&self, path: &str) -> Result<InstallOutcome> {
         self.call::<Outcome>("installApk", serde_json::json!({ "path": path })).map(|o| o.outcome)
+    }
+}
+
+/// Une étape d'un raccourci de l'accueil (`kind` : app, settings, category, web, market, folder, maker).
+/// Vérifiée par `src-tauri/src/android_apps/shortcuts.rs` avant d'arriver ici.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShortcutStep {
+    pub kind: String,
+    pub value: String,
+}
+
+/// Étape ouverte (indice dans la liste), ou aucune.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Opened {
+    pub opened: Option<usize>,
+}
+
+/// Réglages du fabricant trouvés sur l'appareil.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Maker {
+    pub label: String,
+}
+
+/// Applications installées parmi celles demandées, réglages du fabricant.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Probe {
+    #[serde(default)]
+    pub installed: Vec<String>,
+    #[serde(default)]
+    pub maker: Option<Maker>,
+}
+
+/// État des réglages rapides.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickState {
+    pub wifi: Option<bool>,
+    #[serde(default)]
+    pub network: Option<String>,
+    pub volume: i64,
+    pub volume_max: i64,
+    pub brightness: i64,
+    pub can_write_brightness: bool,
+    #[serde(default)]
+    pub battery: Option<i64>,
+    #[serde(default)]
+    pub charging: bool,
+    #[serde(default)]
+    pub airplane: bool,
+}
+
+impl<R: Runtime> IboxApps<R> {
+    /// Essaie les étapes dans l'ordre ; la première qui ouvre quelque chose gagne.
+    pub fn open_steps(&self, steps: &[ShortcutStep]) -> Result<Opened> {
+        self.call("openSteps", serde_json::json!({ "steps": steps }))
+    }
+
+    pub fn probe(&self, packages: &[String]) -> Result<Probe> {
+        self.call("probeShortcuts", serde_json::json!({ "packages": packages }))
+    }
+
+    pub fn quick_state(&self) -> Result<QuickState> {
+        self.call("quickState", ())
+    }
+
+    /// `what` : `volume` (pas du son des médias) ou `brightness` (0 à 255).
+    pub fn quick_set(&self, what: &str, value: i64) -> Result<QuickState> {
+        self.call("quickSet", serde_json::json!({ "what": what, "value": value }))
     }
 }
 

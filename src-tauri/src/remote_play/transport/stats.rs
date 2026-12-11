@@ -91,6 +91,9 @@ pub struct TransportStats {
     /// Comportement du NAT vu par STUN, IPv4 et IPv6 (session Internet seulement).
     pub nat_v4: Option<super::stun::NatKind>,
     pub nat_v6: Option<super::stun::NatKind>,
+    /// Port ouvert sur la box de l'hôte par UPnP : `mapped`, `off`, `noGateway`, `refused`,
+    /// `noPublicAddress` (session Internet de l'hôte seulement).
+    pub port_map: Option<String>,
     pub inputs: InputCounters,
 }
 

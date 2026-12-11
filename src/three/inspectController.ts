@@ -17,10 +17,10 @@ export class InspectController {
 
   yaw = InspectController.REST_YAW;
   pitch = InspectController.REST_PITCH;
-  zoom = 1;
+  zoom: number;
   targetYaw = InspectController.REST_YAW;
   targetPitch = InspectController.REST_PITCH;
-  targetZoom = 1;
+  targetZoom: number;
   dragging = false;
   /** Horodatage (s) de la dernière interaction, pour l'animation d'attente. */
   lastInteraction = 0;
@@ -32,6 +32,15 @@ export class InspectController {
   static readonly PITCH_LIMIT = 0.6;
   static readonly ZOOM_MIN = 0.72;
   static readonly ZOOM_MAX = 1.5;
+
+  /**
+   * `base` : zoom de repos (1 : cadrage habituel ; plus petit : boîtier plus grand). Fiche Android :
+   * sans barre des faces sous le boîtier, il prend la place libérée. Les bornes du zoom suivent.
+   */
+  constructor(readonly base = 1) {
+    this.zoom = base;
+    this.targetZoom = base;
+  }
 
   dragStart(): void {
     this.dragging = true;
@@ -70,7 +79,7 @@ export class InspectController {
   }
 
   zoomBy(factor: number): void {
-    this.targetZoom = clamp(this.targetZoom * factor, InspectController.ZOOM_MIN, InspectController.ZOOM_MAX);
+    this.targetZoom = clamp(this.targetZoom * factor, InspectController.ZOOM_MIN * this.base, InspectController.ZOOM_MAX * this.base);
     this.touch();
   }
 
@@ -91,7 +100,7 @@ export class InspectController {
     this.velPitch = 0;
     this.targetYaw = nearestAngle(this.yaw, InspectController.REST_YAW);
     this.targetPitch = InspectController.REST_PITCH;
-    this.targetZoom = 1;
+    this.targetZoom = this.base;
     this.touch();
   }
 

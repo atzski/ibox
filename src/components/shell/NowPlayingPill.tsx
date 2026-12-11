@@ -30,7 +30,7 @@ export function NowPlayingPill() {
           role="group"
           aria-label="Musique en cours"
           // même touche que les amis, de l'autre côté de l'heure : hauteur, filet et tranche des touches de la barre
-          className="ibox-frame flex h-[3.125rem] items-center gap-0.5 p-[0.3rem] pr-1.5"
+          className="ibox-now-playing ibox-frame flex h-[3.125rem] items-center gap-0.5 p-[0.3rem] pr-1.5"
         >
           <button
             data-focusable

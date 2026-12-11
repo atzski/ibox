@@ -13,12 +13,14 @@ import { Icon } from "@/components/ui/Icon";
 import { useIconTip } from "@/components/ui/IconBar";
 import { ChooseEmulatorModal } from "./EmulatorsPanel";
 import { RemotePlayGameDialog } from "@/components/remoteplay/RemotePlayOnline";
+import { NetplayButton } from "@/components/netplay/NetplayButton";
 import { isTauri } from "@/services/native";
 import { consoleInfo } from "@/domain/platformCatalog";
 import { useCapability } from "@/services/capabilities";
 import { RecommendBadge, useCurrentCompat, useRecommendation } from "./Recommend";
 import { XboxDeviceChoice } from "./NextgenNotes";
 import { humanError } from "@/services/humanError";
+import { AndroidEmulatorChooser } from "@/components/android/AndroidConsolesPanel";
 
 /**
  * « Remote Play » : inviter un ami iNetbox sur ce jeu, sans passer par les paramètres. Touche ronde
@@ -27,7 +29,8 @@ import { humanError } from "@/services/humanError";
  */
 export function RemotePlayButton({ game, onLaunch }: { game: Game; onLaunch?: () => void }) {
   const [open, setOpen] = useState(false);
-  const remotePlay = useCapability("remotePlay");
+  // inviter demande d'héberger la partie : sans hôte (Android, Steam Deck), pas de bouton
+  const remotePlay = useCapability("remotePlayHost");
   const { ref, bind, hide, bubble } = useIconTip<HTMLButtonElement>(<><span>Remote Play</span><span> · </span><span>Jouer à distance avec un ami</span></>);
   if (!isTauri() || game.dbId === undefined || !remotePlay) return null;
   return (
@@ -46,7 +49,10 @@ export function usePlayState(game: Game) {
   const { emulators, platformMap, phase, current } = useLauncher();
   // Android : émulateur Android choisi pour la console (services/androidEmulators.ts)
   const android = usePlatform((p) => !!p.android);
-  const androidEmulator = useAndroidEmulators((s) => s.effective[game.platformId] ?? null);
+  const consoleEmulator = useAndroidEmulators((s) => s.effective[game.platformId] ?? null);
+  // émulateur choisi pour ce jeu (fiche du jeu), sinon celui de la console
+  const ownEmulator = useAndroidEmulators((s) => (game.dbId !== undefined ? s.games[String(game.dbId)] : undefined) ?? null);
+  const androidEmulator = consoleEmulator ? (ownEmulator ?? consoleEmulator) : null;
   const androidLoaded = useAndroidEmulators((s) => s.loaded);
   useEffect(() => {
     if (android && !androidLoaded) void useAndroidEmulators.getState().load();
@@ -60,7 +66,7 @@ export function usePlayState(game: Game) {
   else if (game.missing) reason = "Fichier introuvable";
   else if (busy && !thisOne) reason = "Un jeu est déjà en cours";
   if (android) {
-    return { emulator: androidEmulator ? { name: androidEmulator } : null, emulatorId: null, reason, busy, thisOne, configured: !!androidEmulator, perGame: false };
+    return { emulator: androidEmulator ? { name: androidEmulator } : null, emulatorId: null, reason, busy, thisOne, configured: !!androidEmulator, perGame: !!ownEmulator && !!consoleEmulator };
   }
   return { emulator, emulatorId, reason, busy, thisOne, configured: !!emulator, perGame: game.emulatorId != null };
 }
@@ -232,6 +238,8 @@ export function PlayControls({ game, beforeLaunch, row }: { game: Game; beforeLa
         </Button>
       )}
       <RemotePlayButton game={game} onLaunch={reason || !configured ? undefined : launch} />
+      {/* Online Multiplayer : jeux lancés par RetroArch seulement */}
+      <NetplayButton game={game} emulator={emulator && "profileId" in emulator ? emulator : null} />
       </div>
       {game.dbId !== undefined && (
         <div className="flex items-center gap-2 pl-2 text-[0.82rem] font-semibold text-ink-soft">
@@ -248,8 +256,9 @@ export function PlayControls({ game, beforeLaunch, row }: { game: Game; beforeLa
           {rec && <RecommendBadge game={game} rec={rec} />}
           <button
             data-focusable
-            // Android : l'émulateur se choisit sur la fiche de la console (iBox Platforms)
-            onClick={() => (android && consoleInfo(game.platformId) ? go({ name: "platform", platformId: game.platformId }) : setChoosing(true))}
+            // Android : choix pour ce jeu parmi les émulateurs installés (AndroidEmulatorChooser) ;
+            // aucun d'installé : la fiche de la console dans iBox Platforms
+            onClick={() => (android && !emulator && consoleInfo(game.platformId) ? go({ name: "platform", platformId: game.platformId }) : setChoosing(true))}
             className="ibox-focusable rounded-full px-2 py-0.5 font-bold text-accent-text underline-offset-2 hover:underline [--ring-radius:999px]"
           >
             Changer
@@ -257,7 +266,15 @@ export function PlayControls({ game, beforeLaunch, row }: { game: Game; beforeLa
         </div>
       )}
       {game.platformId === "xboxseries" && managedEmulator?.profileId === "xsemu" && game.dbId !== undefined && <XboxDeviceChoice gameId={game.dbId} />}
-      {choosing && game.dbId !== undefined && (
+      {choosing && android && game.dbId !== undefined && (
+        <AndroidEmulatorChooser
+          platform={game.platformId}
+          game={{ id: game.dbId, title: game.title }}
+          onClose={() => setChoosing(false)}
+          onChanged={() => void useAndroidEmulators.getState().load()}
+        />
+      )}
+      {choosing && !android && game.dbId !== undefined && (
         <ChooseEmulatorModal
           title="Émulateur de ce jeu"
           platform={game.platformId}

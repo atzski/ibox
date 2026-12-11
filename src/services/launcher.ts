@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { isTauri } from "./native";
 import { usePlatform } from "./platform";
-import { useSettings } from "./settings";
+import { useSettings, type SettingsState } from "./settings";
+import { perfTier } from "./performance";
+import { isLightTier } from "./device";
 import { music } from "./music";
 import { sound } from "./sound";
 import { useGamepad } from "@/input/gamepad";
@@ -45,6 +47,9 @@ export interface LaunchPlan {
   args: string[];
   perGame: boolean;
   display: string;
+  /** Profil de l'émulateur (melonds, azahar…) et console du jeu. */
+  profileId?: string;
+  platformId?: string;
 }
 
 export interface Running {
@@ -119,6 +124,10 @@ export const launcherApi = {
     call<Emulator>("emulator_update", { id, ...patch }),
   remove: (id: number) => call<void>("emulator_remove", { id }),
   cores: (id: number) => call<string[]>("emulator_cores", { id }),
+  /** Cœur RetroArch qui manque pour lancer ce jeu (nom lisible, ex. « Snes9x »), ou null. */
+  coreNeed: (gameId: number) => call<string | null>("launcher_core_need", { gameId }),
+  /** Installe ce cœur (serveur officiel de libretro) et le choisit pour la console ; renvoie son nom. */
+  coreInstall: (gameId: number) => call<string>("launcher_core_install", { gameId }),
   platformMap: () => call<Record<string, number>>("platform_emulators"),
   setPlatform: (platformId: string, emulatorId: number | null) => call<void>("platform_emulator_set", { platformId, emulatorId }),
   setGame: (gameId: number, emulatorId: number | null) => call<void>("game_emulator_set", { gameId, emulatorId }),
@@ -128,8 +137,36 @@ export const launcherApi = {
   detect: () => call<Suggestion[]>("emulators_detect"),
   status: () => call<Running | null>("launch_status"),
   // `pads` : manettes connectées, pour qu'iBox les associe dans l'émulateur (docs/MANETTES.md)
-  launch: async (gameId: number) =>
-    call<Running>((await isAndroidAppId(gameId)) ? "android_app_launch" : "game_launch", { gameId, pads: useGamepad.getState().players.length }),
+  // `screens` : disposition des deux écrans choisie pour ce jeu (DS, 3DS : domain/dualScreen.ts)
+  // Android : `confirm` (bouton de validation, côté de la manette du joueur 1) et `screens` à
+  // `dual` pour un jeu DS/3DS joué sur les deux écrans (android_emu_config.rs)
+  launch: async (gameId: number) => {
+    const settings = useSettings.getState();
+    let screens = settings.screenLayouts?.[String(gameId)] ?? null;
+    let confirm: string | null = null;
+    let fps = false;
+    if (usePlatform.getState().android) {
+      const { ingamePrefs } = await import("./androidNotify");
+      fps = ingamePrefs(settings.androidIngame).fps;
+      const { confirmButton, detectFamily } = await import("@/input/gamepad");
+      const first = useGamepad.getState().players[0];
+      confirm = confirmButton(first?.family ?? detectFamily(first?.name ?? ""), settings.gamepadConfirm);
+      const { useLibrary } = await import("./library");
+      const platformId = useLibrary.getState().games.find((g) => g.dbId === gameId)?.platformId;
+      const { playsOnBothScreens } = await import("./secondScreen");
+      if (playsOnBothScreens(platformId)) screens = "dual";
+    }
+    return call<Running>((await isAndroidAppId(gameId)) ? "android_app_launch" : "game_launch", {
+      gameId,
+      pads: useGamepad.getState().players.length,
+      screens,
+      confirm,
+      confirmSet: (settings.gamepadConfirm) !== "auto",
+      fps,
+      // menu en jeu : commandes réseau de RetroArch ouvertes pour la partie (Android, docs/ANDROID.md §36)
+      ingameMenu: settings.ingameMenu !== false,
+    });
+  },
   adoptRunning: () => call<Running | null>("game_adopt_running"),
 
   async pickExe(): Promise<string | null> {
@@ -149,6 +186,11 @@ export const launcherApi = {
   },
 };
 
+/** Écran de lancement du jeu voulu : réglage, sinon activé sur Android seulement (docs/ANDROID.md §27). */
+export function splashWanted(s: Pick<SettingsState, "launchSplash">, android: boolean): boolean {
+  return s.launchSplash ?? android;
+}
+
 /** Étapes d'un lancement, pour l'animation et les messages. */
 export type LaunchPhase = "idle" | "animating" | "starting" | "running" | "error";
 
@@ -157,6 +199,8 @@ interface LauncherState {
   platformMap: Record<string, number>;
   loaded: boolean;
   phase: LaunchPhase;
+  /** Lancement montré par l'écran de lancement du jeu (`LaunchSplash`), sans l'animation du boîtier. */
+  splash: boolean;
   /** Jeu en cours de lancement ou en cours de partie. */
   current: { gameId: number; title: string; emulatorName?: string; startedAt?: number } | null;
   /**
@@ -180,6 +224,11 @@ interface LauncherState {
    */
   answerSync: (choice: import("./extras").SyncChoice) => Promise<void>;
   cancelSync: () => void;
+  /** Jeu DS ou 3DS lancé pour la première fois : disposition des deux écrans à choisir avant de jouer. */
+  pendingScreens: { gameId: number; title: string; platformId: string } | null;
+  /** Disposition choisie : gardée pour ce jeu, puis le jeu démarre. */
+  answerScreens: (layout: import("@/domain/dualScreen").ScreenLayoutId) => void;
+  cancelScreens: () => void;
 
   load: () => Promise<void>;
   /** Demande de lancement : animation éventuelle, puis démarrage natif. */
@@ -195,12 +244,24 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   platformMap: {},
   loaded: false,
   phase: "idle",
+  splash: false,
   current: null,
   storeGame: null,
   error: null,
   lastEnded: null,
   pendingWarning: null,
   pendingSync: null,
+  pendingScreens: null,
+
+  answerScreens: (layout) => {
+    const p = get().pendingScreens;
+    if (!p) return;
+    const s = useSettings.getState();
+    s.set("screenLayouts", { ...(s.screenLayouts ?? {}), [String(p.gameId)]: layout });
+    set({ pendingScreens: null });
+    void get().play(p.gameId, p.title);
+  },
+  cancelScreens: () => set({ pendingScreens: null }),
 
   acceptWarning: () => {
     const w = get().pendingWarning;
@@ -245,18 +306,31 @@ export const useLauncher = create<LauncherState>((set, get) => ({
       return;
     }
     // Vérification préalable : une erreur s'affiche tout de suite, sans animation
+    let plan: LaunchPlan;
     try {
-      await launcherApi.plan(gameId);
+      plan = await launcherApi.plan(gameId);
     } catch (e) {
       sound.play("error");
       set({ phase: "error", current: { gameId, title }, error: e instanceof Error ? e.message : String(e), lastEnded: null });
       return;
     }
-    const { launchAnimation, motion } = useSettings.getState();
-    const reduced = motion === "reduced" || (motion === "system" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    // premier lancement d'un jeu DS ou 3DS : disposition des deux écrans (ScreenLayoutHost)
+    const { hasScreenChoice } = await import("@/domain/dualScreen");
+    // Android, deux écrans : l'écran du bas est donné au jeu, rien à demander
+    const both = usePlatform.getState().android && (await import("./secondScreen")).playsOnBothScreens(plan.platformId ?? platformId);
+    if (hasScreenChoice(plan.profileId) && !both && !useSettings.getState().screenLayouts?.[String(gameId)]) {
+      set({ pendingScreens: { gameId, title, platformId: plan.platformId ?? platformId ?? "ds" } });
+      return;
+    }
+    const settings = useSettings.getState();
+    const reduced = settings.motion === "reduced" || (settings.motion === "system" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    // écran de lancement du jeu : montré pendant le vrai démarrage, sans rien attendre ; il remplace
+    // l'animation du boîtier (1,5 s d'attente). Coupé avec les animations réduites et en mode allégé
+    const splash = !reduced && splashWanted(settings, usePlatform.getState().android === true) && !isLightTier(perfTier());
+    const launchAnimation = settings.launchAnimation && !reduced && !splash;
     // l'animation part tout de suite : la recherche de la sauvegarde se fait pendant qu'elle joue
     // (sans elle, Jouer semblait ne rien faire le temps d'interroger Google Drive)
-    set({ phase: launchAnimation && !reduced ? "animating" : "starting", current: { gameId, title }, error: null, lastEnded: null });
+    set({ phase: launchAnimation ? "animating" : "starting", splash, current: { gameId, title }, error: null, lastEnded: null });
     sound.play("launch");
     // sauvegarde plus récente venue d'un autre appareil (dossier de synchronisation, Google
     // Drive) : la question passe d'abord (SaveSyncHost). Lecture bornée : un Drive lent ne
@@ -266,7 +340,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
         ? import("./extras").then(({ savesApi }) => Promise.race([savesApi.syncCheck(gameId).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 6000))]))
         : Promise.resolve(null);
     // L'animation (boîtier qui se ferme, disque mis en valeur) précède le démarrage
-    const [offer] = await Promise.all([offerCheck, launchAnimation && !reduced ? new Promise((r) => setTimeout(r, 1500)) : null]);
+    const [offer] = await Promise.all([offerCheck, launchAnimation ? new Promise((r) => setTimeout(r, 1500)) : null]);
     if (offer) {
       set({ phase: "idle", current: null, pendingSync: { gameId, title, offer } });
       return;

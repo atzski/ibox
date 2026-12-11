@@ -518,3 +518,18 @@ describe("rangées de l'accueil à la mesure de l'écran", () => {
     expect(at(2560, 1080)).toBeLessThanOrEqual(Math.round(1080 * 0.0875));
   });
 });
+
+describe("case Console (1.0.65)", () => {
+  it("garde une console ou un émulateur, son image et son nom ; refuse le reste", () => {
+    const l = normalizeLayout({ version: 1, hiddenCollections: [], tiles: [
+      { id: "a", type: "platform", size: "S", config: { platformId: "wii", image: "data:image/webp;base64,AAAA", showName: false, label: "Nintendo Wii" } },
+      { id: "b", type: "platform", size: "M", config: { emulatorId: 3, platformId: "../x" } },
+      { id: "c", type: "platform", size: "XL", config: { platformId: 5 } },
+    ] }, []);
+    const [a, b, c] = l.tiles;
+    expect(a.config).toEqual({ platformId: "wii", image: "data:image/webp;base64,AAAA", showName: false, label: "Nintendo Wii" });
+    expect(b.config).toEqual({ emulatorId: 3 });
+    expect(c.size).toBe("S");
+    expect(c.config).toBeUndefined();
+  });
+});

@@ -15,6 +15,8 @@ pub mod diagnostics;
 pub mod firewall;
 pub mod encode;
 pub mod input;
+/// Remote Play en réseau local : rejoindre la partie d'un PC du même réseau, sans compte ni Internet.
+pub mod lan;
 /// « Depuis mon PC » : jouer aux jeux de son PC depuis ses autres appareils (docs/PC-STREAM.md).
 pub mod mypc;
 /// Signalisation iNetbox : hôte (Windows) et invité (Windows et Steam Deck, docs/STEAMDECK.md D4).
@@ -63,6 +65,8 @@ pub async fn remote_play_host_stop() -> Result<Option<serde_json::Value>, String
 pub mod pad_driver;
 pub mod permissions;
 pub mod protocol;
+/// Network RetroPad : manettes des invités envoyées à RetroArch sans ViGEmBus.
+pub mod retropad;
 pub mod signaling;
 pub mod sources;
 pub mod guest;

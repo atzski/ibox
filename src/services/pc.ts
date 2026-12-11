@@ -53,6 +53,7 @@ export const pcApi = {
   connectors: () => (isTauri() ? call<PcConnector[]>("pc_connectors") : Promise.resolve([] as PcConnector[])),
   addManual: (exePath: string, title: string) => call<number>("pc_add_manual", { exePath, title }),
   splitInstall: (installId: number, title: string) => call<number>("pc_split_install", { installId, title }),
+  changeExe: (installId: number, exePath: string) => call<void>("pc_change_exe", { installId, exePath }),
   mergeGames: (keep: number, other: number) => call<void>("pc_merge_games", { keep, other }),
   setPreferred: (installId: number) => call<void>("pc_set_preferred", { installId }),
   removeInstall: (installId: number) => call<boolean>("pc_remove_install", { installId }),

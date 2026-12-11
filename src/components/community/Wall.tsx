@@ -15,7 +15,7 @@ import { useHomeTab } from "@/app/homeTab";
 import { getPlatform } from "@/domain/platforms";
 import { community, layoutQuotaText, takeHomeShot, quotaFull, useCaptureUrl, useHomeDraft, type ReactionKey, type SharedCapture, type ShareQuota } from "@/services/community";
 import { ownedGames, parseShare } from "@/services/homeShare";
-import { describeLightHome } from "@/services/homeShareIO";
+import { describeWallHome, wallCheck, wallReportLines, type WallReport } from "@/services/homeShareIO";
 import { useLibrary } from "@/services/library";
 import { useSettings } from "@/services/settings";
 import { sound } from "@/services/sound";
@@ -45,8 +45,8 @@ function Tape() {
   return (
     <svg aria-hidden viewBox="0 0 86 26" className="pointer-events-none absolute -top-[15px] left-1/2 z-[2] h-[26px] w-[86px] -translate-x-1/2 -rotate-[4deg]">
       <defs>
-        <linearGradient id={`t${uid}f`} x1="0" y1="0" x2="1" y2="1">{gold.face.map((c, i) => <stop key={i} offset={i / 2} stopColor={c} />)}</linearGradient>
-        <linearGradient id={`t${uid}d`} x1="0" y1="0" x2="1" y2="1">{gold.depth.map((c, i) => <stop key={i} offset={i} stopColor={c} />)}</linearGradient>
+        <linearGradient id={`t${uid}f`} x1="0" y1="0" x2="1" y2="1">{gold.face.map((c, i) => <stop key={i} offset={i / 2} style={{ stopColor: c }} />)}</linearGradient>
+        <linearGradient id={`t${uid}d`} x1="0" y1="0" x2="1" y2="1">{gold.depth.map((c, i) => <stop key={i} offset={i} style={{ stopColor: c }} />)}</linearGradient>
       </defs>
       <path d={d} transform="translate(.8 1.6)" fill={`url(#t${uid}d)`} stroke={`url(#t${uid}d)`} strokeWidth="2.4" strokeLinejoin="round" />
       <path d={d} fill="#FFF6C8" fillOpacity=".92" stroke={`url(#t${uid}f)`} strokeWidth="2.4" strokeLinejoin="round" />
@@ -225,6 +225,14 @@ export function HomeComposer({ quota, onClose, onPosted }: { quota: ShareQuota |
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [full, setFull] = useState(() => quotaFull(quota, Date.now()));
+  // ce qui ne partira pas (images trop lourdes), dit avant l'envoi
+  const [report, setReport] = useState<WallReport | null>(null);
+  useEffect(() => {
+    if (!ready || !draft) return;
+    let alive = true;
+    void wallCheck(layout, "").then((r) => alive && setReport(r));
+    return () => { alive = false; };
+  }, [ready, layout, draft]);
   if (!draft) return null;
   const line = layoutQuotaText(quota, Date.now());
   const close = () => { useHomeDraft.getState().set(null); onClose(); };
@@ -233,8 +241,8 @@ export function HomeComposer({ quota, onClose, onPosted }: { quota: ShareQuota |
     setError(null);
     try {
       const name = title.trim();
-      const { manifest, games } = describeLightHome(layout, name);
-      await community.shareLayout(name, manifest, games, draft);
+      const { manifest, games, files, tiles } = await describeWallHome(layout, name);
+      await community.shareLayout(name, manifest, games, draft, files, tiles);
       sound.play("select");
       useHomeDraft.getState().set(null);
       onPosted();
@@ -255,6 +263,7 @@ export function HomeComposer({ quota, onClose, onPosted }: { quota: ShareQuota |
         <Button type="submit" variant="primary" icon="homes" disabled={busy || full || !ready || !title.trim()}>{busy ? "Envoi…" : "Partager"}</Button>
       </form>
       {line && <p className={`mt-2 text-[0.85rem] font-bold ${full ? "text-peach-deep" : "text-ink-soft"}`}>{line}</p>}
+      {wallReportLines(report).map((w) => <p key={w} className="mt-1.5 text-[0.85rem] font-bold text-peach-deep">{w}</p>)}
       {error && !full && <p className="mt-2 text-[0.88rem] font-extrabold text-peach-deep">{error}</p>}
     </Modal>
   );

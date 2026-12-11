@@ -117,6 +117,31 @@ describe("pickNext, navigation à la manette 1.0.31", () => {
   });
 });
 
+describe("pickNext, petites cases de l'accueil (applications)", () => {
+  // accueil du bas de la Thor, mesuré dans l'aperçu : Discord et Music in the Box (petites) à côté
+  // de « Ma collection » (grande) ; en dessous, le bouton « Voir le jeu » de « Lancé récemment »
+  const discord = r(17, 87, 87, 120);
+  const music = r(118, 90, 86, 118);
+  const collection = r(217, 90, 385, 162);
+  const voir = r(166, 390, 37, 28);
+  const reprendre = r(29, 390, 132, 28);
+
+  it("en montant, une petite case de la rangée n'est pas sautée au profit de la grande", () => {
+    expect(pickNext(voir, [discord, music, collection], "up")).toBe(1);
+    expect(pickNext(reprendre, [discord, music, collection], "up")).toBe(0);
+  });
+
+  it("gauche et droite passent d'une case d'application à l'autre puis à la grande", () => {
+    expect(pickNext(discord, [music, collection], "right")).toBe(0);
+    expect(pickNext(music, [discord, collection], "right")).toBe(1);
+    expect(pickNext(collection, [discord, music], "left")).toBe(1);
+  });
+
+  it("en descendant d'une case d'application, on rejoint la rangée du dessous", () => {
+    expect(pickNext(music, [voir, collection], "down")).toBe(0);
+  });
+});
+
 describe("nearestAngle", () => {
   it("choisit le chemin le plus court", () => {
     expect(nearestAngle(0, Math.PI / 2)).toBeCloseTo(Math.PI / 2);

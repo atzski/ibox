@@ -10,6 +10,7 @@ pub mod hotkey;
 pub mod inject;
 pub mod local;
 pub mod pads;
+pub mod retropad;
 #[cfg(windows)]
 pub mod win;
 
@@ -21,7 +22,7 @@ use super::protocol::{Message, PadState};
 pub use hotkey::{Hotkey, StopReason};
 pub use inject::{Area, InjectError, Injector, OsInput, Outcome, Screen, Sink};
 pub use local::LocalActivity;
-pub use pads::{NoPads, PadError, Pads, RetryPads, RumbleFn, GUEST_PAD_WAITING};
+pub use pads::{NoPads, PadError, Pads, RetryPads, RoutePads, RumbleFn, GUEST_PAD_WAITING};
 
 /// Résultat de l'exécution d'une action autorisée.
 pub type Done = Result<Outcome, InjectError>;
@@ -125,13 +126,18 @@ impl<S: Sink, D: Screen, P: Pads> Engine<S, D, P> {
 #[cfg(windows)]
 pub type HostEngine = Engine<win::WinSink, win::WinScreen, Box<dyn Pads>>;
 
-/// Manettes virtuelles ViGEmBus, connectées au premier état reçu et rebranchées d'elles-mêmes
-/// dès que le pilote est installé (même en cours de session).
+/// Manette de l'invité : joueur 2, 3… de RetroArch par le Network RetroPad quand le jeu a été
+/// lancé par iBox dans RetroArch, sinon manette Xbox 360 virtuelle ViGEmBus, connectée au premier
+/// état reçu et rebranchée d'elle-même dès que le pilote est installé (même en cours de session).
 #[cfg(windows)]
 pub fn host_pads(on_rumble: RumbleFn) -> Box<dyn Pads> {
-    Box::new(pads::RetryPads::new(Box::new(move || {
+    let vigem = pads::RetryPads::new(Box::new(move || {
         pads::VigemPads::connect(on_rumble.clone()).map(|p| Box::new(p) as Box<dyn Pads>)
-    })))
+    }));
+    Box::new(pads::RoutePads::new(
+        Box::new(|| retropad::RetroPadPads::open().map(|p| Box::new(p) as Box<dyn Pads>)),
+        Box::new(vigem),
+    ))
 }
 
 /// Démarre le fil de garde pour `engine` : raccourci d'arrêt d'urgence, verrouillage et

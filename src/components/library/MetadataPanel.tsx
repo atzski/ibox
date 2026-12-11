@@ -37,6 +37,12 @@ const SOURCES: { id: ProviderId; name: string; provides: string; credit: string 
     credit: "Sans compte. Licence CC BY-SA 4.0.",
   },
   {
+    id: "screenscraper",
+    name: "ScreenScraper",
+    provides: "Vraies boîtes : tranche, dos, texture complète et face qui manque — presque toutes les consoles. Reconnaît le jeu d'après son fichier.",
+    credit: "Sans compte. Un compte gratuit screenscraper.fr, relié ci-dessous, donne votre propre quota.",
+  },
+  {
     id: "steamgriddb",
     name: "SteamGridDB",
     provides: "Jaquettes et logos de la communauté, y compris pour la Switch.",
@@ -125,9 +131,20 @@ export function MetadataPanel() {
             name={s.name}
             provides={s.provides}
             credit={s.credit}
-            enabled={providers[s.id] ?? s.id === "launchbox"}
+            enabled={providers[s.id] ?? (s.id === "launchbox" || s.id === "screenscraper")}
             onToggle={(v) => set("metadataProviders", { ...providers, [s.id]: v })}
           >
+            {s.id === "screenscraper" && status && (
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                {!status.screenscraperAvailable ? (
+                  <span className="text-[0.8rem] font-bold text-ink-soft">Indisponible dans cette version d'iBox.</span>
+                ) : status.screenscraperLogin ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-mint-soft px-3 py-1 text-[0.8rem] font-bold text-mint-deep">
+                    <Icon name="key" size="1em" /> {`Compte relié : ${status.screenscraperLogin}`}
+                  </span>
+                ) : null}
+              </div>
+            )}
             {s.id === "steamgriddb" && (
               // la clé se règle avec les autres comptes : Vous › Services connectés
               <div className="mt-3 flex flex-wrap items-center gap-3">

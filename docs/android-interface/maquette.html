@@ -1,0 +1,1050 @@
+<title>iBox Console : maquette Android</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cal+Sans&family=Nunito:wght@500;600;700;800&display=swap">
+<style>
+/* Page : un établi neutre autour de l'appareil ; l'appareil porte les jetons d'iBox (styles/tokens.css). */
+:root {
+  --page: #edf0f4; --page-2: #e2e6ed; --page-ink: #2b3646; --page-soft: #5d6a7c; --page-line: #cfd6e0;
+  --page-card: #f8f9fb; --page-accent: #2f7fb0; --bezel: #1b1e26; --bezel-2: #2a2e39;
+  --f-display: "Cal Sans", "Nunito", system-ui, sans-serif;
+  --f-body: "Nunito", system-ui, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --page: #11141b; --page-2: #181c25; --page-ink: #e6ebf3; --page-soft: #9aa6b8; --page-line: #2a303c;
+  --page-card: #1a1f29; --page-accent: #8cc9ee; --bezel: #07080b; --bezel-2: #1a1d24; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --page: #11141b; --page-2: #181c25; --page-ink: #e6ebf3; --page-soft: #9aa6b8; --page-line: #2a303c;
+  --page-card: #1a1f29; --page-accent: #8cc9ee; --bezel: #07080b; --bezel-2: #1a1d24; color-scheme: dark; }
+
+/* Appareil : jetons d'iBox, mode clair (crème, pastels) et « nuit douce » */
+.dev {
+  --cream: #f8f7f3; --cream-deep: #f1efe8; --card: #fcfdfe; --ink: #344459; --ink-soft: #637184; --ink-faint: #8794a3;
+  --line: rgba(52, 68, 89, .1); --dots: rgba(52, 68, 89, .07);
+  --sky: #8ccdf1; --lavender: #b9a6e8; --mint: #a9dfc8; --peach: #f5c4ac;
+  --accent: #2f7fb0; --accent-soft: #ddf1fc; --focus: #2f7fb0;
+  --t-blue: #1e6fd9; --t-green: #1b7f47; --t-yellow: #f2b200; --t-orange: #c2540a; --t-red: #d63a3a; --t-purple: #7a4bdb; --t-pink: #d13a82; --t-teal: #0c7c81;
+  --shadow-sm: 0 2px 6px rgba(52,68,89,.06), 0 8px 18px -6px rgba(52,68,89,.1);
+  --shadow-md: 0 4px 10px rgba(52,68,89,.05), 0 18px 40px -12px rgba(52,68,89,.18);
+  --ease-spring: linear(0, .006 1.2%, .036 3.1%, .097 5.4%, .189 8%, .303 10.8%, .431 13.8%, .562 17%, .686 20.4%, .796 23.9%, .888 27.5%, .957 31.3%, 1.006 35.2%, 1.036 39.2%, 1.051 43.4%, 1.054 47.6%, 1.05 51.9%, 1.041 56.3%, 1.03 60.9%, 1.02 65.5%, 1.012 70.2%, 1.005 75%, 1.001 79.8%, .998 84.7%, .997 89.8%, .997 94.8%, 1);
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+}
+.dev[data-mode="dark"] {
+  --cream: #161a25; --cream-deep: #1f2433; --card: #232a3a; --ink: #e8ecf5; --ink-soft: #a7b0c3; --ink-faint: #7c869a;
+  --line: rgba(232, 236, 245, .1); --dots: rgba(232, 236, 245, .05); --accent: #9ed8f7; --accent-soft: #1d3346; --focus: #9ed8f7;
+  --t-blue: #5c9cf0; --t-green: #3fae6d; --t-yellow: #f2c230; --t-orange: #f08a3c; --t-red: #f0605c; --t-purple: #a27ff0; --t-pink: #ef6aa8; --t-teal: #3fb5b8;
+  --shadow-sm: 0 2px 6px rgba(0,0,0,.25), 0 8px 18px -6px rgba(0,0,0,.35);
+  --shadow-md: 0 4px 10px rgba(0,0,0,.25), 0 18px 40px -12px rgba(0,0,0,.5);
+}
+* { box-sizing: border-box; }
+html, body { background: var(--page); color: var(--page-ink); }
+body { font-family: var(--f-body); font-size: 15px; line-height: 1.5; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px; }
+button { font: inherit; color: inherit; }
+
+/* ——— Établi ——— */
+.bench { max-width: 1400px; margin: 0 auto; display: grid; gap: 18px; }
+.head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.head h1 { font-family: var(--f-display); font-weight: 400; font-size: clamp(1.5rem, 3vw, 2.1rem); line-height: 1.1; margin: 0; text-wrap: balance; display: flex; align-items: center; gap: .5em; }
+.head h1 svg { width: 1.3em; height: 1.3em; flex: none; }
+.head p { margin: .3rem 0 0; color: var(--page-soft); max-width: 62ch; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.seg { display: inline-flex; background: var(--page-2); border-radius: 999px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.seg button { border: 0; background: transparent; padding: .38rem .8rem; border-radius: 999px; cursor: pointer; font-weight: 700; color: var(--page-soft); font-size: .86rem; display: inline-flex; gap: .35rem; align-items: center; }
+.seg button svg { width: 1.05em; height: 1.05em; }
+.seg button[aria-pressed="true"] { background: var(--page-card); color: var(--page-ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.seg button:focus-visible, .pad button:focus-visible { outline: 2px solid var(--page-accent); outline-offset: 2px; }
+.screens-nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.screens-nav button { border: 1px solid var(--page-line); background: var(--page-card); padding: .4rem .75rem; border-radius: 999px; font-weight: 700; font-size: .86rem; cursor: pointer; color: var(--page-ink); display: inline-flex; align-items: center; gap: .4rem; }
+.screens-nav button svg { width: 1.05em; height: 1.05em; }
+.screens-nav button[aria-current="true"] { background: var(--page-ink); color: var(--page); border-color: var(--page-ink); }
+
+.stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
+.device { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.screens { width: 100%; display: flex; gap: 2.2%; align-items: center; justify-content: center; }
+.screens.stacked { flex-direction: column; gap: 10px; }
+.bezel { background: var(--bezel); padding: 1.1%; border-radius: 18px; box-shadow: 0 20px 50px -24px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06); flex: none; }
+.bezel .glass { position: relative; overflow: hidden; border-radius: 8px; background: #000; }
+.scr { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; }
+.bezel .tag { display: flex; justify-content: space-between; color: #8a93a3; font: 700 10px/1 var(--f-body); letter-spacing: .08em; text-transform: uppercase; padding: 6px 4px 0; }
+
+/* manette dessinée */
+.pad { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 18px 28px; background: var(--page-2); border-radius: 22px; padding: 14px 22px; }
+.pad .grp { display: flex; align-items: center; gap: 8px; }
+.pad button { border: 0; cursor: pointer; background: var(--page-card); color: var(--page-ink); box-shadow: 0 2px 0 var(--page-line); font-weight: 800; }
+.pad button:active { transform: translateY(1px); box-shadow: none; }
+.dpad, .face { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 34px); gap: 2px; }
+.dpad button { border-radius: 8px; display: grid; place-items: center; }
+.dpad button svg { width: 18px; height: 18px; }
+.face button { border-radius: 50%; font-size: 14px; }
+.face .A { grid-area: 3 / 2; } .face .B { grid-area: 2 / 3; } .face .X { grid-area: 2 / 1; } .face .Y { grid-area: 1 / 2; }
+.dpad .u { grid-area: 1 / 2; } .dpad .d { grid-area: 3 / 2; } .dpad .l { grid-area: 2 / 1; } .dpad .r { grid-area: 2 / 3; }
+.pill { border-radius: 999px; padding: 6px 14px; font-size: 13px; }
+.keys { color: var(--page-soft); font-size: .82rem; text-align: center; }
+.keys kbd { font: 700 .78rem var(--f-body); background: var(--page-card); border: 1px solid var(--page-line); border-bottom-width: 2px; border-radius: 6px; padding: 0 .4em; color: var(--page-ink); }
+
+/* notes de conception */
+.notes { background: var(--page-card); border: 1px solid var(--page-line); border-radius: 18px; padding: 18px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 26px; min-width: 0; }
+.notes h2 { grid-column: 1 / -1; }
+.notes .rule { border-top: 0; padding-top: 0; }
+.notes h2 { font-family: var(--f-display); font-weight: 400; font-size: 1.3rem; margin: 0; line-height: 1.2; }
+.notes h3 { margin: 0 0 .2rem; font-size: .74rem; letter-spacing: .09em; text-transform: uppercase; color: var(--page-soft); font-weight: 800; }
+.notes p, .notes ul { margin: 0; font-size: .92rem; }
+.notes ul { padding-left: 1.1rem; display: grid; gap: .25rem; }
+.notes .rule { border-top: 1px solid var(--page-line); padding-top: 12px; }
+
+/* ——— Écrans de l'appareil (unités = points CSS de l'appareil, densité 2) ——— */
+.dev { font-family: var(--f-display); color: var(--ink); background: var(--cream); width: 100%; height: 100%; position: relative; letter-spacing: .005em; }
+.dev .bg { position: absolute; inset: 0; background:
+  radial-gradient(60% 55% at 0% 0%, color-mix(in srgb, var(--sky) 38%, transparent), transparent 70%),
+  radial-gradient(55% 60% at 100% 10%, color-mix(in srgb, var(--lavender) 34%, transparent), transparent 70%),
+  radial-gradient(60% 55% at 85% 100%, color-mix(in srgb, var(--peach) 34%, transparent), transparent 70%),
+  radial-gradient(50% 50% at 10% 95%, color-mix(in srgb, var(--mint) 34%, transparent), transparent 70%),
+  radial-gradient(circle, var(--dots) 1.2px, transparent 1.6px) 0 0 / 22px 22px; }
+.dev .layer { position: absolute; inset: 0; }
+.i { width: 1.25em; height: 1.25em; flex: none; display: inline-block; vertical-align: -.2em; }
+.f { transition: transform .5s var(--ease-spring), box-shadow .2s var(--ease-out), background-color .2s; cursor: pointer; }
+.f.is-f { box-shadow: 0 0 0 3px var(--cream), 0 0 0 6px var(--focus), var(--shadow-md); transform: scale(1.045); z-index: 2; }
+.tap { cursor: pointer; }
+.tap:active { transform: scale(.96); }
+
+/* barre d'état du haut */
+.status { position: absolute; left: 0; right: 0; top: 0; height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 18px; z-index: 5; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, #f5c4ac, #b9a6e8); color: #fff; display: grid; place-items: center; font-size: 17px; flex: none; box-shadow: 0 0 0 2px var(--card); }
+.tabs { display: flex; gap: 4px; background: color-mix(in srgb, var(--card) 80%, transparent); border-radius: 999px; padding: 4px; box-shadow: var(--shadow-sm); }
+.tab { height: 32px; min-width: 32px; padding: 0 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); font-size: 14px; }
+.tab .i { width: 18px; height: 18px; }
+.tab.on { background: var(--ink); color: var(--cream); padding: 0 12px 0 10px; }
+.tabs .lr { font: 800 10px var(--f-body); color: var(--ink-faint); padding: 0 4px; align-self: center; }
+.status .sp { flex: 1; }
+.sysinfo { display: flex; align-items: center; gap: 10px; color: var(--ink-soft); font-size: 15px; }
+.sysinfo .i { width: 17px; height: 17px; }
+.friends { display: inline-flex; align-items: center; gap: 4px; }
+.friends b { font-weight: 400; color: var(--t-green); }
+.clock { color: var(--ink); font-size: 18px; font-variant-numeric: tabular-nums; }
+
+/* légende des boutons (bas de l'écran du haut) */
+.legend { position: absolute; right: 16px; bottom: 10px; display: flex; gap: 14px; z-index: 5; font-size: 14px; color: var(--ink-soft); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.glyph { width: 22px; height: 22px; flex: none; }
+.kbtn { font: 800 10px/1 var(--f-body); background: var(--ink); color: var(--cream); border-radius: 6px; padding: 4px 6px; }
+.caption { position: absolute; left: 18px; bottom: 10px; font-size: 14px; color: var(--ink-soft); z-index: 5; display: flex; gap: 8px; align-items: center; max-width: 52%; }
+.caption .i { color: var(--accent); }
+
+/* tuiles */
+.tile { background: var(--card); border-radius: 22px; box-shadow: var(--shadow-sm); position: relative; overflow: hidden; }
+.cbadge { display: grid; place-items: center; border-radius: 16px; }
+.count { position: absolute; top: 10px; right: 12px; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.name { font-size: 16px; }
+.small { font-size: 13px; color: var(--ink-soft); }
+
+/* boîtiers (dessinés ici ; dans l'application : les boîtiers 3D d'iBox) */
+.case { position: relative; transform-style: preserve-3d; }
+.case .front, .case .side { position: absolute; top: 0; border-radius: 6px 8px 8px 6px; overflow: hidden; backface-visibility: hidden; }
+.case .front { inset: 0; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
+.case .side { width: 16px; height: 100%; left: 0; transform-origin: 0 50%; transform: rotateY(90deg) translateX(-16px); filter: brightness(.82); border-radius: 4px; }
+.cover { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.cover .band { height: 13%; min-height: 12px; display: flex; align-items: center; gap: 4px; padding: 0 7%; color: #fff; font: 800 9px var(--f-body); letter-spacing: .14em; }
+.cover .band i { width: 7px; height: 7px; border-radius: 2px; background: #fff; display: block; }
+.cover .art { flex: 1; position: relative; background-size: 14px 14px; display: flex; align-items: flex-end; justify-content: center; padding: 0 8% 12%; text-align: center; line-height: 1; }
+.cover .art span { color: var(--deep); font-size: 15px; text-wrap: balance; text-shadow: 0 1px 0 rgba(255,255,255,.5); }
+.shine::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.35) 45%, transparent 60%); pointer-events: none; }
+
+/* étagère */
+.shelf { position: absolute; left: 0; right: 0; top: 118px; height: 318px; perspective: 900px; overflow: hidden; }
+.track { position: absolute; left: 50%; bottom: 40px; display: flex; align-items: flex-end; gap: 34px; transition: transform .55s var(--ease-spring); }
+.track .slot { transition: transform .55s var(--ease-spring), filter .3s; transform-style: preserve-3d; }
+.track .slot.l { transform: rotateY(32deg) scale(.9); filter: saturate(.8) brightness(.96); }
+.track .slot.r { transform: rotateY(-32deg) scale(.9); filter: saturate(.8) brightness(.96); }
+.track .slot.is-f { transform: translateZ(60px) scale(1.1); box-shadow: none; }
+.track .slot.is-f .front { box-shadow: 0 0 0 3px var(--cream), 0 0 0 6px var(--focus), 0 30px 40px -18px rgba(0,0,0,.45); }
+.plank { position: absolute; left: -10%; right: -10%; bottom: 20px; height: 22px; background: linear-gradient(var(--card), color-mix(in srgb, var(--card) 70%, var(--ink-faint))); border-radius: 4px; box-shadow: 0 14px 22px -12px rgba(0,0,0,.3); transform: rotateX(58deg); transform-origin: bottom; }
+.flatgrid { position: absolute; left: 40px; right: 40px; top: 150px; bottom: 96px; display: flex; flex-wrap: wrap; justify-content: center; gap: 22px; align-content: start; }
+.flatgrid .fc { height: 210px; width: calc(210px * var(--ar)); position: relative; border-radius: 8px; overflow: hidden; box-shadow: var(--shadow-sm); }
+@keyframes blink { 50% { opacity: 0; } }
+@keyframes sway { from { transform: rotateY(-24deg) rotateX(4deg); } to { transform: rotateY(-8deg) rotateX(2deg); } }
+.conpill { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; font-size: 18px; z-index: 4; }
+.conpill .arr { font: 800 10px var(--f-body); background: var(--card); color: var(--ink-soft); border-radius: 6px; padding: 4px 6px; box-shadow: var(--shadow-sm); }
+.conpill .cur { display: inline-flex; align-items: center; gap: 8px; background: var(--card); border-radius: 999px; padding: 6px 16px 6px 8px; box-shadow: var(--shadow-sm); }
+.conpill .dots { display: flex; gap: 5px; }
+.conpill .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-faint); opacity: .4; display: block; }
+.conpill .dots i.on { opacity: 1; background: var(--ink); width: 16px; border-radius: 3px; }
+.gtitle { position: absolute; left: 0; right: 0; top: 436px; text-align: center; font-size: 26px; line-height: 1.1; }
+.gmeta { position: absolute; left: 0; right: 0; top: 470px; display: flex; justify-content: center; gap: 16px; color: var(--ink-soft); font-size: 15px; }
+.gmeta span { display: inline-flex; gap: 5px; align-items: center; }
+
+/* boutons ronds d'action */
+.act { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; min-width: 52px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow-sm); color: var(--ink); font-size: 18px; padding: 0 16px; }
+.act .i { width: 24px; height: 24px; }
+.act.go { background: var(--t-green); color: #fff; padding: 0 26px 0 20px; }
+.act.round { padding: 0; width: 52px; }
+.tone-yellow { color: var(--t-yellow); } .tone-blue { color: var(--t-blue); } .tone-green { color: var(--t-green); } .tone-red { color: var(--t-red); } .tone-purple { color: var(--t-purple); } .tone-pink { color: var(--t-pink); } .tone-teal { color: var(--t-teal); } .tone-orange { color: var(--t-orange); }
+
+/* écran du bas */
+.dock { position: absolute; left: 14px; right: 14px; bottom: 12px; height: 64px; background: var(--card); border-radius: 22px; box-shadow: var(--shadow-md); display: flex; justify-content: space-around; align-items: center; z-index: 6; }
+.dock .tap { width: 56px; height: 48px; border-radius: 16px; display: grid; place-items: center; color: var(--ink-soft); }
+.dock .tap .i { width: 26px; height: 26px; }
+.dock .tap.on { background: var(--ink); color: var(--cream); }
+.bhead { position: absolute; left: 16px; right: 16px; top: 14px; height: 44px; display: flex; align-items: center; gap: 10px; z-index: 5; }
+.bhead .ctx { display: inline-flex; align-items: center; gap: 8px; background: var(--card); border-radius: 999px; padding: 6px 14px 6px 10px; box-shadow: var(--shadow-sm); font-size: 16px; }
+.bbody { position: absolute; left: 16px; right: 16px; top: 70px; bottom: 90px; }
+.stat { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.stat .i { color: var(--ink-faint); width: 20px; height: 20px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; background: var(--card); border-radius: 999px; padding: 6px 12px; font-size: 14px; box-shadow: var(--shadow-sm); }
+.seg2 { display: inline-flex; gap: 4px; background: var(--card); border-radius: 999px; padding: 4px; box-shadow: var(--shadow-sm); }
+.seg2 .tap { width: 40px; height: 34px; border-radius: 999px; display: grid; place-items: center; color: var(--ink-soft); }
+.seg2 .tap.on { background: var(--accent-soft); color: var(--accent); }
+.kb { display: grid; gap: 6px; }
+.kb .row { display: flex; gap: 6px; justify-content: center; }
+.kb .k { flex: 1; max-width: 52px; height: 52px; border-radius: 12px; background: var(--card); box-shadow: 0 2px 0 var(--line); display: grid; place-items: center; font-size: 20px; color: var(--ink); }
+.kb .k.wide { max-width: 90px; flex: 1.6; }
+.kb .k.space { max-width: 240px; flex: 5; }
+.kb .k.go { background: var(--t-blue); color: #fff; }
+.kb.small .k { height: 38px; font-size: 16px; border-radius: 9px; max-width: 54px; }
+.kb .k.is-f { box-shadow: 0 0 0 3px var(--focus); transform: none; }
+.toast { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); background: var(--card); border-radius: 999px; box-shadow: var(--shadow-md); padding: 8px 18px 8px 10px; display: flex; gap: 10px; align-items: center; font-size: 16px; z-index: 20; animation: toast 3.4s var(--ease-out) forwards; }
+@keyframes toast { 0% { opacity: 0; transform: translate(-50%, -10px); } 8%, 85% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -6px); } }
+.ring { --p: 30; width: 84px; height: 84px; border-radius: 50%; background: conic-gradient(var(--t-yellow) calc(var(--p) * 1%), var(--cream-deep) 0); display: grid; place-items: center; flex: none; }
+.ring b { width: 64px; height: 64px; border-radius: 50%; background: var(--card); display: grid; place-items: center; font-weight: 400; font-size: 18px; }
+.ach { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 16px; padding: 8px 12px 8px 8px; box-shadow: var(--shadow-sm); }
+.badge { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: #fff; flex: none; }
+.badge.off { background: var(--cream-deep) !important; color: var(--ink-faint); }
+.new { font: 800 10px var(--f-body); letter-spacing: .08em; text-transform: uppercase; background: var(--t-yellow); color: #3b2a00; border-radius: 999px; padding: 2px 7px; }
+.row2 { display: flex; align-items: center; gap: 14px; background: var(--card); border-radius: 18px; padding: 0 16px; height: 62px; box-shadow: var(--shadow-sm); font-size: 18px; }
+.row2 .ico { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; flex: none; }
+.row2 .ctl { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.sw { width: 54px; height: 32px; border-radius: 999px; background: var(--cream-deep); position: relative; transition: background .2s; }
+.sw::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .45s var(--ease-spring); }
+.sw.on { background: var(--t-green); } .sw.on::after { transform: translateX(22px); }
+.opt { height: 36px; min-width: 40px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; background: var(--cream-deep); color: var(--ink-soft); font-size: 15px; }
+.opt.on { background: var(--ink); color: var(--cream); }
+.swatch { width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255,255,255,.6); }
+.swatch.on { box-shadow: 0 0 0 2px var(--cream), 0 0 0 4px var(--ink); }
+.emu { position: absolute; inset: 0; background: #0b0d12; display: grid; place-items: center; }
+.emu canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+.notif { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: 420px; background: #f4f6fa; color: #1d2430; border-radius: 18px; padding: 10px 14px; display: flex; gap: 12px; align-items: center; font: 600 14px/1.3 var(--f-body); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+.notif b { font-family: var(--f-display); font-weight: 400; font-size: 15px; display: block; }
+.menu { position: absolute; inset: 0; background: color-mix(in srgb, var(--ink) 30%, transparent); display: grid; place-items: center; z-index: 30; backdrop-filter: blur(6px); }
+.menu .panel { background: var(--card); border-radius: 28px; box-shadow: var(--shadow-md); padding: 22px; display: grid; grid-template-columns: repeat(4, 104px); gap: 14px; }
+.menu .mi { height: 104px; border-radius: 22px; background: var(--cream); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 15px; }
+.menu .mi .i { width: 34px; height: 34px; }
+.dotsteps { display: flex; gap: 8px; justify-content: center; }
+.dotsteps i { width: 10px; height: 10px; border-radius: 50%; background: var(--ink-faint); opacity: .35; display: block; transition: width .4s var(--ease-spring); }
+.dotsteps i.on { width: 28px; border-radius: 5px; opacity: 1; background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .dev *, .dev *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
+</style>
+
+<div class="bench">
+  <header class="head">
+    <div>
+      <h1><svg xmlns="http://www.w3.org/2000/svg" class="lg" viewBox="0 0 512 512" role="img" aria-label="Boîte ouverte rouge corail"> <defs> <clipPath id="body"> <path d="M57 181 L455 181 L437 331 Q436 347 421 356 L273 436 Q256 445 239 436 L91 356 Q76 347 75 331 Z"/> </clipPath> <clipPath id="opening"> <path d="M246 106 Q256 101 266 106 L408 180 Q416 184 408 188 L266 263 Q256 268 246 263 L104 188 Q96 184 104 180 Z"/> </clipPath> </defs> <g clip-path="url(#body)"> <path fill="#F2695D" d="M45 170 H256 V450 H45 Z"/> <path fill="#D94A48" d="M256 170 H467 V450 H256 Z"/> <path d="M256 276 V440" fill="none" stroke="#48262C" stroke-width="10" stroke-linecap="round"/> </g> <path d="M57 181 L455 181 L437 331 Q436 347 421 356 L273 436 Q256 445 239 436 L91 356 Q76 347 75 331 Z" fill="none" stroke="#48262C" stroke-width="12" stroke-linejoin="round"/> <path d="M239 77 Q256 68 273 77 L445 167 Q462 176 455 190 Q452 196 444 200 L273 290 Q256 299 239 290 L68 200 Q51 191 57 177 Q60 171 68 167 Z" fill="#FF8876" stroke="#48262C" stroke-width="12" stroke-linejoin="round"/> <g clip-path="url(#opening)"> <path fill="#C64643" d="M90 97 H256 V280 H90 Z"/> <path fill="#A33538" d="M256 97 H425 V280 H256 Z"/> <path d="M91 270 L256 190 L421 270 L256 350 Z" fill="#E65A51"/> <path d="M256 106 V190" stroke="#873134" stroke-width="5" stroke-linecap="round"/> </g> <path d="M246 106 Q256 101 266 106 L408 180 Q416 184 408 188 L266 263 Q256 268 246 263 L104 188 Q96 184 104 180 Z" fill="none" stroke="#48262C" stroke-width="9" stroke-linejoin="round"/> </svg> iBox Console pour Android</h1>
+      <p>Maquette à valider avant toute construction. La croix, A et B se pilotent au clavier ou à la manette dessinée ; l'écran du bas se touche à la souris, comme au doigt.</p>
+    </div>
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Écrans de la console">
+        <button id="m-dual" aria-pressed="true" data-mode="dual">Deux écrans</button>
+        <button id="m-single" aria-pressed="false" data-mode="single">Un seul écran</button>
+      </div>
+      <div class="seg" role="group" aria-label="Mode d'iBox">
+        <button id="t-light" aria-pressed="true" data-dark="0">Clair</button>
+        <button id="t-dark" aria-pressed="false" data-dark="1">Sombre</button>
+      </div>
+      <div class="seg" role="group" aria-label="Sons">
+        <button id="snd" aria-pressed="true">Sons d'iBox</button>
+      </div>
+    </div>
+  </header>
+  <nav class="screens-nav" id="nav" aria-label="Écrans clés"></nav>
+  <div class="stage">
+    <div class="device">
+      <div class="screens" id="screens">
+        <div class="bezel" id="bz-top"><div class="glass" id="g-top"><div class="scr" id="top" style="width:960px;height:540px"></div></div><div class="tag"><span>Écran du haut · 1920 × 1080</span><span>manette</span></div></div>
+        <div class="bezel" id="bz-bot"><div class="glass" id="g-bot"><div class="scr" id="bot" style="width:620px;height:540px"></div></div><div class="tag"><span>Écran du bas · 1240 × 1080</span><span>tactile</span></div></div>
+      </div>
+      <div class="pad" aria-label="Manette">
+        <div class="grp"><button class="pill" data-k="L1">L1</button><button class="pill" data-k="R1">R1</button></div>
+        <div class="dpad"><button class="u" data-k="up" aria-label="Haut"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg></button><button class="l" data-k="left" aria-label="Gauche"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></button><button class="r" data-k="right" aria-label="Droite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button><button class="d" data-k="down" aria-label="Bas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button></div>
+        <div class="grp"><button class="pill" data-k="SELECT" aria-label="Select">Select</button><button class="pill" data-k="START" aria-label="Start">Start</button></div>
+        <div class="face"><button class="Y" data-k="Y">Y</button><button class="X" data-k="X">X</button><button class="B" data-k="B">B</button><button class="A" data-k="A">A</button></div>
+      </div>
+      <p class="keys">Clavier : <kbd>flèches</kbd> croix · <kbd>Entrée</kbd> A · <kbd>Échap</kbd> B · <kbd>X</kbd> X · <kbd>Y</kbd> Y · <kbd>Q</kbd> <kbd>E</kbd> L1 R1 · <kbd>M</kbd> Start · <kbd>N</kbd> Select</p>
+    </div>
+    <aside class="notes" id="notes" aria-live="polite"></aside>
+  </div>
+</div>
+
+<script>
+const ICONS = {"gear":"<circle cx=\"12\" cy=\"12\" r=\"3.2\" /> <path d=\"M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5\" /> <circle cx=\"12\" cy=\"12\" r=\"7\" />","search":"<circle cx=\"11\" cy=\"11\" r=\"6.5\" /> <path d=\"m16 16 4.5 4.5\" />","star":"<path d=\"m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z\" />","trophy":"<path d=\"M7.5 4.5h9v4.2a4.5 4.5 0 0 1-9 0z\" /> <path d=\"M7.5 6.2H4.8a2.6 2.6 0 0 0 2.9 3.6M16.5 6.2h2.7a2.6 2.6 0 0 1-2.9 3.6\" /> <path d=\"M12 13.2v3.3M8.8 19.5h6.4M9.8 16.5h4.4v3H9.8z\" />","grid":"<rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"2\" /> <rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"2\" /> <rect x=\"3.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"2\" /> <rect x=\"13.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"2\" />","shelf":"<rect x=\"4\" y=\"4\" width=\"3.4\" height=\"13\" rx=\"1\" /> <rect x=\"9.3\" y=\"4\" width=\"3.4\" height=\"13\" rx=\"1\" /> <rect x=\"14.6\" y=\"5.5\" width=\"5.4\" height=\"11.5\" rx=\"1.2\" transform=\"rotate(-8 17 11)\" /> <path d=\"M2.5 20h19\" />","back":"<path d=\"M14.5 5.5 8 12l6.5 6.5\" />","chevronRight":"<path d=\"m9.5 5.5 6.5 6.5-6.5 6.5\" />","chevronLeft":"<path d=\"m14.5 5.5-6.5 6.5 6.5 6.5\" />, // carnet (manuel du jeu) : couverture, tranche de pages, deux lignes de texte","manual":"<path d=\"M6 4.5A1.5 1.5 0 0 1 7.5 3H18v15H7.5A1.5 1.5 0 0 0 6 19.5z\" /> <path d=\"M6 19.5A1.5 1.5 0 0 0 7.5 21H18v-3\" /> <path d=\"M9.5 7.5h5M9.5 10.5h5\" />","play":"<path d=\"M8 5.5v13l10-6.5z\" fill=\"current-color\" />","open":"<path d=\"M12 6v13\" /> <path d=\"M12 6C9.5 4.5 6.5 4.3 3.5 5v13c3-.7 6-.5 8.5 1 2.5-1.5 5.5-1.7 8.5-1V5c-3-.7-6-.5-8.5 1z\" />","close":"<rect x=\"5\" y=\"3.5\" width=\"14\" height=\"17\" rx=\"2.5\" /> <path d=\"M8 3.5v17\" />","front":"<rect x=\"6\" y=\"3.5\" width=\"12\" height=\"17\" rx=\"2\" /> <path d=\"M9 15h6\" />","backFace":"<rect x=\"6\" y=\"3.5\" width=\"12\" height=\"17\" rx=\"2\" /> <path d=\"M9 8h6M9 11h6M9 14h3\" />","spine":"<path d=\"M9 3.5h6v17H9z\" /> <path d=\"M12 7v7\" />","disc":"<circle cx=\"12\" cy=\"12\" r=\"8.5\" /> <circle cx=\"12\" cy=\"12\" r=\"2.2\" /> <path d=\"M12 5.5a6.5 6.5 0 0 1 6.5 6.5\" opacity=\".5\" />","reset":"<path d=\"M4.5 12a7.5 7.5 0 1 0 2.2-5.3\" /> <path d=\"M4.5 4.5v4h4\" />","sortAlpha":"<path d=\"M4 17 7 7l3 10M5 14h4\" /> <path d=\"M14 7h6l-6 10h6\" />","clock":"<circle cx=\"12\" cy=\"12\" r=\"8.5\" /> <path d=\"M12 7.5V12l3 2\" />","folder":"<path d=\"M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z\" />","lock":"<rect x=\"5\" y=\"10.5\" width=\"14\" height=\"10\" rx=\"2.5\" /> <path d=\"M8 10.5V8a4 4 0 0 1 8 0v2.5\" />","sound":"<path d=\"M4.5 9.5h3l4.5-4v13l-4.5-4h-3z\" /> <path d=\"M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11\" />","sparkle":"<path d=\"M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.6-2.4-6.4-7-7 4.6-.6 6.4-2.4 7-7z\" />","user":"<circle cx=\"12\" cy=\"9\" r=\"3.6\" /> <path d=\"M5 19.5c1.2-3.3 3.8-5 7-5s5.8 1.7 7 5\" />","globe":"<circle cx=\"12\" cy=\"12\" r=\"8.5\" /> <path d=\"M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17\" />","key":"<circle cx=\"8\" cy=\"12\" r=\"3.5\" /> <path d=\"M11.5 12h9M17.5 12v3M20.5 12v2\" />","gamepad":"<path d=\"M7 8h10a4.5 4.5 0 0 1 4.3 5.8l-.9 3a2.3 2.3 0 0 1-4 .7L15 16H9l-1.4 1.5a2.3 2.3 0 0 1-4-.7l-.9-3A4.5 4.5 0 0 1 7 8z\" /> <path d=\"M8 11v3M6.5 12.5h3\" /> <circle cx=\"15.5\" cy=\"11.5\" r=\".6\" fill=\"current-color\" /> <circle cx=\"17.3\" cy=\"13.3\" r=\".6\" fill=\"current-color\" />","database":"<ellipse cx=\"12\" cy=\"6\" rx=\"7\" ry=\"2.5\" /> <path d=\"M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5\" />","motion":"<path d=\"M4 12c3-6 6-6 8 0s5 6 8 0\" />","minus":"<path d=\"M6 12h12\" />","x":"<path d=\"M6.5 6.5l11 11M17.5 6.5l-11 11\" />","check":"<path d=\"M5 12.5l4.5 4.5L19 7.5\" />","copy":"<rect x=\"8.5\" y=\"8.5\" width=\"11\" height=\"11\" rx=\"2.5\" /> <path d=\"M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2\" />","plus":"<path d=\"M12 6v12M6 12h12\" />","power":"<path d=\"M12 3.5v8\" /> <path d=\"M7.2 6.6a7.5 7.5 0 1 0 9.6 0\" />","chat":"<path d=\"M5.5 5h13A1.5 1.5 0 0 1 20 6.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V17h0A1.5 1.5 0 0 1 4 15.5v-9A1.5 1.5 0 0 1 5.5 5z\" />","smile":"<circle cx=\"12\" cy=\"12\" r=\"8.5\" /> <path d=\"M8.5 14a4.2 4.2 0 0 0 7 0\" /> <path d=\"M9.2 9.8v.4M14.8 9.8v.4\" />","home":"<path d=\"M4 11.5 12 5l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-4v-5h-5v5h-4A1.5 1.5 0 0 1 4 19z\" />","trash":"<path d=\"M4.5 7h15\" /> <path d=\"M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7\" /> <path d=\"M6.5 7l.9 11.6A1.6 1.6 0 0 0 9 20h6a1.6 1.6 0 0 0 1.6-1.4L17.5 7\" /> <path d=\"M10.2 11v5M13.8 11v5\" />","download":"<path d=\"M12 4.5v10\" /> <path d=\"m7.5 10.5 4.5 4.5 4.5-4.5\" /> <path d=\"M5 19.5h14\" /> ), /** Réglages fins (Smart-config","tune":"<path d=\"M5 7h8M17 7h2M5 17h2M11 17h8\" /> <circle cx=\"15\" cy=\"7\" r=\"2\" /> <circle cx=\"9\" cy=\"17\" r=\"2\" /> ), /** Composant électronique (matériel détecté","chip":"<rect x=\"7\" y=\"7\" width=\"10\" height=\"10\" rx=\"2\" /> <path d=\"M10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5\" /> ), /** Historique (horloge qui revient en arrière","history":"<path d=\"M4.5 12a7.5 7.5 0 1 0 2.2-5.3\" /> <path d=\"M4.5 4.5v3.2h3.2\" /> <path d=\"M12 8.5V12l2.5 1.8\" /> ), // dé (tirage au hasard","dice":"<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"4\" /> <g fill=\"current-color\" stroke=\"none\"> <circle cx=\"8.7\" cy=\"8.7\" r=\"1.2\" /> <circle cx=\"15.3\" cy=\"8.7\" r=\"1.2\" /> <circle cx=\"12\" cy=\"12\" r=\"1.2\" /> <circle cx=\"8.7\" cy=\"15.3\" r=\"1.2\" /> <circle cx=\"15.3\" cy=\"15.3\" r=\"1.2\" /> </g>"};
+const LOGO = "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"lg\" viewBox=\"0 0 512 512\" role=\"img\" aria-label=\"Boîte ouverte rouge corail\"> <defs> <clipPath id=\"body\"> <path d=\"M57 181 L455 181 L437 331 Q436 347 421 356 L273 436 Q256 445 239 436 L91 356 Q76 347 75 331 Z\"/> </clipPath> <clipPath id=\"opening\"> <path d=\"M246 106 Q256 101 266 106 L408 180 Q416 184 408 188 L266 263 Q256 268 246 263 L104 188 Q96 184 104 180 Z\"/> </clipPath> </defs> <g clip-path=\"url(#body)\"> <path fill=\"#F2695D\" d=\"M45 170 H256 V450 H45 Z\"/> <path fill=\"#D94A48\" d=\"M256 170 H467 V450 H256 Z\"/> <path d=\"M256 276 V440\" fill=\"none\" stroke=\"#48262C\" stroke-width=\"10\" stroke-linecap=\"round\"/> </g> <path d=\"M57 181 L455 181 L437 331 Q436 347 421 356 L273 436 Q256 445 239 436 L91 356 Q76 347 75 331 Z\" fill=\"none\" stroke=\"#48262C\" stroke-width=\"12\" stroke-linejoin=\"round\"/> <path d=\"M239 77 Q256 68 273 77 L445 167 Q462 176 455 190 Q452 196 444 200 L273 290 Q256 299 239 290 L68 200 Q51 191 57 177 Q60 171 68 167 Z\" fill=\"#FF8876\" stroke=\"#48262C\" stroke-width=\"12\" stroke-linejoin=\"round\"/> <g clip-path=\"url(#opening)\"> <path fill=\"#C64643\" d=\"M90 97 H256 V280 H90 Z\"/> <path fill=\"#A33538\" d=\"M256 97 H425 V280 H256 Z\"/> <path d=\"M91 270 L256 190 L421 270 L256 350 Z\" fill=\"#E65A51\"/> <path d=\"M256 106 V190\" stroke=\"#873134\" stroke-width=\"5\" stroke-linecap=\"round\"/> </g> <path d=\"M246 106 Q256 101 266 106 L408 180 Q416 184 408 188 L266 263 Q256 268 246 263 L104 188 Q96 184 104 180 Z\" fill=\"none\" stroke=\"#48262C\" stroke-width=\"9\" stroke-linejoin=\"round\"/> </svg>";
+// glyphes des consoles, même trait que le jeu d'icônes d'iBox
+Object.assign(ICONS, {
+  hWide: '<rect x="2.5" y="7" width="19" height="10" rx="5" /><rect x="7.5" y="9.3" width="9" height="5.4" rx="1" /><path d="M4.6 12h1.4M18 11.3v1.4" />',
+  hDual: '<rect x="5" y="2.8" width="14" height="8.6" rx="2" /><rect x="5" y="12.6" width="14" height="8.6" rx="2" /><rect x="8" y="5" width="8" height="4.3" rx=".6" /><rect x="8" y="14.8" width="8" height="4.3" rx=".6" />',
+  hTall: '<rect x="6" y="2.5" width="12" height="19" rx="2.4" /><rect x="8.2" y="5" width="7.6" height="6.4" rx="1" /><path d="M9 16.2h2.4M10.2 15v2.4" /><circle cx="15" cy="15.6" r=".6" />',
+  hGba: '<path d="M2.6 9.4a3 3 0 0 1 3-3h12.8a3 3 0 0 1 3 3v5.2a3 3 0 0 1-3 3H5.6a3 3 0 0 1-3-3z" /><rect x="8" y="8.6" width="8" height="6.8" rx="1" /><path d="M4.4 12h1.8M5.3 11.1v1.8" />',
+  hNes: '<rect x="2.5" y="7.5" width="19" height="9" rx="2" /><path d="M6 12h3M7.5 10.5v3" /><circle cx="15.5" cy="13" r="1" /><circle cx="18.3" cy="13" r="1" />',
+  hPhone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.6" /><path d="M10.5 18.6h3" />',
+  battery: '<rect x="2.5" y="7.5" width="17" height="9" rx="2.2" /><path d="M21.5 10.5v3" /><rect x="4.6" y="9.6" width="10" height="4.8" rx="1" fill="currentColor" stroke="none" />',
+  wifi: '<path d="M2.8 9.2a13.5 13.5 0 0 1 18.4 0M5.8 12.5a9 9 0 0 1 12.4 0M8.9 15.7a4.6 4.6 0 0 1 6.2 0" /><circle cx="12" cy="19" r=".9" fill="currentColor" />',
+  note: '<path d="M6 3.5h9l3.5 3.5v13.5H6z" /><path d="M9 11h6M9 14.5h6M9 18h3.5" />',
+  palette: '<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.4 0 2-1 1.5-2.2-.6-1.2.2-2.3 1.5-2.3H17a3.5 3.5 0 0 0 3.5-3.5c0-5-3.8-9-8.5-9z" /><circle cx="7.8" cy="11" r="1" /><circle cx="10.5" cy="7.5" r="1" /><circle cx="14.8" cy="7.8" r="1" />',
+  moon: '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" />',
+  sun: '<circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />',
+  text: '<path d="M4 18 8.5 6h1L14 18M5.6 14h6.8M15.5 18l2.5-6.8h.6L21 18M16.3 16h4" />',
+  screen2: '<rect x="3" y="3" width="18" height="10" rx="2" /><rect x="6" y="14.5" width="12" height="6.5" rx="1.6" />',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" /><path d="M10 20.5a2 2 0 0 0 4 0" />',
+  edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" /><path d="M13.5 6.5l4 4" />',
+  check2: '<circle cx="12" cy="12" r="9" /><path d="m8 12.2 2.7 2.7L16.2 9.4" />',
+  warn: '<path d="M12 3.5 21.5 20h-19z" /><path d="M12 10v4.5M12 17.4v.2" />',
+});
+const ic = (n, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ""}</svg>`;
+// bouton de manette dessiné par position (comme le PadGlyph d'iBox) : marche avec Xbox, PlayStation, Nintendo
+const glyph = (pos) => {
+  const P = { s: [12, 18.5], e: [18.5, 12], w: [5.5, 12], n: [12, 5.5] };
+  return `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true">${Object.entries(P).map(([k, [x, y]]) => `<circle cx="${x}" cy="${y}" r="${k === pos ? 4.2 : 3.2}" fill="${k === pos ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.5" opacity="${k === pos ? 1 : .45}"/>`).join("")}</svg>`;
+};
+const BTN = { A: () => glyph("s"), B: () => glyph("e"), X: () => glyph("w"), Y: () => glyph("n"), L: () => `<span class="kbtn">L1</span><span class="kbtn">R1</span>`, START: () => `<span class="kbtn">Start</span>`, SELECT: () => `<span class="kbtn">Select</span>` };
+
+// ——— Données d'exemple (bibliothèque d'essai, titres libres ou homebrew) ———
+const CON = [
+  { id: "psp", s: "PSP", n: "PlayStation Portable", c: "#B3C2D3", d: "#46596F", g: "hWide", ar: .58, emu: "PPSSPP", ok: true },
+  { id: "3ds", s: "3DS", n: "Nintendo 3DS", c: "#F2A9BA", d: "#B24D68", g: "hDual", ar: 1.1, emu: "Azahar", ok: true },
+  { id: "ds", s: "DS", n: "Nintendo DS", c: "#9DBEF0", d: "#3D68AE", g: "hDual", ar: 1.1, emu: "melonDS", ok: true },
+  { id: "gba", s: "GBA", n: "Game Boy Advance", c: "#A9AAF0", d: "#4E50B0", g: "hGba", ar: 1, emu: "RetroArch", ok: true },
+  { id: "gbc", s: "GBC", n: "Game Boy Color", c: "#8FD6CF", d: "#237F78", g: "hTall", ar: 1, emu: "RetroArch", ok: true },
+  { id: "gb", s: "GB", n: "Game Boy", c: "#C3D78E", d: "#5F7A26", g: "hTall", ar: 1, emu: "RetroArch", ok: true },
+  { id: "nes", s: "NES", n: "Nintendo NES", c: "#E0898E", d: "#A3343C", g: "hNes", ar: .72, emu: null, ok: false },
+  { id: "android", s: "Applis", n: "Jeux Android", c: "#A6DCAF", d: "#2E7A45", g: "hPhone", ar: .72, emu: "Android", ok: true },
+];
+const G = [
+  ["joker", "psp", "Joker Poker", 2009, 7240, 6, "hier", "Le poker vidéo des salles de jeux, cinq cartes et une seule chance de garder les bonnes."],
+  ["lumen", "psp", "Lumen Drift", 2010, 0, 0, null, "Une course de lucioles dans des tunnels de lumière, à jouer d'une main."],
+  ["orbital", "psp", "Orbital Café", 2011, 1800, 2, "lundi", "Servir des cafés en apesanteur sans renverser une goutte."],
+  ["pong", "3ds", "Pong 3DS", 2015, 600, 3, "12 nov.", "Le grand classique, en relief et à deux sur la même console."],
+  ["atelier", "3ds", "Petit Atelier", 2016, 0, 0, null, "Peindre des maquettes au stylet, case après case."],
+  ["impakto", "ds", "Space Impakto", 2008, 3300, 4, "3 nov.", "Un tir vertical sur deux écrans, le vaisseau en bas, les vagues en haut."],
+  ["gardens", "ds", "Pocket Gardens", 2009, 0, 0, null, "Un jardin à faire pousser au fil des jours."],
+  ["goodboy", "gba", "Goodboy Galaxy", 2023, 9200, 9, "dimanche", "Une aventure de plateforme dans une galaxie de petits mondes."],
+  ["lantern", "gba", "Tiny Lantern", 2021, 0, 0, null, "Un donjon que la lanterne éclaire un pas à la fois."],
+  ["ucity", "gbc", "µCity", 2017, 5400, 5, "2 nov.", "Construire une ville, tracer les routes et garder les habitants contents."],
+  ["tobu", "gbc", "Tobu Tobu Girl", 2017, 1500, 3, "28 oct.", "Sauter de nuage en nuage pour rattraper un chat."],
+  ["deadeus", "gb", "Deadeus", 2019, 0, 0, null, "Un village, un rêve inquiétant et trois jours pour comprendre."],
+  ["micro", "nes", "Micro Mages", 2019, 0, 0, null, "Quatre petits mages grimpent une tour, à plusieurs sur une manette chacun."],
+  ["pixel", "android", "Pixel Dungeon", 2012, 12600, 14, "aujourd'hui", "Un donjon généré à chaque partie, tour par tour."],
+].map(([id, con, t, y, sec, n, last, sum]) => ({ id, con, t, y, sec, n, last, sum, fav: id === "goodboy" || id === "ucity" }));
+const SH = 220;
+const conOf = (id) => CON.find((c) => c.id === id);
+const gamesOf = (cid) => G.filter((g) => g.con === cid);
+const gameById = (id) => G.find((g) => g.id === id);
+const fmtTime = (s) => !s ? "jamais joué" : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, "0")}`;
+const ACH = [
+  ["Première main", 5, true, true], ["Paire de valets", 5, true, false], ["Brelan", 10, true, false], ["Quinte", 10, true, false],
+  ["Couleur", 10, false, false], ["Full", 25, false, false], ["Carré", 25, false, false], ["Quinte flush", 50, false, false],
+];
+
+// ——— État ———
+const S = {
+  mode: "dual", dark: false, sound: true, screen: "home", stack: [], menu: false,
+  focus: {}, lib: { con: "psp", idx: 0, view: "3d", sort: "az" }, game: "joker", play: { tab: "ach", t0: 0, game: "joker" },
+  q: "", boot: 0, set: { page: null }, prefs: { theme: "ibox", mode: "auto", shelf: "auto", lang: "fr", second: true, text: 1, fx: true, amb: true, jingle: true, confirm: "auto", notif: true },
+  toast: null, booted: true,
+};
+
+// ——— Sons (familles d'iBox : ré majeur pentatonique, couches tick / corps / notes) ———
+let AC;
+const TIMB = { glass: [[1, 1, 1], [2, .2, .5], [2.76, .07, .3]], chime: [[1, 1, 1], [1.004, .4, 1], [2, .18, .55], [2.76, .08, .35]], warm: [[1, 1, 1], [.5, .3, .8], [2, .2, .5]], wood: [[1, 1, 1], [.5, .2, .5], [4, .12, .2]], soft: [[1, 1, 1], [2, .1, .45]] };
+function voice(f, at, dur, gain, tb = "glass") {
+  const t0 = AC.currentTime + at;
+  for (const [r, g, d] of TIMB[tb]) {
+    const o = AC.createOscillator(), v = AC.createGain();
+    o.frequency.value = f * r; v.gain.value = 0;
+    v.gain.setValueAtTime(0, t0); v.gain.linearRampToValueAtTime(gain * g, t0 + .006); v.gain.exponentialRampToValueAtTime(.0001, t0 + dur * d + .02);
+    o.connect(v).connect(AC.destination); o.start(t0); o.stop(t0 + dur * d + .05);
+  }
+}
+function noise(at, dur, gain, freq) {
+  const t0 = AC.currentTime + at, b = AC.createBuffer(1, Math.ceil(AC.sampleRate * dur), AC.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = AC.createBufferSource(), f = AC.createBiquadFilter(), v = AC.createGain();
+  s.buffer = b; f.type = "bandpass"; f.frequency.value = freq; v.gain.value = 0; v.gain.setValueAtTime(0, t0); v.gain.linearRampToValueAtTime(gain, t0 + dur * .3); v.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+  s.connect(f).connect(v).connect(AC.destination); s.start(t0);
+}
+const D4 = 293.66, A4 = 440, B4 = 493.88, D5 = 587.33, E5 = 659.26, Fs5 = 739.99, A5 = 880, B5 = 987.77, D6 = 1174.66, Fs6 = 1479.98, A6 = 1760;
+const CUES = {
+  move: () => { noise(0, .016, .02, 1900); voice(D5, 0, .065, .06, "wood"); },
+  tap: () => { noise(0, .02, .02, 1600); voice(A4, 0, .09, .07, "warm"); },
+  select: () => { voice(D5, 0, .15, .09, "warm"); voice(A5, .06, .28, .1); },
+  back: () => { voice(A5, 0, .12, .08, "soft"); voice(D5, .055, .22, .1, "warm"); },
+  open: () => { noise(0, .2, .03, 1000); voice(A4, 0, .14, .07, "warm"); voice(D5, .045, .16, .08, "warm"); voice(A5, .09, .36, .09); },
+  tab: () => { voice(Fs5, 0, .06, .07, "wood"); voice(A5, .04, .13, .07, "wood"); },
+  toggle: () => voice(A5, 0, .14, .09, "glass"),
+  fav: () => [D5, A5, D6, Fs6, A6].forEach((f, i) => voice(f, i * .035, .3, .07, "chime")),
+  search: () => { noise(0, .16, .04, 1600); voice(E5, .03, .1, .07, "glass"); voice(B5, .09, .26, .08); },
+  menu: () => { voice(B4, 0, .1, .07, "warm"); voice(E5, .04, .12, .07); voice(B5, .08, .26, .06, "soft"); },
+  launch: () => { noise(0, .45, .045, 1200); [D4, A4, D5, Fs5, A5].forEach((f, i) => voice(f, [0, .07, .13, .18, .22][i], .22, .08, i < 3 ? "warm" : "glass")); [D5, A5, D6].forEach((f) => voice(f, .28, .9, .06, "chime")); },
+  home: () => { voice(A5, 0, .1, .07); voice(Fs5, .05, .12, .075); voice(D5, .1, .34, .1, "warm"); },
+};
+function cue(n) {
+  if (!S.sound) return;
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === "suspended") AC.resume(); CUES[n] && CUES[n](); } catch (e) { /* son indisponible */ }
+}
+
+// ——— Dessin d'un boîtier (couverture procédurale comme les jaquettes de repli d'iBox) ———
+function cover(g, h, flat = false) {
+  const c = conOf(g.con), w = Math.round(h * c.ar);
+  const art = `<div class="cover" style="--deep:${c.d}"><div class="band" style="background:${c.d}"><i></i>${c.s.toUpperCase()}</div><div class="art" style="background-color:${c.c};background-image:radial-gradient(circle, rgba(255,255,255,.5) 1.4px, transparent 1.8px), linear-gradient(160deg, rgba(255,255,255,.55), transparent 70%);background-size:14px 14px, 100% 100%"><span style="font-size:${Math.max(11, Math.round(h / 9))}px">${g.t}</span></div></div>`;
+  if (flat) return art;
+  return `<div class="case" style="width:${w}px;height:${h}px"><div class="side" style="background:${c.d}"></div><div class="front shine">${art}</div></div>`;
+}
+
+// ——— Lieux principaux : mêmes icônes, même ordre, en haut (L1/R1) et en bas (toucher) ———
+const PLACES = [["home", "home", "Accueil"], ["library", "shelf", "Jeux"], ["search", "search", "Chercher"], ["settings", "gear", "Réglages"]];
+const placeOf = (scr) => ({ game: "library", play: "library" })[scr] || scr;
+function statusBar() {
+  const place = placeOf(S.screen);
+  return `<div class="status"><div class="avatar">J</div>
+    <div class="tabs">${PLACES.map(([id, i, l]) => `<span class="tab ${place === id ? "on" : ""}" data-go="${id}">${ic(i)}${place === id ? l : ""}</span>`).join("")}<span class="lr">L1 R1</span></div>
+    <span class="sp"></span>
+    <div class="sysinfo"><span class="friends">${ic("smile")}<b>2</b></span>${ic("wifi")}${ic("battery")}<span class="clock" id="clock">${clock()}</span></div></div>`;
+}
+const clock = () => new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const legend = (items) => `<div class="legend">${items.map(([b, l]) => `<span>${BTN[b]()}${l}</span>`).join("")}</div>`;
+const caption = (icon, text) => S.mode === "single" && text ? `<div class="caption">${ic(icon)}<span>${text}</span></div>` : "";
+const dock = () => {
+  const place = placeOf(S.screen);
+  return `<div class="dock">${PLACES.map(([id, i, l]) => `<span class="tap ${place === id ? "on" : ""}" data-go="${id}" aria-label="${l}">${ic(i)}</span>`).join("")}</div>`;
+};
+
+// ——— ÉCRANS ———
+const SCREENS = {
+  boot: {
+    label: "Premier démarrage", icon: "sparkle",
+    top() {
+      const st = S.boot;
+      const steps = [
+        `<div style="text-align:center;display:grid;gap:18px;justify-items:center">${LOGO.replace('class="lg"', 'style="width:96px;height:96px"')}
+          <div style="font-size:40px;line-height:1.05">Bonjour</div>
+          <div style="display:flex;gap:12px"><span class="act f ${S.prefs.lang === "fr" ? "go" : ""}" data-id="fr" data-a="lang:fr">FR</span><span class="act f ${S.prefs.lang === "en" ? "go" : ""}" data-id="en" data-a="lang:en">EN</span></div></div>`,
+        `<div style="display:grid;gap:22px;justify-items:center"><div class="avatar" style="width:120px;height:120px;font-size:56px;background:${["linear-gradient(135deg,#f5c4ac,#b9a6e8)", "linear-gradient(135deg,#8ccdf1,#a9dfc8)", "linear-gradient(135deg,#f2a9ba,#ffd36b)", "linear-gradient(135deg,#a9aaf0,#8fd6cf)"][S.focus.av || 0]}">J</div>
+          <div style="font-size:30px">Joueur</div>
+          <div style="display:flex;gap:12px">${[0, 1, 2, 3].map((k) => `<span class="swatch f" data-id="av${k}" data-a="av:${k}" style="width:44px;height:44px;background:${["linear-gradient(135deg,#f5c4ac,#b9a6e8)", "linear-gradient(135deg,#8ccdf1,#a9dfc8)", "linear-gradient(135deg,#f2a9ba,#ffd36b)", "linear-gradient(135deg,#a9aaf0,#8fd6cf)"][k]}"></span>`).join("")}<span class="act round f" data-id="name" data-a="noop">${ic("edit")}</span></div></div>`,
+        `<div style="display:grid;gap:18px;justify-items:center;width:560px">
+          <div style="display:flex;gap:14px;align-items:center;font-size:30px">${ic("folder", "tone-green")}Vos jeux</div>
+          <div class="tile f" data-id="roms" data-a="noop" style="width:100%;display:flex;align-items:center;gap:16px;padding:16px 18px"><span class="cbadge" style="width:52px;height:52px;background:color-mix(in srgb,var(--t-green) 14%,transparent);color:var(--t-green)">${ic("check2")}</span><div><div class="name">Roms</div><div class="small">${G.length} jeux · 8 consoles</div></div><span class="sw on" style="margin-left:auto"></span></div>
+          <div class="tile f" data-id="add" data-a="noop" style="width:100%;display:flex;align-items:center;gap:16px;padding:16px 18px"><span class="cbadge" style="width:52px;height:52px;background:var(--cream-deep);color:var(--ink-soft)">${ic("plus")}</span><div class="name">Autre dossier</div></div></div>`,
+        `<div style="display:grid;gap:20px;justify-items:center"><div style="display:flex">${["goodboy", "joker", "ucity"].map((id, k) => `<div style="transform:rotate(${(k - 1) * 8}deg) translateY(${k === 1 ? -10 : 0}px);margin:0 -8px">${cover(gameById(id), 150)}</div>`).join("")}</div>
+          <div style="font-size:34px">${G.length} jeux prêts</div></div>`,
+      ];
+      return `<div class="bg"></div><div class="layer" style="display:grid;place-items:center">${steps[st]}</div>
+        <div style="position:absolute;top:24px;left:0;right:0"><div class="dotsteps">${[0, 1, 2, 3].map((k) => `<i class="${k === st ? "on" : ""}"></i>`).join("")}</div></div>
+        <div style="position:absolute;bottom:26px;right:26px"><span class="act go f" data-id="next" data-a="boot:next">${st === 3 ? ic("play") + "Jouer" : ic("chevronRight") + "Suivant"}</span></div>
+        ${st > 0 ? `<div style="position:absolute;bottom:26px;left:26px"><span class="act f" data-id="prev" data-a="boot:prev">${ic("chevronLeft")}</span></div>` : ""}
+        ${caption("sparkle", ["Langue de l'interface", "Votre avatar et votre nom", "Dossier trouvé : Roms", "Les jaquettes arrivent pendant que vous jouez"][st])}`;
+    },
+    bottom() {
+      const st = S.boot;
+      const parts = [
+        `<div style="display:grid;place-items:center;height:100%;text-align:center;gap:10px"><div style="font-size:30px">Bienvenue dans iBox</div><div class="small" style="font-size:16px;max-width:30ch">Choisissez en haut avec la croix, ou touchez ici.</div>
+          <div style="display:flex;gap:12px"><span class="act tap ${S.prefs.lang === "fr" ? "go" : ""}" data-a="lang:fr">Français</span><span class="act tap ${S.prefs.lang === "en" ? "go" : ""}" data-a="lang:en">English</span></div></div>`,
+        `<div style="display:grid;gap:12px"><div class="row2" style="height:56px;font-size:22px">${ic("user", "tone-pink")}Joueur<span style="width:2px;height:26px;background:var(--accent);margin-left:2px;animation:blink 1s steps(1) infinite"></span></div>${keyboard(true)}</div>`,
+        `<div style="display:grid;gap:10px"><div class="small" style="font-size:15px;display:flex;gap:8px;align-items:center">${ic("gamepad")}Émulateurs trouvés</div>
+          ${[["RetroArch", true], ["PPSSPP", true], ["melonDS", true], ["Azahar", true], ["NES", false]].map(([n, ok]) => `<div class="row2" style="height:52px;font-size:17px"><span class="ico" style="background:color-mix(in srgb,var(--t-${ok ? "green" : "orange"}) 14%,transparent);color:var(--t-${ok ? "green" : "orange"})">${ic(ok ? "check2" : "warn")}</span>${ok ? n : "Aucun pour NES"}${ok ? "" : `<span class="ctl"><span class="opt tap" data-a="noop">${ic("download")}Installer</span></span>`}</div>`).join("")}</div>`,
+        `<div style="display:grid;place-items:center;height:100%;text-align:center;gap:14px"><div style="display:flex;gap:10px">${CON.slice(0, 6).map((c) => `<span class="cbadge" style="width:58px;height:58px;background:${c.c};color:${c.d}">${ic(c.g)}</span>`).join("")}</div><div style="font-size:24px">8 consoles</div></div>`,
+      ];
+      return `<div class="bg"></div><div class="bhead"><span class="ctx">${ic("sparkle")}${st + 1} / 4</span><span class="sp" style="flex:1"></span><span class="chip tap" data-a="boot:skip">Passer${ic("chevronRight")}</span></div><div class="bbody" style="bottom:20px">${parts[st]}</div>`;
+    },
+    legend: () => [["A", S.boot === 3 ? "Jouer" : "Suivant"], ...(S.boot ? [["B", "Retour"]] : [])],
+    notes: {
+      top: "Quatre écrans, un choix chacun : langue, joueur, dossier de jeux, prêt. Un seul mot par écran, le reste est montré par des icônes.",
+      bot: "L'écran du bas accompagne : boutons tactiles, clavier pour le nom, liste des émulateurs trouvés avec une action « Installer » quand une console n'en a pas.",
+      one: "Sans second écran, une ligne de légende en bas à gauche dit ce qu'on choisit. Le clavier du nom s'ouvre sur l'écran du haut, au-dessus des boutons.",
+    },
+  },
+  home: {
+    label: "Accueil", icon: "home",
+    top() {
+      const last = gameById("pixel"), resume = gameById("joker");
+      const tiles = [...CON.map((c) => ({ id: "c-" + c.id, c })), { id: "fav", fav: true }, { id: "col", col: true }];
+      return `<div class="bg"></div>${statusBar()}
+      <div class="tile f" data-id="resume" data-a="play:joker" style="position:absolute;left:24px;top:76px;width:300px;height:388px;padding:22px;display:flex;flex-direction:column;align-items:center;gap:12px;background:linear-gradient(170deg,var(--card),color-mix(in srgb,${conOf(resume.con).c} 40%,var(--card)))">
+        <div style="align-self:flex-start;display:flex;gap:8px;align-items:center;color:var(--ink-soft);font-size:15px">${ic("history")}Reprendre</div>
+        <div style="margin-top:6px">${cover(resume, 190)}</div>
+        <div style="font-size:24px;line-height:1.1;text-align:center">${resume.t}</div>
+        <span class="act go" style="height:46px">${ic("play")}Jouer</span>
+      </div>
+      <div style="position:absolute;left:348px;right:24px;top:76px;display:grid;grid-template-columns:repeat(5,1fr);gap:14px">
+        ${tiles.map((t) => {
+          if (t.c) return `<div class="tile f" data-id="${t.id}" data-a="con:${t.c.id}" style="height:120px;display:flex;flex-direction:column;justify-content:flex-end;padding:12px 14px;gap:6px;background:linear-gradient(160deg,var(--card) 30%,color-mix(in srgb,${t.c.c} 45%,var(--card)))"><span class="cbadge" style="position:absolute;top:12px;left:12px;width:44px;height:44px;background:${t.c.c};color:${t.c.d}">${ic(t.c.g)}</span><span class="count">${gamesOf(t.c.id).length}</span><span class="name">${t.c.s}</span></div>`;
+          if (t.fav) return `<div class="tile f" data-id="fav" data-a="noop" style="height:120px;display:flex;flex-direction:column;justify-content:flex-end;padding:12px 14px"><span class="cbadge tone-yellow" style="position:absolute;top:12px;left:12px;width:44px;height:44px;background:color-mix(in srgb,var(--t-yellow) 18%,transparent)">${ic("star")}</span><span class="count">${G.filter((g) => g.fav).length}</span></div>`;
+          return `<div class="tile f" data-id="col" data-a="noop" style="height:120px;display:flex;flex-direction:column;justify-content:flex-end;padding:12px 14px"><span class="cbadge tone-purple" style="position:absolute;top:12px;left:12px;width:44px;height:44px;background:color-mix(in srgb,var(--t-purple) 16%,transparent)">${ic("shelf")}</span><span class="count">3</span></div>`;
+        }).join("")}
+      </div>
+      <div style="position:absolute;left:348px;right:24px;top:356px;display:flex;gap:14px;align-items:center">
+        <span class="small" style="display:flex;gap:6px;align-items:center;font-size:15px">${ic("clock")}</span>
+        ${["pixel", "goodboy", "ucity", "impakto", "pong"].map((id) => `<div class="f" data-id="r-${id}" data-a="game:${id}" style="border-radius:8px">${cover(gameById(id), 96)}</div>`).join("")}
+      </div>
+      ${caption(...homeCaption())}
+      ${legend(homeLegend())}`;
+    },
+    bottom() { return ctxBottom(homeCtx()); },
+    legend: homeLegend,
+    notes: {
+      top: "Trois choses seulement : reprendre la dernière partie, une tuile par console (icône, nom court, nombre de jeux), les derniers jeux lancés. Favoris et collections sont des tuiles comme les autres.",
+      bot: "Le bas détaille ce que vise la croix en haut : le jeu (temps, dernière partie, Jouer) ou la console (émulateur prêt, nombre de jeux, Au hasard). Toucher en bas agit en haut.",
+      one: "Le nom de ce qui est visé passe dans une ligne de légende en bas à gauche ; X ouvre la fiche pour le reste.",
+    },
+  },
+  library: {
+    label: "Bibliothèque", icon: "shelf",
+    top() {
+      const c = conOf(S.lib.con), list = sortGames(gamesOf(c.id)), idx = Math.min(S.lib.idx, list.length - 1), g = list[idx];
+      const ci = CON.indexOf(c);
+      let body;
+      if (S.lib.view === "3d") {
+        const off = list.slice(0, idx).reduce((a, x) => a + SH * conOf(x.con).ar + 34, 0) + (SH * c.ar) / 2;
+        body = `<div class="shelf"><div class="plank"></div><div class="track" style="transform:translateX(${-off}px)">${list.map((x, k) => `<div class="slot f ${k < idx ? "l" : k > idx ? "r" : ""}" data-id="b-${x.id}" data-a="play:${x.id}" data-k="${k}">${cover(x, SH)}</div>`).join("")}</div></div>
+          <div class="gtitle">${g.t}</div><div class="gmeta"><span>${ic("clock")}${fmtTime(g.sec)}</span>${g.fav ? `<span class="tone-yellow">${ic("star")}</span>` : ""}</div>`;
+      } else {
+        body = `<div class="flatgrid">${list.map((x, k) => `<div class="fc f" data-id="b-${x.id}" data-a="play:${x.id}" data-k="${k}" style="--ar:${c.ar}">${cover(x, 210, true)}</div>`).join("")}</div>
+          <div class="gtitle" style="top:auto;bottom:52px;font-size:22px">${g.t}</div>`;
+      }
+      return `<div class="bg"></div>${statusBar()}
+        <div class="conpill"><span class="arr">L1</span><span class="cur"><span class="cbadge" style="width:30px;height:30px;border-radius:10px;background:${c.c};color:${c.d}">${ic(c.g)}</span>${c.s}</span><span class="arr">R1</span></div>
+        <div class="conpill" style="top:110px;font-size:0"><span class="dots">${CON.map((x, k) => `<i class="${k === ci ? "on" : ""}"></i>`).join("")}</span></div>
+        ${body}${caption("play", S.lib.view === "3d" ? "" : "")}${legend(S.screenLegend())}`;
+    },
+    bottom() { const g = curLibGame(); return ctxBottom({ kind: "game", g, lib: true }); },
+    legend: () => [["A", "Jouer"], ["X", "Fiche"], ["Y", "Chercher"], ["SELECT", "Au hasard"]],
+    notes: {
+      top: "Une étagère par console, rien d'autre : L1 / R1 change de console, la croix change de jeu, A joue. Le titre seul reste écrit. Plus de barre d'outils au-dessus de l'étagère : vue, tri et filtres passent en bas (ou dans Start).",
+      bot: "Fiche du jeu visé, toujours à jour : jaquette, temps, parties, dernière partie, résumé de deux lignes, Jouer, favori, manuel, fiche complète ; vue 3D ou jaquettes et tri en boutons d'icônes.",
+      one: "Sans écran du bas : temps de jeu et favori sous le titre, X pour la fiche, Start pour la vue et le tri. Les jaquettes à plat gardent la même grammaire.",
+    },
+  },
+  game: {
+    label: "Fiche d'un jeu", icon: "front",
+    top() {
+      const g = gameById(S.game), c = conOf(g.con);
+      return `<div class="bg"></div>${statusBar()}
+        <div style="position:absolute;left:0;top:52px;width:470px;bottom:0;display:grid;place-items:center;perspective:900px"><div style="transform:rotateY(-18deg) rotateX(4deg);animation:sway 7s ease-in-out infinite alternate">${cover(g, 300)}</div></div>
+        <div style="position:absolute;left:480px;right:32px;top:96px;display:grid;gap:16px">
+          <span class="chip" style="justify-self:start"><span class="cbadge" style="width:24px;height:24px;border-radius:8px;background:${c.c};color:${c.d}">${ic(c.g)}</span>${c.s}</span>
+          <div style="font-size:40px;line-height:1.05;text-wrap:balance">${g.t}</div>
+          <div style="display:flex;gap:18px;color:var(--ink-soft);font-size:16px"><span class="stat">${ic("clock")}${fmtTime(g.sec)}</span><span class="stat">${ic("play")}${g.n}</span></div>
+          <div style="display:flex;gap:12px;margin-top:10px">
+            <span class="act go f" data-id="g-play" data-a="play:${g.id}">${ic("play")}Jouer</span>
+            <span class="act round f" data-id="g-fav" data-a="fav:${g.id}"><span class="${g.fav ? "tone-yellow" : ""}">${ic("star")}</span></span>
+            <span class="act round f" data-id="g-man" data-a="noop">${ic("manual", "tone-yellow")}</span>
+            <span class="act round f" data-id="g-img" data-a="noop">${ic("front", "tone-pink")}</span>
+            <span class="act round f" data-id="g-more" data-a="noop">${ic("tune", "tone-orange")}</span>
+          </div>
+          <div class="small" style="display:flex;gap:8px;align-items:center;font-size:15px">${ic("gamepad")}${c.emu || "—"}</div>
+        </div>
+        ${caption("note", g.sum)}${legend(SCREENS.game.legend())}`;
+    },
+    bottom() { return ctxBottom({ kind: "sheet", g: gameById(S.game) }); },
+    legend: () => [["A", "Choisir"], ["B", "Retour"], ["L", "Jeu"]],
+    notes: {
+      top: "La fiche n'est qu'un boîtier et cinq boutons ronds : Jouer (le seul avec un mot), favori, manuel, images, réglages du jeu. L1 / R1 passe au jeu voisin.",
+      bot: "Tout ce qui se lit va en bas : résumé, temps, parties, année, émulateur choisi, versions, journal, désinstaller (rouge, confirmation en deux temps).",
+      one: "Le résumé devient une ligne en bas à gauche ; les actions secondaires (versions, journal, désinstaller) passent derrière le bouton réglages du jeu.",
+    },
+  },
+  play: {
+    label: "Partie en cours", icon: "play",
+    top() {
+      const g = gameById(S.play.game);
+      return `<div class="emu"><canvas id="emu" width="240" height="135"></canvas></div>
+        ${S.mode === "single" ? `<div class="notif">${ic("trophy", "tone-yellow")}<div><b>Succès débloqué</b>Première main · ${g.t}</div></div>
+        <div class="notif tap" data-a="return" style="top:auto;bottom:14px;width:auto;left:auto;right:14px;transform:none">${ic("home", "tone-green")}<div><b>Partie en cours</b>${g.t} · toucher pour revenir à iBox</div></div>` : ""}`;
+    },
+    bottom() {
+      const g = gameById(S.play.game), c = conOf(g.con), t = Math.floor((Date.now() - S.play.t0) / 1000);
+      const tabs = [["ach", "trophy", "yellow"], ["man", "manual", "orange"], ["note", "note", "blue"], ["music", "sound", "pink"]];
+      let panel = "";
+      if (S.play.tab === "ach") {
+        const got = ACH.filter((a) => a[2]).length;
+        panel = `<div style="display:flex;gap:16px;align-items:center;margin-bottom:12px"><div class="ring" style="--p:${Math.round(got / ACH.length * 100)}"><b>${got}/${ACH.length}</b></div><div style="display:grid;gap:4px"><div style="font-size:20px">${got * 5 + 15} pts</div><div class="small" style="display:flex;gap:6px;align-items:center">${ic("trophy")}RetroAchievements</div></div></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${ACH.slice(0, 6).map(([n, p, ok, nw]) => `<div class="ach"><span class="badge ${ok ? "" : "off"}" style="background:${["#e8a33d", "#5b8def", "#3fae6d", "#d55aa0"][p % 4]}">${ic(ok ? "trophy" : "lock")}</span><div style="min-width:0"><div style="font-size:15px;line-height:1.15">${n}</div><div class="small">${p} pts ${nw ? '<span class="new">Nouveau</span>' : ""}</div></div></div>`).join("")}</div>`;
+      } else if (S.play.tab === "man") {
+        panel = `<div style="display:flex;gap:12px;align-items:center;height:100%"><span class="act round tap" data-a="noop">${ic("chevronLeft")}</span><div style="flex:1;height:100%;border-radius:12px;background:repeating-linear-gradient(var(--card) 0 22px, var(--cream-deep) 22px 24px);box-shadow:var(--shadow-sm);display:grid;place-items:center;color:var(--ink-faint)">${ic("manual")} 3 / 24</div><span class="act round tap" data-a="noop">${ic("chevronRight")}</span></div>`;
+      } else if (S.play.tab === "note") {
+        panel = `<div style="display:grid;gap:10px"><div class="row2" style="height:auto;min-height:56px;padding:10px 16px;font-size:16px;align-items:flex-start;font-family:var(--f-body);font-weight:700">Code du coffre : 4 1 7 · garder les valets</div>${keyboard(true)}</div>`;
+      } else {
+        panel = `<div style="display:grid;place-items:center;height:100%;gap:14px"><div style="font-size:22px">Ambiance du soir</div><div style="display:flex;gap:12px"><span class="act round tap" data-a="noop">${ic("chevronLeft")}</span><span class="act go tap" data-a="noop">${ic("play")}</span><span class="act round tap" data-a="noop">${ic("chevronRight")}</span></div></div>`;
+      }
+      return `<div class="bg" style="filter:saturate(.7)"></div>
+        <div class="bhead"><span class="ctx"><span style="width:10px;height:10px;border-radius:50%;background:var(--t-green);display:block"></span><span id="ptime" style="font-variant-numeric:tabular-nums">${mmss(t)}</span></span>
+          <span class="ctx" style="min-width:0"><span class="cbadge" style="width:24px;height:24px;border-radius:8px;background:${c.c};color:${c.d}">${ic(c.g)}</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${g.t}</span></span>
+          <span style="flex:1"></span><span class="act tap" data-a="return" style="height:48px;background:var(--ink);color:var(--cream)">${ic("home")}iBox</span></div>
+        <div class="bbody" style="top:72px;bottom:86px;overflow:hidden">${panel}</div>
+        <div class="dock">${tabs.map(([id, i, tn]) => `<span class="tap ${S.play.tab === id ? "on" : ""}" data-a="ptab:${id}">${ic(i, S.play.tab === id ? "" : "tone-" + tn)}</span>`).join("")}</div>`;
+    },
+    legend: () => [],
+    notes: {
+      top: "L'émulateur a tout l'écran du haut. iBox ne pose rien dessus (pas de bulle) : les succès arrivent en notification d'Android.",
+      bot: "Pupitre de partie : chronomètre, jeu, gros bouton maison pour revenir à iBox ; quatre onglets en icônes : succès, manuel, notes (clavier tactile), musique. Sans compte RetroAchievements, l'onglet succès montre un seul bouton « Relier », pas une phrase.",
+      one: "Sans second écran : notification « Partie en cours » avec retour à iBox, bandeau d'Android pour chaque succès ; au retour, un toast donne le temps gagné.",
+    },
+  },
+  search: {
+    label: "Recherche", icon: "search",
+    top() {
+      const res = searchResults();
+      const single = S.mode === "single";
+      return `<div class="bg"></div>${statusBar()}
+        <div style="position:absolute;left:24px;right:24px;top:66px;height:54px;background:var(--card);border-radius:999px;box-shadow:var(--shadow-sm);display:flex;align-items:center;gap:12px;padding:0 20px;font-size:22px">${ic("search", "tone-blue")}<span>${S.q || '<span style="color:var(--ink-faint)">…</span>'}</span><span style="width:2px;height:26px;background:var(--accent);animation:blink 1s steps(1) infinite"></span></div>
+        <div style="position:absolute;left:24px;right:24px;top:136px;display:flex;gap:14px;flex-wrap:wrap;${single ? "max-height:150px;overflow:hidden" : ""}">
+          ${res.cons.map((c) => `<div class="tile f" data-id="sc-${c.id}" data-a="con:${c.id}" style="width:120px;height:${single ? 140 : 168}px;display:grid;place-items:center;gap:6px;padding:12px;background:linear-gradient(160deg,var(--card) 30%,color-mix(in srgb,${c.c} 45%,var(--card)))"><span class="cbadge" style="width:52px;height:52px;background:${c.c};color:${c.d}">${ic(c.g)}</span><span class="name">${c.s}</span></div>`).join("")}
+          ${res.games.map((g) => `<div class="f" data-id="sg-${g.id}" data-a="game:${g.id}" style="border-radius:8px">${cover(g, single ? 140 : 168)}</div>`).join("")}
+          ${res.sets.map(([id, i, l]) => `<div class="tile f" data-id="ss-${id}" data-a="set:${id}" style="width:120px;height:${single ? 140 : 168}px;display:grid;place-items:center;padding:12px;text-align:center"><span class="cbadge tone-orange" style="width:52px;height:52px;background:color-mix(in srgb,var(--t-orange) 14%,transparent)">${ic(i)}</span><span class="name">${l}</span></div>`).join("")}
+        </div>
+        ${single ? `<div style="position:absolute;left:60px;right:60px;bottom:48px">${keyboard(false)}</div>` : ""}
+        ${legend([["A", "Ouvrir"], ["X", "Jouer"], ["B", "Fermer"]])}`;
+    },
+    bottom() {
+      return `<div class="bg"></div><div class="bhead"><span class="ctx">${ic("search")}</span>${["Poker", "µCity", "DS"].map((r) => `<span class="chip tap" data-a="q:${r}">${ic("history")}${r}</span>`).join("")}</div>
+        <div class="bbody" style="top:76px;bottom:92px;display:grid;align-content:center">${keyboard(true)}</div>${dock()}`;
+    },
+    legend: () => [["A", "Ouvrir"], ["X", "Jouer"], ["B", "Fermer"]],
+    notes: {
+      top: "Un champ, puis des résultats en images : consoles, jaquettes, réglages. Rien d'autre à lire. Taper au clavier physique marche aussi.",
+      bot: "Le clavier tactile d'iBox occupe l'écran du bas (plus de clavier d'Android qui couvre la moitié de l'écran du haut) ; les recherches récentes sont des pastilles.",
+      one: "Sans second écran : clavier dessiné par iBox dans la moitié basse, parcouru à la croix (A tape une lettre, Y efface, Start valide).",
+    },
+  },
+  settings: {
+    label: "Paramètres", icon: "gear",
+    top() {
+      const p = S.set.page;
+      let body;
+      if (!p) {
+        body = `<div style="position:absolute;left:40px;right:40px;top:92px;display:grid;grid-template-columns:repeat(3,1fr);gap:18px">${SETS.map((s) => `<div class="tile f" data-id="s-${s.id}" data-a="set:${s.id}" style="height:176px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px"><span class="cbadge" style="width:76px;height:76px;border-radius:24px;background:color-mix(in srgb,var(--t-${s.tone}) 15%,transparent);color:var(--t-${s.tone})">${ic(s.icon).replace('class="i ', 'style="width:38px;height:38px" class="i ')}</span><span style="font-size:22px">${s.l}</span></div>`).join("")}</div>`;
+      } else {
+        const s = SETS.find((x) => x.id === p);
+        body = `<div style="position:absolute;left:40px;top:70px;display:flex;align-items:center;gap:12px;font-size:26px"><span class="cbadge" style="width:44px;height:44px;border-radius:14px;background:color-mix(in srgb,var(--t-${s.tone}) 15%,transparent);color:var(--t-${s.tone})">${ic(s.icon)}</span>${s.l}</div>
+          <div style="position:absolute;left:40px;right:40px;top:130px;display:grid;gap:12px">${s.rows().map((r) => `<div class="row2 f" data-id="r-${r.id}" data-a="${r.a || "noop"}"><span class="ico" style="background:var(--cream-deep);color:var(--ink-soft)">${ic(r.icon)}</span>${r.l}<span class="ctl">${r.ctl}</span></div>`).join("")}</div>`;
+      }
+      return `<div class="bg"></div>${statusBar()}${body}${caption("note", setHelp())}${legend(p ? [["A", "Changer"], ["B", "Retour"]] : [["A", "Ouvrir"], ["B", "Retour"]])}`;
+    },
+    bottom() {
+      const h = setHelp(), r = curSetRow();
+      return `<div class="bg"></div><div class="bhead"><span class="ctx">${ic("gear")}${S.set.page ? SETS.find((x) => x.id === S.set.page).l : "Réglages"}</span></div>
+        <div class="bbody" style="display:grid;align-content:start;gap:16px">
+          ${r && r.preview ? r.preview() : ""}
+          <div style="font-family:var(--f-body);font-weight:700;font-size:18px;line-height:1.45;color:var(--ink)">${h}</div>
+        </div>${dock()}`;
+    },
+    legend: () => [],
+    notes: {
+      top: "Six tuiles au lieu de seize catégories : Jeux, Écran, Son, Manette, Compte, Plus. Chaque page est une liste courte de grandes lignes : icône, deux ou trois mots, un interrupteur ou des pastilles. Le détail expert (sources d'images, manuels, SmartConfig, diagnostic) vit dans « Plus ».",
+      bot: "L'explication de la ligne visée s'affiche en bas, avec un aperçu (palette, taille du texte) : les mots sortent de l'écran du haut.",
+      one: "Sans second écran, l'explication tient en une ligne en bas à gauche, seulement pour la ligne visée.",
+    },
+  },
+};
+
+// ——— Réglages simplifiés ———
+const opt = (k, v, inner, cueName = "toggle") => `<span class="opt tap ${S.prefs[k] === v ? "on" : ""}" data-a="pref:${k}:${v}">${inner}</span>`;
+const sw = (k) => `<span class="sw ${S.prefs[k] ? "on" : ""}"></span>`;
+const PALS = [["ibox", "#8CCDF1"], ["lagon", "#1FC7CF"], ["peche", "#FF8A66"], ["lavande", "#8A6CF0"], ["foret", "#3FAF6A"], ["ocean", "#2F86E8"]];
+const SETS = [
+  { id: "games", l: "Jeux", icon: "folder", tone: "green", rows: () => [
+    { id: "dirs", icon: "folder", l: "Dossiers", ctl: `<span class="chip">Roms · ${G.length}</span><span class="opt">${ic("plus")}</span>`, help: "Les dossiers où iBox trouve vos jeux. iBox les lit sans jamais déplacer ni modifier un fichier." },
+    { id: "emus", icon: "gamepad", l: "Émulateurs", ctl: CON.slice(0, 7).map((c) => `<span class="cbadge" style="width:30px;height:30px;border-radius:9px;background:${c.ok ? c.c : "var(--cream-deep)"};color:${c.ok ? c.d : "var(--t-orange)"}">${ic(c.ok ? c.g : "warn")}</span>`).join(""), help: "Un émulateur par console. Orange : aucun émulateur installé pour cette console ; A pour en choisir un." },
+    { id: "scan", icon: "reset", l: "Actualiser", ctl: `<span class="opt">${ic("reset")}</span>`, help: "Relire les dossiers maintenant (iBox le fait aussi seul au démarrage)." },
+    { id: "hidden", icon: "lock", l: "Jeux masqués", ctl: `<span class="chip">0</span>`, help: "Les jeux que vous avez retirés de l'étagère sans les supprimer." },
+  ] },
+  { id: "screen", l: "Écran", icon: "sparkle", tone: "purple", rows: () => [
+    { id: "theme", icon: "palette", l: "Couleurs", a: "cycle:theme", ctl: PALS.map(([id, c]) => `<span class="swatch tap ${S.prefs.theme === id ? "on" : ""}" data-a="pref:theme:${id}" style="background:${c}"></span>`).join(""), help: "La palette d'iBox. Les couleurs de chaque console ne changent pas.", preview: () => `<div style="display:flex;gap:10px">${PALS.map(([id, c]) => `<div class="tap" data-a="pref:theme:${id}" style="flex:1;height:70px;border-radius:16px;background:linear-gradient(135deg,${c},color-mix(in srgb,${c} 30%,white));box-shadow:${S.prefs.theme === id ? "0 0 0 3px var(--ink)" : "var(--shadow-sm)"}"></div>`).join("")}</div>` },
+    { id: "mode", icon: "moon", l: "Mode", a: "cycle:mode", ctl: opt("mode", "auto", "Auto") + opt("mode", "light", ic("sun")) + opt("mode", "dark", ic("moon")), help: "Clair, sombre, ou suivre Android." },
+    { id: "shelf", icon: "shelf", l: "Étagère", a: "cycle:shelf", ctl: opt("shelf", "auto", "Auto") + opt("shelf", "3d", ic("shelf")) + opt("shelf", "flat", ic("grid")), help: "Boîtiers en 3D ou jaquettes à plat. Auto choisit selon la puce de la console et sa chaleur." },
+    { id: "text", icon: "text", l: "Texte", a: "cycle:text", ctl: opt("text", 1, "A") + opt("text", 2, '<span style="font-size:19px">A</span>') + opt("text", 3, '<span style="font-size:23px">A</span>'), help: "Taille du texte et des boutons.", preview: () => `<div class="tile" style="padding:16px;font-size:${[0, 16, 19, 22][S.prefs.text]}px">Joker Poker</div>` },
+    { id: "lang", icon: "globe", l: "Langue", a: "cycle:lang", ctl: opt("lang", "fr", "FR") + opt("lang", "en", "EN"), help: "Langue de l'interface." },
+    ...(S.mode === "dual" ? [{ id: "second", icon: "screen2", l: "Écran du bas", a: "pref:second", ctl: sw("second"), help: "Utiliser le second écran de la console. Coupé, il revient à Android." }] : []),
+  ] },
+  { id: "sound", l: "Son", icon: "sound", tone: "pink", rows: () => [
+    { id: "fx", icon: "sound", l: "Effets", a: "pref:fx", ctl: sw("fx"), help: "Les petits sons des menus d'iBox." },
+    { id: "amb", icon: "motion", l: "Ambiance", a: "pref:amb", ctl: sw("amb"), help: "La musique douce des menus, coupée pendant les parties." },
+    { id: "jingle", icon: "sparkle", l: "Jingles", a: "pref:jingle", ctl: sw("jingle"), help: "Une courte musique à l'ouverture de la fiche d'un jeu." },
+  ] },
+  { id: "pad", l: "Manette", icon: "gamepad", tone: "teal", rows: () => [
+    { id: "confirm", icon: "check", l: "Valider", a: "cycle:confirm", ctl: opt("confirm", "auto", "Auto") + opt("confirm", "s", glyph("s")) + opt("confirm", "e", glyph("e")), help: "Le bouton qui valide : en bas (manettes Xbox, la plupart des consoles Android) ou à droite (habitude Nintendo)." },
+    { id: "test", icon: "gamepad", l: "Essayer", ctl: `<span class="opt">${ic("chevronRight")}</span>`, help: "Appuyez sur chaque bouton pour vérifier la manette." },
+  ] },
+  { id: "account", l: "Compte", icon: "user", tone: "pink", rows: () => [
+    { id: "profile", icon: "user", l: "Joueur", ctl: `<div class="avatar" style="width:30px;height:30px;font-size:14px">J</div>`, help: "Nom, avatar et joueurs de cette console." },
+    { id: "inet", icon: "globe", l: "iNetbox", ctl: `<span class="opt">${ic("plus")}Relier</span>`, help: "Retrouver vos amis, voir à quoi ils jouent." },
+    { id: "ra", icon: "trophy", l: "Succès", ctl: `<span class="opt">${ic("plus")}Relier</span>`, help: "Compte RetroAchievements : succès en direct pendant les parties." },
+  ] },
+  { id: "more", l: "Plus", icon: "tune", tone: "orange", rows: () => [
+    { id: "notif", icon: "bell", l: "Notifications", a: "pref:notif", ctl: sw("notif"), help: "Succès, messages des amis et « Partie en cours » pendant le jeu, par Android." },
+    { id: "smart", icon: "tune", l: "SmartConfig", ctl: `<span class="opt">${ic("chevronRight")}</span>`, help: "Réglages d'émulateur adaptés à cette console, jeu par jeu. Rien n'est changé sans votre accord." },
+    { id: "img", icon: "front", l: "Images et manuels", ctl: `<span class="opt">${ic("chevronRight")}</span>`, help: "Sources des jaquettes et des manuels, comptes et clés : pour les curieux." },
+    { id: "diag", icon: "chip", l: "Diagnostic", ctl: `<span class="opt">${ic("chevronRight")}</span>`, help: "Puce, palier de performance, écran, chaleur : le rapport à envoyer en cas de souci." },
+    { id: "about", icon: "sparkle", l: "À propos", ctl: `<span class="small">1.0.29</span>`, help: "Version d'iBox et mentions." },
+  ] },
+];
+function curSetRow() {
+  if (!S.set.page) return null;
+  const f = S.focus.settings || "", s = SETS.find((x) => x.id === S.set.page);
+  return s.rows().find((r) => "r-" + r.id === f) || s.rows()[0];
+}
+function setHelp() {
+  if (!S.set.page) {
+    const id = (S.focus.settings || "s-games").slice(2), s = SETS.find((x) => x.id === id) || SETS[0];
+    return { games: "Dossiers, émulateurs, actualiser.", screen: "Couleurs, mode, étagère, texte, langue, écran du bas.", sound: "Effets, ambiance, jingles.", pad: "Bouton de validation, essai.", account: "Joueur, iNetbox, RetroAchievements.", more: "Notifications, SmartConfig, images, diagnostic, à propos." }[s.id];
+  }
+  const r = curSetRow();
+  return r ? r.help : "";
+}
+
+// ——— Écran du bas : le contexte de ce que vise l'écran du haut ———
+function homeCtx() {
+  const f = S.focus.home || "resume";
+  if (f === "resume") return { kind: "game", g: gameById("joker") };
+  if (f.startsWith("r-")) return { kind: "game", g: gameById(f.slice(2)) };
+  if (f.startsWith("c-")) return { kind: "con", c: conOf(f.slice(2)) };
+  if (f === "fav") return { kind: "list", icon: "star", tone: "yellow", games: G.filter((g) => g.fav) };
+  return { kind: "list", icon: "shelf", tone: "purple", games: ["pixel", "goodboy", "joker"].map(gameById) };
+}
+function homeLegend() {
+  const f = S.focus.home || "resume";
+  return [["A", f === "resume" || f.startsWith("r-") ? "Jouer" : "Ouvrir"], ["Y", "Chercher"], ["SELECT", "Au hasard"]];
+}
+function homeCaption() {
+  const x = homeCtx();
+  if (x.kind === "game") return ["play", `${x.g.t} · ${fmtTime(x.g.sec)}`];
+  if (x.kind === "con") return ["gamepad", `${x.c.n} · ${gamesOf(x.c.id).length} jeux · ${x.c.emu || "aucun émulateur"}`];
+  return ["grid", `${x.games.length} jeux`];
+}
+function ctxBottom(x) {
+  let inner = "", head = "";
+  if (x.kind === "game" || x.kind === "sheet") {
+    const g = x.g, c = conOf(g.con);
+    head = `<span class="ctx"><span class="cbadge" style="width:26px;height:26px;border-radius:8px;background:${c.c};color:${c.d}">${ic(c.g)}</span>${c.s}</span>`;
+    if (x.lib) head += `<span style="flex:1"></span><span class="seg2"><span class="tap ${S.lib.view === "3d" ? "on" : ""}" data-a="view:3d">${ic("shelf")}</span><span class="tap ${S.lib.view === "flat" ? "on" : ""}" data-a="view:flat">${ic("grid")}</span></span><span class="seg2"><span class="tap ${S.lib.sort === "az" ? "on" : ""}" data-a="sort:az">${ic("sortAlpha")}</span><span class="tap ${S.lib.sort === "time" ? "on" : ""}" data-a="sort:time">${ic("clock")}</span></span>`;
+    const stats = `<div style="display:grid;grid-template-columns:auto auto;justify-content:start;gap:8px 22px"><span class="stat">${ic("clock")}${fmtTime(g.sec)}</span><span class="stat">${ic("play")}${g.n}</span><span class="stat">${ic("history")}${g.last || "—"}</span><span class="stat">${ic("sparkle")}${g.y}</span></div>`;
+    if (x.kind === "game") {
+      inner = `<div style="display:flex;gap:18px;height:100%">
+        <div style="flex:none;display:grid;align-content:start">${cover(g, 260)}</div>
+        <div style="display:flex;flex-direction:column;gap:12px;min-width:0;flex:1">
+          <div style="font-size:28px;line-height:1.05;text-wrap:balance">${g.t}</div>${stats}
+          <div style="font-family:var(--f-body);font-weight:600;font-size:15px;color:var(--ink-soft);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${g.sum}</div>
+          <div style="margin-top:auto;display:flex;gap:10px;flex-wrap:wrap"><span class="act go tap" data-a="play:${g.id}">${ic("play")}Jouer</span><span class="act round tap" data-a="fav:${g.id}"><span class="${g.fav ? "tone-yellow" : ""}">${ic("star")}</span></span><span class="act round tap" data-a="sheet:${g.id}">${ic("front", "tone-blue")}</span></div>
+        </div></div>`;
+    } else {
+      inner = `<div style="display:grid;gap:14px">
+        <div style="display:flex;gap:22px">${stats}<div style="font-family:var(--f-body);font-weight:600;font-size:16px;line-height:1.5;color:var(--ink-soft)">${g.sum}</div></div>
+        <div class="row2" style="height:54px;font-size:16px"><span class="ico" style="background:${c.c};color:${c.d}">${ic("gamepad")}</span>${c.emu || "—"}<span class="ctl"><span class="opt tap" data-a="noop">${ic("reset")}</span></span></div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">${[["copy", "Versions", "teal"], ["history", "Journal", "blue"], ["download", "Sauvegardes", "teal"], ["trash", "Retirer", "red"]].map(([i, l, t]) => `<div class="tile tap" data-a="noop" style="height:86px;display:grid;place-items:center;align-content:center;gap:6px;font-size:14px">${ic(i, "tone-" + t)}${l}</div>`).join("")}</div></div>`;
+    }
+  } else if (x.kind === "con") {
+    const c = x.c, list = gamesOf(c.id);
+    head = `<span class="ctx">${ic("gamepad")}Console</span>`;
+    inner = `<div style="display:grid;gap:14px">
+      <div style="display:flex;gap:16px;align-items:center"><span class="cbadge" style="width:84px;height:84px;border-radius:26px;background:${c.c};color:${c.d}">${ic(c.g).replace('class="i ', 'style="width:44px;height:44px" class="i ')}</span><div><div style="font-size:28px;line-height:1.1">${c.n}</div><div class="small" style="font-size:16px">${list.length} jeux</div></div></div>
+      <div class="row2" style="height:56px;font-size:17px"><span class="ico" style="background:color-mix(in srgb,var(--t-${c.ok ? "green" : "orange"}) 14%,transparent);color:var(--t-${c.ok ? "green" : "orange"})">${ic(c.ok ? "check2" : "warn")}</span>${c.emu || "Aucun émulateur"}<span class="ctl">${c.ok ? "" : `<span class="opt tap" data-a="noop">${ic("download")}Installer</span>`}</span></div>
+      <div style="display:flex;gap:10px">${list.slice(0, 4).map((g) => `<div class="tap" data-a="game:${g.id}">${cover(g, 92)}</div>`).join("")}</div>
+      <div style="display:flex;gap:10px"><span class="act go tap" data-a="con:${c.id}">${ic("shelf")}Ouvrir</span><span class="act round tap" data-a="draw:${c.id}">${ic("dice", "tone-purple")}</span></div></div>`;
+  } else {
+    head = `<span class="ctx">${ic(x.icon, "tone-" + x.tone)}${x.games.length}</span>`;
+    inner = `<div style="display:flex;gap:12px;flex-wrap:wrap">${x.games.map((g) => `<div class="tap" data-a="game:${g.id}">${cover(g, 150)}</div>`).join("")}</div>`;
+  }
+  return `<div class="bg"></div><div class="bhead">${head}</div><div class="bbody">${inner}</div>${dock()}`;
+}
+function keyboard(touch) {
+  const rows = [["a", "z", "e", "r", "t", "y", "u", "i", "o", "p"], ["q", "s", "d", "f", "g", "h", "j", "k", "l", "m"], ["w", "x", "c", "v", "b", "n", "é", "è"]];
+  const cls = touch ? "tap" : "f";
+  return `<div class="kb ${touch ? "" : "small"}">${rows.map((r) => `<div class="row">${r.map((k) => `<span class="k ${cls}" data-id="k-${k}" data-a="key:${k}">${k}</span>`).join("")}</div>`).join("")}
+    <div class="row"><span class="k wide ${cls}" data-id="k-123" data-a="noop">123</span><span class="k space ${cls}" data-id="k-sp" data-a="key: "></span><span class="k wide ${cls}" data-id="k-del" data-a="key:del">${ic("back")}</span><span class="k wide go ${cls}" data-id="k-ok" data-a="key:ok">${ic("check")}</span></div></div>`;
+}
+function searchResults() {
+  const q = S.q.trim().toLowerCase();
+  if (!q) return { cons: [], games: ["pixel", "joker", "goodboy", "ucity", "impakto"].map(gameById), sets: [] };
+  const games = G.filter((g) => g.t.toLowerCase().includes(q)).slice(0, 5);
+  const cons = CON.filter((c) => (c.s + " " + c.n).toLowerCase().includes(q)).slice(0, 2);
+  const sets = SETS.filter((s) => s.l.toLowerCase().includes(q) || s.rows().some((r) => r.l.toLowerCase().includes(q))).slice(0, 2).map((s) => [s.id, s.icon, s.l]);
+  return { cons, games, sets };
+}
+const sortGames = (list) => S.lib.sort === "time" ? [...list].sort((a, b) => b.sec - a.sec) : [...list].sort((a, b) => a.t.localeCompare(b.t, "fr"));
+const curLibGame = () => { const l = sortGames(gamesOf(S.lib.con)); return l[Math.min(S.lib.idx, l.length - 1)]; };
+const mmss = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+SCREENS.library.legend = () => [["A", "Jouer"], ["X", "Fiche"], ["Y", "Chercher"], ["SELECT", "Au hasard"]];
+S.screenLegend = () => SCREENS.library.legend();
+
+// ——— Rendu ———
+const $top = document.getElementById("top"), $bot = document.getElementById("bot");
+function devWrap(html) {
+  const pal = (PALS.find((p) => p[0] === S.prefs.theme) || PALS[0])[1];
+  const tint = S.prefs.theme === "ibox" ? "" : `--sky:${pal};--focus:color-mix(in srgb, ${pal} 78%, ${S.dark ? "#fff" : "#000"});--accent:color-mix(in srgb, ${pal} 75%, ${S.dark ? "#fff" : "#000"});`;
+  return `<div class="dev" data-mode="${S.dark ? "dark" : "light"}" style="${tint}">${html}</div>`;
+}
+function render() {
+  const sc = SCREENS[S.screen];
+  $top.innerHTML = devWrap(sc.top() + (S.menu ? menuHtml() : "") + (S.toast ? `<div class="toast">${S.toast}</div>` : ""));
+  $bot.innerHTML = S.mode === "dual" ? devWrap(sc.bottom()) : "";
+  applyFocus();
+  renderNav(); renderNotes(); layout();
+  if (S.screen === "play") startEmu();
+}
+function renderBottom() { if (S.mode === "dual") { $bot.innerHTML = devWrap(SCREENS[S.screen].bottom()); } }
+function focusables() { return [...$top.querySelectorAll(S.menu ? ".menu .f" : ".f")]; }
+function applyFocus() {
+  const key = S.menu ? "menu" : S.screen;
+  const els = focusables(); if (!els.length) return;
+  let el = els.find((e) => e.dataset.id === S.focus[key]);
+  if (!el) { el = els[0]; S.focus[key] = el.dataset.id; }
+  els.forEach((e) => e.classList.toggle("is-f", e === el));
+}
+function move(dir) {
+  const key = S.menu ? "menu" : S.screen;
+  if (!S.menu && S.screen === "library") {
+    if (dir === "up" || dir === "down") return;
+    const n = gamesOf(S.lib.con).length, i = S.lib.idx + (dir === "left" ? -1 : 1);
+    if (i < 0 || i >= n) return;
+    S.lib.idx = i; S.focus.library = "b-" + curLibGame().id; cue("move"); return updateShelf();
+  }
+  const els = focusables(), cur = els.find((e) => e.classList.contains("is-f"));
+  if (!cur) return applyFocus();
+  const a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+  let best = null, bs = Infinity;
+  for (const e of els) {
+    if (e === cur) continue;
+    const b = e.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2, dx = bx - ax, dy = by - ay;
+    const ok = { left: dx < -4, right: dx > 4, up: dy < -4, down: dy > 4 }[dir];
+    if (!ok) continue;
+    const main = dir === "left" || dir === "right" ? Math.abs(dx) : Math.abs(dy), side = dir === "left" || dir === "right" ? Math.abs(dy) : Math.abs(dx);
+    const sc = main + side * 2.2;
+    if (sc < bs) { bs = sc; best = e; }
+  }
+  if (!best) return;
+  S.focus[key] = best.dataset.id; cue("move");
+  els.forEach((e) => e.classList.toggle("is-f", e === best));
+  // le contexte suit la croix : écran du bas et légende
+  if (!S.menu) { if (S.mode === "dual") renderBottom(); else if (S.screen !== "search") render(); refreshLegend(); }
+}
+// l'étagère glisse sans être redessinée (le ressort d'iBox reste visible)
+function updateShelf() {
+  const list = sortGames(gamesOf(S.lib.con)), idx = S.lib.idx, g = list[idx];
+  const tr = $top.querySelector(".track");
+  if (tr) {
+    const off = list.slice(0, idx).reduce((a, x) => a + SH * conOf(x.con).ar + 34, 0) + (SH * conOf(g.con).ar) / 2;
+    tr.style.transform = `translateX(${-off}px)`;
+    tr.querySelectorAll(".slot").forEach((s, k) => { s.classList.toggle("l", k < idx); s.classList.toggle("r", k > idx); s.classList.toggle("is-f", k === idx); });
+  } else $top.querySelectorAll(".fc").forEach((s, k) => s.classList.toggle("is-f", k === idx));
+  const t = $top.querySelector(".gtitle"); if (t) t.textContent = g.t;
+  const m = $top.querySelector(".gmeta"); if (m) m.innerHTML = `<span>${ic("clock")}${fmtTime(g.sec)}</span>${g.fav ? `<span class="tone-yellow">${ic("star")}</span>` : ""}`;
+  renderBottom();
+}
+function refreshLegend() {
+  const sc = SCREENS[S.screen], old = $top.querySelector(".legend"), cap = $top.querySelector(".caption");
+  if (old && sc.legend) old.outerHTML = legend(sc.legend());
+  if (S.screen === "home") { const c = homeCaption(); if (cap) cap.outerHTML = caption(...c); }
+  if (S.screen === "settings" && cap) cap.outerHTML = caption("note", setHelp());
+}
+function go(screen, push = true) {
+  if (push && S.screen !== screen) S.stack.push(S.screen);
+  S.screen = screen; S.menu = false; render();
+}
+function back() {
+  if (S.menu) { S.menu = false; cue("back"); return render(); }
+  if (S.screen === "settings" && S.set.page) { S.focus.settings = "s-" + S.set.page; S.set.page = null; cue("back"); return render(); }
+  if (S.screen === "boot") { if (S.boot > 0) { S.boot--; S.focus.boot = "next"; cue("back"); render(); } return; }
+  if (S.screen === "play") return;
+  const prev = S.stack.pop(); if (!prev) return;
+  cue("back"); S.screen = prev; render();
+}
+function act(a, fromBottom = false) {
+  const [k, v, w] = a.split(":");
+  switch (k) {
+    case "noop": cue("tap"); return;
+    case "lang": S.prefs.lang = v; cue("toggle"); return render();
+    case "av": S.focus.av = +v; cue("toggle"); return render();
+    case "boot": S.focus.boot = "next"; if (v === "next") { if (S.boot < 3) { S.boot++; cue("select"); render(); } else { cue("launch"); S.stack = []; S.screen = "home"; render(); } } else if (v === "prev") back(); else { S.boot = 3; cue("select"); render(); } return;
+    case "con": { S.lib.con = v; S.lib.idx = 0; S.focus.library = "b-" + curLibGame().id; cue("open"); return go("library"); }
+    case "game": { S.game = v; S.focus.game = "g-play"; cue("open"); return go("game"); }
+    case "sheet": { S.game = v; S.focus.game = "g-play"; cue("open"); return go("game"); }
+    case "play": return launch(v);
+    case "fav": { const g = gameById(v); g.fav = !g.fav; cue(g.fav ? "fav" : "back"); return render(); }
+    case "return": { const g = gameById(S.play.game), t = Math.max(60, Math.floor((Date.now() - S.play.t0) / 1000)); g.sec += t; g.n++; g.last = "aujourd'hui"; stopEmu(); cue("home"); S.toast = `${ic("clock", "tone-green")}+${fmtTime(t)} · ${g.t}`; setTimeout(() => { S.toast = null; }, 3400); S.screen = S.stack.pop() || "library"; return render(); }
+    case "ptab": S.play.tab = v; cue("tab"); return renderBottom();
+    case "view": S.lib.view = v; cue("toggle"); return render();
+    case "sort": S.lib.sort = v; S.lib.idx = 0; S.focus.library = "b-" + curLibGame().id; cue("toggle"); return render();
+    case "draw": return draw(v);
+    case "set": { if (S.screen !== "settings") { S.stack.push(S.screen); S.screen = "settings"; } S.set.page = v; S.focus.settings = null; cue("open"); return render(); }
+    case "pref": { if (w !== undefined) S.prefs[v] = isNaN(+w) ? w : +w; else S.prefs[v] = !S.prefs[v]; if (v === "mode") S.dark = S.prefs.mode === "dark"; if (v === "second") { S.mode = S.prefs.second ? "dual" : "single"; syncSeg(); } cue("toggle"); return render(); }
+    case "cycle": { const vals = { theme: PALS.map((p) => p[0]), mode: ["auto", "light", "dark"], shelf: ["auto", "3d", "flat"], text: [1, 2, 3], lang: ["fr", "en"], confirm: ["auto", "s", "e"] }[v]; S.prefs[v] = vals[(vals.indexOf(S.prefs[v]) + 1) % vals.length]; if (v === "mode") { S.dark = S.prefs.mode === "dark"; syncSeg(); } if (v === "shelf") S.lib.view = S.prefs.shelf === "flat" ? "flat" : "3d"; cue("toggle"); return render(); }
+    case "q": S.q = v; cue("tap"); return render();
+    case "key": { if (S.screen === "search") { if (v === "del") S.q = S.q.slice(0, -1); else if (v === "ok") { const r = searchResults(); if (r.games[0]) return act("game:" + r.games[0].id); } else S.q += v; cue("tap"); render(); } else cue("tap"); return; }
+    case "menu": { S.menu = false; const m = MENU.find((x) => x[0] === v); return m[3](); }
+  }
+}
+function launch(id) {
+  const g = gameById(id); cue("launch");
+  S.play = { tab: "ach", t0: Date.now(), game: id };
+  if (S.screen !== "play") S.stack.push(S.screen);
+  S.screen = "play"; render();
+}
+function draw(cid) {
+  const pool = cid ? gamesOf(cid) : G, g = pool[Math.floor(Math.random() * pool.length)];
+  S.lib.con = g.con; S.lib.idx = sortGames(gamesOf(g.con)).indexOf(g); S.focus.library = "b-" + g.id; cue("open");
+  if (S.screen !== "library") S.stack.push(S.screen);
+  S.screen = "library"; S.toast = `${ic("dice", "tone-purple")}${g.t}`; setTimeout(() => { S.toast = null; }, 3400); render();
+}
+const MENU = [
+  ["home", "home", "Accueil", () => { cue("home"); go("home"); }],
+  ["library", "shelf", "Jeux", () => { cue("open"); go("library"); }],
+  ["search", "search", "Chercher", () => { cue("search"); go("search"); }],
+  ["draw", "dice", "Au hasard", () => draw()],
+  ["view", "grid", "Vue", () => { S.lib.view = S.lib.view === "3d" ? "flat" : "3d"; cue("toggle"); render(); }],
+  ["sort", "sortAlpha", "Tri", () => { S.lib.sort = S.lib.sort === "az" ? "time" : "az"; cue("toggle"); render(); }],
+  ["settings", "gear", "Réglages", () => { cue("open"); S.set.page = null; go("settings"); }],
+  ["power", "power", "Quitter", () => { cue("back"); render(); }],
+];
+const menuHtml = () => `<div class="menu"><div class="panel">${MENU.map(([id, i, l]) => `<div class="mi f" data-id="m-${id}" data-a="menu:${id}">${ic(i, { home: "tone-blue", library: "tone-blue", search: "tone-blue", draw: "tone-purple", view: "tone-purple", sort: "tone-teal", settings: "tone-orange", power: "tone-red" }[id])}${l}</div>`).join("")}</div></div>`;
+
+// ——— Entrées ———
+function press(k) {
+  if (S.screen === "play") return; // pendant la partie, la manette appartient à l'émulateur
+  switch (k) {
+    case "up": case "down": case "left": case "right": return move(k);
+    case "A": { const el = focusables().find((e) => e.classList.contains("is-f")); if (el) { if (S.screen === "search" && el.dataset.a.startsWith("key:")) return act(el.dataset.a); act(el.dataset.a); } return; }
+    case "B": if (S.screen === "search" && S.mode === "single" && S.q) { S.q = S.q.slice(0, -1); cue("back"); return render(); } return back();
+    case "X": {
+      if (S.screen === "library") { const g = curLibGame(); return act("sheet:" + g.id); }
+      if (S.screen === "home") { const x = homeCtx(); if (x.kind === "game") return act("sheet:" + x.g.id); return; }
+      if (S.screen === "search") { const f = S.focus.search || ""; if (f.startsWith("sg-")) return launch(f.slice(3)); return; }
+      return;
+    }
+    case "Y": if (S.screen === "boot") return; cue("search"); S.q = ""; S.focus.search = null; return go("search");
+    case "L1": case "R1": {
+      const d = k === "L1" ? -1 : 1;
+      if (S.screen === "library") { const i = CON.findIndex((c) => c.id === S.lib.con); const c = CON[(i + d + CON.length) % CON.length]; S.lib.con = c.id; S.lib.idx = 0; S.focus.library = "b-" + curLibGame().id; cue("tab"); return render(); }
+      if (S.screen === "game") { const list = G, i = list.findIndex((g) => g.id === S.game); S.game = list[(i + d + list.length) % list.length].id; cue("tab"); return render(); }
+      if (S.screen === "boot" || S.screen === "play") return;
+      const order = PLACES.map((p) => p[0]), cur = order.indexOf(placeOf(S.screen)), nx = order[(cur + d + order.length) % order.length];
+      cue("tab"); S.set.page = null; S.stack = []; S.screen = nx; return render();
+    }
+    case "START": if (S.screen === "boot" || S.screen === "play") return; S.menu = !S.menu; S.focus.menu = S.focus.menu || "m-home"; cue(S.menu ? "menu" : "back"); return render();
+    case "SELECT": if (S.screen === "boot" || S.screen === "play") return; return draw(S.screen === "library" ? S.lib.con : null);
+  }
+}
+const KEYMAP = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "A", " ": "A", Escape: "B", Backspace: "B", x: "X", y: "Y", q: "L1", e: "R1", m: "START", n: "SELECT" };
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.closest && ev.target.closest(".bar, .screens-nav, .pad") && (ev.key === "Enter" || ev.key === " ")) return;
+  if (S.screen === "search" && !S.menu && ev.key.length === 1 && /[\p{L}\d ]/u.test(ev.key)) { S.q += ev.key; render(); ev.preventDefault(); return; }
+  if (S.screen === "search" && ev.key === "Backspace") { S.q = S.q.slice(0, -1); render(); ev.preventDefault(); return; }
+  const k = KEYMAP[ev.key] || KEYMAP[ev.key.toLowerCase()];
+  if (k) { ev.preventDefault(); press(k); }
+});
+// gamepad réel (si branché)
+let padPrev = {};
+function pollPad() {
+  const p = navigator.getGamepads ? [...navigator.getGamepads()].find(Boolean) : null;
+  if (p) {
+    const map = { 0: "A", 1: "B", 2: "X", 3: "Y", 4: "L1", 5: "R1", 8: "SELECT", 9: "START", 12: "up", 13: "down", 14: "left", 15: "right" };
+    for (const [i, k] of Object.entries(map)) { const v = p.buttons[i] && p.buttons[i].pressed; if (v && !padPrev[i]) press(k); padPrev[i] = v; }
+  }
+  requestAnimationFrame(pollPad);
+}
+requestAnimationFrame(pollPad);
+
+document.querySelector(".pad").addEventListener("click", (e) => { const b = e.target.closest("[data-k]"); if (b) press(b.dataset.k); });
+// écran du haut : toucher = viser puis agir ; écran du bas : toucher seulement (jamais de focus manette)
+$top.addEventListener("click", (e) => {
+  const go2 = e.target.closest("[data-go]"); if (go2) { cue("tab"); S.stack = []; S.set.page = null; S.screen = go2.dataset.go; return render(); }
+  const t = e.target.closest("[data-a]"); if (!t) return;
+  // au doigt : un jeu se vise d'abord, le toucher suivant le lance (un glissé ou un toucher n'ouvre jamais par erreur)
+  if (t.classList.contains("f") && t.dataset.a.startsWith("play:") && !t.classList.contains("is-f")) {
+    S.focus[S.screen] = t.dataset.id; cue("move");
+    if (S.screen === "library") { S.lib.idx = +t.dataset.k; return updateShelf(); }
+    focusables().forEach((x) => x.classList.toggle("is-f", x === t)); if (S.mode === "dual") renderBottom(); else render(); return refreshLegend();
+  }
+  if (t.classList.contains("f")) S.focus[S.menu ? "menu" : S.screen] = t.dataset.id;
+  act(t.dataset.a);
+});
+$bot.addEventListener("click", (e) => {
+  const go2 = e.target.closest("[data-go]"); if (go2) { cue("tab"); S.stack = []; S.set.page = null; S.screen = go2.dataset.go; return render(); }
+  const t = e.target.closest("[data-a]"); if (t) act(t.dataset.a, true);
+});
+
+// ——— Établi : modes, écrans, notes ———
+function renderNav() {
+  document.getElementById("nav").innerHTML = Object.entries(SCREENS).map(([id, s]) => `<button aria-current="${S.screen === id}" data-scr="${id}">${ic(s.icon)}${s.label}</button>`).join("");
+}
+document.getElementById("nav").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-scr]"); if (!b) return;
+  const id = b.dataset.scr; S.menu = false; S.stack = id === "home" || id === "boot" ? [] : ["home"];
+  if (id === "boot") { S.boot = 0; S.focus.boot = "next"; }
+  if (id === "play") { S.play = { tab: "ach", t0: Date.now() - 754000, game: "joker" }; S.stack = ["library"]; }
+  if (id === "settings") S.set.page = null;
+  if (id === "game") { S.game = "joker"; S.stack = ["library"]; }
+  if (id === "search") S.q = "";
+  cue("tab"); S.screen = id; render();
+});
+function renderNotes() {
+  const s = SCREENS[S.screen], n = s.notes;
+  document.getElementById("notes").innerHTML = `<h2>${s.label}</h2>
+    <div><h3>Écran du haut</h3><p>${n.top}</p></div>
+    <div><h3>Écran du bas</h3><p>${n.bot}</p></div>
+    <div><h3>Un seul écran</h3><p>${n.one}</p></div>
+    <div class="rule"><h3>Grammaire commune</h3><ul>
+      <li>A joue ou choisit, B revient, X ouvre la fiche, Y cherche, partout.</li>
+      <li>L1 / R1 change de console, de jeu ou de lieu.</li>
+      <li>Start : menu en icônes. Select : au hasard.</li>
+      <li>Le haut se pilote à la croix, le bas au doigt ; le bas ne prend jamais la manette.</li></ul></div>`;
+}
+function syncSeg() {
+  document.getElementById("m-dual").setAttribute("aria-pressed", S.mode === "dual");
+  document.getElementById("m-single").setAttribute("aria-pressed", S.mode === "single");
+  document.getElementById("t-light").setAttribute("aria-pressed", !S.dark);
+  document.getElementById("t-dark").setAttribute("aria-pressed", S.dark);
+  document.getElementById("snd").setAttribute("aria-pressed", S.sound);
+}
+document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { S.mode = b.dataset.mode; S.prefs.second = S.mode === "dual"; syncSeg(); render(); }));
+document.querySelectorAll("[data-dark]").forEach((b) => b.addEventListener("click", () => { S.dark = b.dataset.dark === "1"; S.prefs.mode = S.dark ? "dark" : "light"; syncSeg(); render(); }));
+document.getElementById("snd").addEventListener("click", () => { S.sound = !S.sound; syncSeg(); if (S.sound) cue("toggle"); });
+
+// mise à l'échelle : proportions physiques de la AYN Thor (haut 6 po à 367 ppp, bas 3,92 po à 419 ppp)
+const PHYS = { tw: 5.23, th: 2.94, bw: 2.96, bh: 2.58 };
+function layout() {
+  const wrap = document.getElementById("screens"), W = wrap.clientWidth, dual = S.mode === "dual";
+  const bzB = document.getElementById("bz-bot"); bzB.hidden = !dual;
+  const side = dual && W > 760;
+  wrap.classList.toggle("stacked", dual && !side);
+  let tw;
+  if (!dual) tw = Math.min(W * 0.96, 1000);
+  else if (side) tw = W * 0.9 * PHYS.tw / (PHYS.tw + PHYS.bw);
+  else tw = Math.min(W * 0.96, 900);
+  const bw = tw * PHYS.bw / PHYS.tw;
+  size("top", tw, 960, 540); if (dual) size("bot", bw, 620, 540);
+}
+function size(id, w, cw, ch) {
+  const scr = document.getElementById(id), glass = scr.parentElement, bz = glass.parentElement;
+  const k = w / cw; scr.style.transform = `scale(${k})`; glass.style.width = w + "px"; glass.style.height = ch * k + "px"; bz.style.width = "auto";
+}
+new ResizeObserver(() => layout()).observe(document.getElementById("screens"));
+
+// partie : écran d'émulateur dessiné (pixels), chronomètre
+let emuRaf = 0, tick = 0;
+function startEmu() {
+  cancelAnimationFrame(emuRaf);
+  const cv = document.getElementById("emu"); if (!cv) return;
+  const x = cv.getContext("2d");
+  const step = () => {
+    tick++;
+    x.fillStyle = "#123b2a"; x.fillRect(0, 0, 240, 135);
+    for (let i = 0; i < 5; i++) { const cx = 30 + i * 40, cy = 70 + Math.sin((tick + i * 12) / 18) * 3; x.fillStyle = "#f4f1e8"; x.fillRect(cx, cy, 28, 40); x.fillStyle = i % 2 ? "#c8343a" : "#1d2430"; x.fillRect(cx + 4, cy + 5, 6, 8); x.fillRect(cx + 18, cy + 27, 6, 8); }
+    x.fillStyle = "#ffd36b"; x.fillRect(80, 18, 80, 10); x.fillStyle = "#123b2a"; x.fillRect(84, 21, 72, 4);
+    x.fillStyle = "#ffffff"; x.fillRect(30 + ((tick >> 4) % 5) * 40, 116, 28, 3);
+    const pt = document.getElementById("ptime"); if (pt) pt.textContent = mmss(Math.floor((Date.now() - S.play.t0) / 1000));
+    if (S.screen === "play") emuRaf = requestAnimationFrame(step);
+  };
+  step();
+}
+function stopEmu() { cancelAnimationFrame(emuRaf); }
+setInterval(() => { const c = document.getElementById("clock"); if (c) c.textContent = clock(); }, 20000);
+render();
+</script>

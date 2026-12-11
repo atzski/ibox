@@ -176,7 +176,8 @@ pub fn fetch() -> Result<Listing, String> {
     match origin() {
         Origin::Local(path) => parse(&std::fs::read(&path).map_err(|_| format!("Catalogue local introuvable : {}", path.display()))?),
         Origin::Remote(url) => {
-            let resp = client(30)?.get(&url).send().map_err(|_| "Catalogue des plugins injoignable.".to_string())?;
+            let parsed = reqwest::Url::parse(&url).map_err(|_| "Catalogue des plugins injoignable.".to_string())?;
+            let resp = crate::client_proof::attach(client(30)?.get(parsed.clone()), "GET", &parsed).send().map_err(|_| "Catalogue des plugins injoignable.".to_string())?;
             if !resp.status().is_success() {
                 return Err(format!("Catalogue des plugins indisponible ({}).", resp.status().as_u16()));
             }

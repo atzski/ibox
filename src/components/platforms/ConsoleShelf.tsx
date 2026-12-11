@@ -28,12 +28,15 @@ export function ConsoleShelf({
   reduced,
   onSelect,
   onOpen,
+  solo = false,
 }: {
   list: ConsoleInfo[];
   activeId: string;
   reduced: boolean;
   onSelect: (c: ConsoleInfo) => void;
   onOpen: (c: ConsoleInfo) => void;
+  /** La console choisie seule : ses voisines s'effacent (deux écrans, infos ouvertes, §54). */
+  solo?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1000);
@@ -63,8 +66,8 @@ export function ConsoleShelf({
       {list.map((c, i) => {
         const d = i - index;
         if (Math.abs(d) > SIDE + 1) return null;
-        const p = place(d);
         const center = d === 0;
+        const p = solo && !center ? { ...place(d), opacity: 0 } : place(d);
         return (
           <motion.button
             key={c.id}

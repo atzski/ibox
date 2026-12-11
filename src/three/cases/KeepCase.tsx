@@ -276,7 +276,7 @@ export function KeepCase({
               </group>
 
               {/* disque */}
-              <group ref={discGroup} position={[ox, oy, discBaseZ]}>
+              <group ref={discGroup} position={[ox, oy, discBaseZ]} userData={{ owner: "disc" }}>
                 <group ref={discSpin}>
                   <mesh geometry={discGeometry} material={mats.discData} />
                   <mesh position={[0, 0, disc.thickness / 2 + 0.0004]} material={mats.discLabel}>
@@ -292,7 +292,7 @@ export function KeepCase({
                 <CardHolder media={media} inner={spec.plasticInner} />
               </group>
               {/* carte de jeu */}
-              <group ref={discGroup} position={[ox, oy, discBaseZ]}>
+              <group ref={discGroup} position={[ox, oy, discBaseZ]} userData={{ owner: "disc" }}>
                 <group ref={discSpin}>
                   <GameCardModel media={media} label={mats.label} />
                 </group>
@@ -323,7 +323,6 @@ export function KeepCase({
                 out={manual.out}
                 lift={0.03}
                 reduced={reduced}
-                onPress={manual.onPress}
               />
             ) : (
               <mesh position={[Wc / 2 + 0.01, 0, -t / 2 - 0.0045]} material={mats.manual}>

@@ -7,11 +7,15 @@ import { attachMemoryTrim } from "@/services/memoryTrim";
 import { attachSocial } from "@/services/social";
 import { attachRemotePlayOnline } from "@/services/remotePlayOnline";
 import { RemotePlayLayer } from "@/components/remoteplay/RemotePlayOnline";
+import { RemotePlayLanLayer } from "@/components/remoteplay/RemotePlayLan";
+import { NetplayLayer } from "@/components/netplay/NetplayLayer";
+import { attachNetplay } from "@/services/netplay";
 import { MyPcLayer } from "@/components/mypc/MyPcLayer";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ErrorBoundary, ScreenFallback } from "@/components/shell/ErrorBoundary";
 import { ProfileGate } from "@/components/start/ProfileGate";
 import { SetupWizard } from "@/components/start/SetupWizard";
+import { useSetupWizard } from "@/services/androidSetup";
 import { useSession } from "@/services/profiles";
 import { shellApi } from "@/services/shell";
 import { startUpdateWatch } from "@/services/updater";
@@ -19,6 +23,7 @@ import { startRaWatch } from "@/services/retro";
 import { DuplicatesHost } from "@/components/game/Versions";
 import { DeviceDiagnosticHost } from "@/components/extras/DeviceDiagnostic";
 import { FolderBrowserHost } from "@/components/android/FolderBrowser";
+import { AndroidMusicHost } from "@/components/music/AndroidMusic";
 import { IsoConsoleHost } from "@/components/library/IsoConsoleModal";
 import { PlayerJoinedOverlay } from "@/components/shell/Players";
 import { attachInetbox } from "@/services/inetbox";
@@ -40,9 +45,13 @@ import { startAndroidNotify } from "@/services/androidNotify";
 import { sound } from "@/services/sound";
 import { input } from "@/input/InputController";
 import { attachGamepads } from "@/input/gamepad";
+import { backToHomeTab } from "@/app/homeTab";
 import { FlightLayer, preload3D } from "@/three/lazy";
 import { threeDNow } from "@/services/render3d";
 import { attachAndroidDevice } from "@/services/androidDevice";
+import { attachConsoleState } from "@/services/consoleState";
+import { attachLights, gameLightColor, setGameLight } from "@/services/lights";
+import { PLATFORMS } from "@/domain/platforms";
 import { useAndroidRefresh } from "@/services/budget";
 import { useLibrary } from "@/services/library";
 import { scheduleManualFetch } from "@/services/manuals";
@@ -59,10 +68,14 @@ import { HintBar } from "@/components/shell/HintBar";
 import { CommandsHost } from "@/components/shell/QuickMenu";
 import { SaveSyncHost } from "@/components/extras/SaveSyncPrompt";
 import { ControlCenterHost } from "@/components/shell/ControlCenter";
+import { OptionsMenu } from "@/components/shell/OptionsMenu";
 import { PlayerSheetHost } from "@/components/social/PlayerProfile";
 import { BackgroundJobs } from "@/components/library/MetaStatus";
+import { ParkedGame } from "@/components/library/ParkedGame";
 import { LaunchOverlay } from "@/components/library/LaunchOverlay";
+import { LaunchSplash } from "@/components/library/LaunchSplash";
 import { NextgenWarningHost } from "@/components/library/NextgenNotes";
+import { ScreenLayoutHost } from "@/components/library/ScreenLayoutPrompt";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { useEmulators } from "@/services/emulators";
 import { LibraryScreen } from "@/screens/LibraryScreen";
@@ -96,6 +109,8 @@ const AchievementsScreen = Achievements.Component;
 const NativeGuestBench = lazy(() => import("@/components/remoteplay/NativeGuestBench").then((m) => ({ default: m.NativeGuestBench })));
 const NotifyAsk = lazy(() => import("@/components/android/NotifyAsk").then((m) => ({ default: m.NotifyAsk })));
 const InlineToasts = lazy(() => import("@/components/social/ToastWindow").then((m) => ({ default: () => <m.ToastWindow inline /> })));
+// Android : interface console à la place des écrans du bureau (docs/ANDROID-INTERFACE.md)
+const ConsoleShell = lazy(() => import("@/console/ConsoleShell"));
 
 function preloadScreens(): void {
   const run = () => void Promise.all([Settings, Platforms, PlatformSheetLazy, Achievements, Community, SmartConfig].map((s) => s.preload())).catch(() => undefined);
@@ -116,7 +131,7 @@ function Screen({ route }: { route: Route }) {
     case "game":
       return <GameScreen gameId={route.gameId} siblings={route.siblings} />;
     case "settings":
-      return <SettingsScreen category={route.category} />;
+      return <SettingsScreen category={route.category} tab={route.tab} />;
     case "achievements":
       return <AchievementsScreen gameId={route.gameId} />;
     case "community":
@@ -268,8 +283,12 @@ export function App() {
   useEffect(() => attachSocial(), []);
   // Android : pas de Remote Play (ni invitations reçues, ni fenêtres de partie)
   const remotePlay = useCapability("remotePlay");
+  const myPc = useCapability("myPc");
   const systemNotifications = useCapability("systemNotifications");
+  const consoleShell = useCapability("consoleShell");
   useEffect(() => (remotePlay ? attachRemotePlayOnline() : undefined), [remotePlay]);
+  // Online Multiplayer (RetroArch) : salon en cours et invitations reçues
+  useEffect(() => (isTauri() ? attachNetplay() : undefined), []);
   // Android : ni boutiques PC, ni leurs vieilles alertes dans l'historique
   const pcGames = useCapability("pcGames");
   useEffect(() => { if (!pcGames) forgetPcStoreNotices(); }, [pcGames]);
@@ -283,6 +302,8 @@ export function App() {
   const askProfile = useSettings((s) => s.askProfileOnStart);
   const profileChosen = useSession((s) => s.chosen);
   const gateForced = useSession((s) => s.forced);
+  // assistant rouvert depuis les Paramètres (en entier ou une étape : docs/ANDROID.md §24)
+  const wizard = useSetupWizard();
 
   // iBox dans Windows : arrière-plan et fenêtre masquée pendant le jeu
   const keepInTray = useSettings((s) => s.keepInTray);
@@ -315,6 +336,20 @@ export function App() {
   useEffect(() => attachPower(), []);
   // Android : chaleur, batterie, écran (paliers de performance, docs/ANDROID.md §9)
   useEffect(() => attachAndroidDevice(), []);
+  // Wi-Fi, Bluetooth, écran : onglet Console des Paramètres et barre du haut (Android)
+  useEffect(() => attachConsoleState(), []);
+  // lumières des sticks (consoles AYN) : choix de l'utilisateur, et couleur de la console du jeu en cours
+  useEffect(() => attachLights(), []);
+  useEffect(
+    () =>
+      useLauncher.subscribe((st, prev) => {
+        if (st.current?.gameId === prev.current?.gameId) return;
+        const game = st.current ? useLibrary.getState().games.find((g) => g.dbId === st.current!.gameId) : undefined;
+        const platform = game && PLATFORMS.find((pl) => pl.id === game.platformId);
+        setGameLight(platform ? gameLightColor(platform.manufacturer, platform.theme.primary) : null);
+      }),
+    [],
+  );
   useAndroidRefresh();
   // qui regarde iBox (focus, fenêtre masquée, partie, Mode Jeu) : veille de l'interface et
   // lecture des manettes réglées en un seul endroit (services/attention.ts)
@@ -326,9 +361,8 @@ export function App() {
     () => useLauncher.getState().phase === "running",
     (fn) => useLauncher.subscribe((s, p) => { if ((s.phase === "running") !== (p.phase === "running")) fn(s.phase === "running"); }),
   ), []);
-  // overlay en jeu (Alt+X par défaut) : réglages des clips et du raccourci, ouverture de la Communauté
+  // clips des dernières secondes (« Garder un clip » du menu en jeu)
   const captureClips = useSettings((s) => s.captureClips !== false);
-  const captureHotkey = useSettings((s) => s.captureHotkey !== false);
   const clipQuality = useSettings((s) => s.clipQuality ?? "medium");
   const clipSeconds = useSettings((s) => s.clipSeconds ?? 15);
   const clipSystemAudio = useSettings((s) => s.clipSystemAudio !== false);
@@ -336,13 +370,17 @@ export function App() {
   const clipSystemVolume = useSettings((s) => s.clipSystemVolume ?? 1);
   const clipMicVolume = useSettings((s) => s.clipMicVolume ?? 1);
   const clipTracks = useSettings((s) => s.clipTracks === true);
-  const clipEverywhere = useSettings((s) => s.clipEverywhere === true);
   const clipOutputDevice = useSettings((s) => s.clipOutputDevice ?? null);
   const clipMicDevice = useSettings((s) => s.clipMicDevice ?? null);
   useEffect(
-    () => void captures.settings(captureClips, captureHotkey, { quality: clipQuality, seconds: clipSeconds, systemAudio: clipSystemAudio, microphone: clipMicrophone, systemVolume: clipSystemVolume, micVolume: clipMicVolume, tracks: clipTracks, everywhere: clipEverywhere }, clipOutputDevice, clipMicDevice).catch(() => undefined),
-    [captureClips, captureHotkey, clipQuality, clipSeconds, clipSystemAudio, clipMicrophone, clipSystemVolume, clipMicVolume, clipTracks, clipEverywhere, clipOutputDevice, clipMicDevice],
+    () => void captures.settings(captureClips, { quality: clipQuality, seconds: clipSeconds, systemAudio: clipSystemAudio, microphone: clipMicrophone, systemVolume: clipSystemVolume, micVolume: clipMicVolume, tracks: clipTracks, everywhere: false }, clipOutputDevice, clipMicDevice).catch(() => undefined),
+    [captureClips, clipQuality, clipSeconds, clipSystemAudio, clipMicrophone, clipSystemVolume, clipMicVolume, clipTracks, clipOutputDevice, clipMicDevice],
   );
+  // menu en jeu au bouton Guide et au raccourci clavier (ingame/)
+  const ingameMenu = useSettings((s) => s.ingameMenu !== false);
+  useEffect(() => {
+    if (isTauri()) void import("@tauri-apps/api/core").then(({ invoke }) => invoke("ingame_settings", { enabled: ingameMenu })).catch(() => undefined);
+  }, [ingameMenu]);
   // iClips Studio règle les clips à son tour : iBox garde ses choix
   useEffect(() => {
     if (!isTauri()) return;
@@ -355,10 +393,10 @@ export function App() {
     })).then((f) => { off = f; });
     return () => off?.();
   }, []);
-  // raccourcis globaux : overlay de capture et Music in the Box (Paramètres › Système, › Plugins)
-  const captureKeys = useSettings((s) => s.captureKeys ?? DEFAULT_KEYS.capture);
+  // raccourcis globaux : menu en jeu et Music in the Box (Paramètres › Système, › Plugins)
+  const ingameKeys = useSettings((s) => s.ingameKeys ?? DEFAULT_KEYS.ingame);
   const musicKeys = useSettings((s) => s.musicKeys ?? DEFAULT_KEYS.music);
-  useEffect(() => void applyShortcuts(captureKeys, musicKeys), [captureKeys, musicKeys]);
+  useEffect(() => void applyShortcuts(ingameKeys, musicKeys), [ingameKeys, musicKeys]);
   useEffect(() => {
     if (!isTauri()) return;
     const off = import("@tauri-apps/api/event").then(({ listen }) => listen("open-community", () => useNav.getState().go({ name: "community" })));
@@ -404,7 +442,8 @@ export function App() {
     preloadScreens();
     // tableau des succès préchargé : l'écran Succès s'ouvre déjà rempli
     const warm = window.setTimeout(() => void import("@/services/achievementsCache").then((m) => m.prefetchAchievements()), 8000);
-    const offBack = input.onBack(() => useNav.getState().back());
+    // au bout de l'écran : l'onglet Accueil (Consoles, Community, Succès)
+    const offBack = input.onBack(() => useNav.getState().back() || (useNav.getState().stack.length === 1 && backToHomeTab() ? "quiet" : false));
     const onMouse = (e: MouseEvent) => {
       if (e.button === 3) {
         e.preventDefault();
@@ -505,7 +544,7 @@ export function App() {
     const apply = () => {
       const dpr = window.devicePixelRatio || 1;
       // télévision ou moniteur (dock du Deck, Ally en HDMI) : pas d'agrandissement pour 7 pouces
-      const k = consoleMode ? 1 : handheldTextScale(device, window.innerWidth, dpr, { width: Math.round(screen.width * dpr), height: Math.round(screen.height * dpr) });
+      const k = consoleMode && !usePlatform.getState().android ? 1 : handheldTextScale(device, window.innerWidth, dpr, { width: Math.round(screen.width * dpr), height: Math.round(screen.height * dpr) });
       document.documentElement.style.setProperty("--ui-scale", String(Math.round(uiScale * k * 1000) / 1000));
     };
     apply();
@@ -541,7 +580,12 @@ export function App() {
   return (
     <MotionConfig reducedMotion={reduced ? "always" : "never"}>
       <Backdrop home={route.name === "home"} />
-      {/* arrivée dans iBox : le décor d'abord, puis l'interface qui monte se poser */}
+      {consoleShell ? (
+        <Suspense fallback={null}>
+          <ConsoleShell />
+        </Suspense>
+      ) : (
+      /* arrivée dans iBox : le décor d'abord, puis l'interface qui monte se poser */
       <motion.div
         data-nav-root
         data-nav-main
@@ -580,9 +624,11 @@ export function App() {
         </main>
         <HintBar />
       </motion.div>
+      )}
       <BackgroundJobs />
+      <ParkedGame />
       <AnimatePresence>
-        {!setupDone ? <SetupWizard key="setup" /> : (askProfile || gateForced) && !profileChosen ? <ProfileGate key="gate" /> : null}
+        {!setupDone ? <SetupWizard key="setup" /> : wizard.open ? <SetupWizard key={`setup-${wizard.step ?? "all"}`} only={wizard.step} /> : (askProfile || gateForced) && !profileChosen ? <ProfileGate key="gate" /> : null}
       </AnimatePresence>
       <InetboxModal />
       <CardSyncQuestion />
@@ -590,16 +636,24 @@ export function App() {
       <IsoConsoleHost />
       <CommandsHost />
       <ControlCenterHost />
+      {/* Y : options de l'élément choisi (input/options.ts) */}
+      <OptionsMenu />
       <PlayerSheetHost />
       <DeviceDiagnosticHost />
       {/* Android : sélecteur de dossier à la manette (services/android.ts) */}
       <FolderBrowserHost />
+      {/* Android : Music in the Box (docs/ANDROID.md §30) */}
+      <AndroidMusicHost />
       <PlayerJoinedOverlay />
+      <LaunchSplash />
       <LaunchOverlay />
       <NextgenWarningHost />
+      <ScreenLayoutHost />
       <SaveSyncHost />
       {remotePlay && <RemotePlayLayer />}
-      {remotePlay && <MyPcLayer />}
+      {remotePlay && <RemotePlayLanLayer />}
+      <NetplayLayer />
+      {myPc && <MyPcLayer />}
       <FlightLayer />
       <PackSwitch />
       <PerfOverlay />

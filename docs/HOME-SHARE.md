@@ -42,8 +42,10 @@ titre**. Les jeux eux-mêmes n'y sont jamais.
   son image de fond) : « Partager » › « Revenir à mon accueil d'avant ». Ce retour est exact (mêmes
   collections, mêmes médias) ; réimporter une sauvegarde recrée les médias.
 - Un jeu est retrouvé par console et titre (`titleKey` : sans accents, casse, ponctuation ni
-  mentions de région). Jeu absent : la case reste à sa place, vide (identifiant `absent|console|titre`),
-  et se remplit d'elle-même si le jeu est ajouté plus tard (`tileGame`).
+  mentions de région). Jeu absent : la case reste à sa place (identifiant `absent|console|titre`),
+  avec la jaquette jointe par l'auteur (`config.cover`, JPEG de 220 px de haut en data URL, 150 Ko
+  pour tout l'accueil, posée par `withCovers`), éteinte et marquée « Pas dans votre bibliothèque »,
+  sinon vide ; elle devient la vraie case si le jeu est ajouté plus tard (`tileGame`).
 - Médias : toujours recréés, avec leur image. Collections : créées avec les jeux retrouvés ; si une
   collection du même nom existe déjà, c'est elle qui est montrée, sans être modifiée.
 - Les collections déjà présentes et absentes de l'accueil reçu sont notées comme retirées de
@@ -87,3 +89,16 @@ qu'embarquée (`data:image/…`) ou en `https://`.
 - Windows et Linux ; la touche « Partager » est masquée sur Android.
 - `home.json` : 48 Mo ; une image de collection : 25 Mo ; le fond : 40 Mo.
 - Un export n'écrase jamais un fichier : `Nom.ibxhome`, puis `Nom (2).ibxhome`.
+
+## Mur d'iBox Community
+
+- Un accueil partagé sur le mur part avec sa description (`wallShare` : tout sauf la musique, jaquettes
+  dans la place qui reste sous 256 Ko) et un zip joint (`wall_files`, 12 Mo au plus) : images des
+  collections et des cases Décoration, fond, étagères, puis images de PC des cases Jeu (`tile/<id>`,
+  sorties de la description par `detachTileImages`, marquées `imageFile`, remises en data URL à la
+  réception par `inline_tiles`) ; ce qui ne tient plus est laissé de côté. « Partager mon accueil »
+  le dit avant l'envoi (`home_share_wall_check`, `wallReportLines`).
+- iNetbox 0.26.0 garde ce zip (`shares.layout_files`, `GET /v1/shares/:id/files`) ; sans lui (accueils
+  publiés avant), la description reste allégée comme avant (`lightLayout`).
+- À la réception, `write_community` ne recopie du zip que `art/<n>-<logo|hero|icon>`, `wallpaper` et
+  `shelf` reconnus comme images ; l'import suit ensuite le chemin d'un fichier `.ibxhome`.

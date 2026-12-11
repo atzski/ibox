@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import { SRGBColorSpace, Texture } from "three";
 import type { Game } from "@/domain/types";
@@ -21,24 +21,22 @@ type CachedTextures = {
 /** Ordre d'insertion = ordre d'usage (une entrée relue est replacée à la fin). */
 const cache = new Map<string, CachedTextures>();
 
-/**
+/*
  * Jeux de textures gardés hors de l'écran (boîtiers démontés), au-delà desquels les plus anciens
  * sont libérés : ~8 Mo d'images par boîtier (~4 Mo au palier allégé), plus leur copie en mémoire
- * graphique tant qu'elle n'est pas rendue. Le plafond réel est `graphics.keep` du palier
- * (`services/graphics.ts`). Sans plafond, parcourir 120 boîtiers gardait 1,5 Go (docs/HANDHELD.md).
+ * graphique tant qu'elle n'est pas rendue. Le plafond est celui du palier, `graphics.keep`
+ * (`services/graphics.ts` : 8, 6 allégé, 4, 2 ; moins avec peu de mémoire sur Android), lu à chaque
+ * rendu des boîtiers. Sans plafond, parcourir 120 boîtiers gardait 1,5 Go (docs/HANDHELD.md).
  * L'étagère garde déjà montés dix boîtiers de chaque côté : ceux-ci ne servent qu'à un retour de
- * plus de dix places, d'où 8 (32 auparavant, ~250 Mo d'images pour rien).
+ * plus de dix places (32 auparavant, ~250 Mo d'images pour rien).
  */
-export const KEEP_UNUSED = 8;
-/** Palier allégé (Steam Deck, mémoire partagée avec le jeu). */
-export const KEEP_UNUSED_LITE = 6;
 /**
  * Parmi eux, ceux qui gardent aussi leur copie en mémoire graphique (les derniers sortis de
  * l'écran, qui y reviennent au premier pas en arrière sans renvoi d'images). Les autres ne
  * gardent que leurs images : renvoyées à la carte graphique s'ils reviennent.
  */
 export const KEEP_ON_GPU = 4;
-let keepUnused = KEEP_UNUSED;
+let keepUnused = 8;
 
 type PruneEntry = { users: number; ready: boolean; onGpu: boolean };
 
@@ -153,13 +151,20 @@ export function useCaseTextures(game: Game, spec: CaseSpec, detail: TextureDetai
   // palier allégé (Steam Deck) : faces de 560 px au lieu de 800 sur l'étagère, ×1,1 au lieu de ×1,6 en fiche
   const graphics = useGraphics();
   const k = textureScale(detail, graphics);
-  keepUnused = Math.min(graphics.keep, graphics.textures < 1 ? KEEP_UNUSED_LITE : KEEP_UNUSED);
+  keepUnused = graphics.keep;
   const key = `${artKey(game)}|${spec.kind}|${spec.width}x${spec.height}|${detail}|${k}`;
   const [, setResolved] = useState<CaseTextures>();
+  // le jeu n'est lu que pour peindre un jeu de textures absent du cache : un objet relu (bibliothèque
+  // rechargée) pour les mêmes images ne relâche pas ses textures. Sinon, rendues un instant, elles
+  // pouvaient être libérées par le tri (les plus anciennes d'abord), puis repeintes : le boîtier
+  // disparaissait le temps de la peinture.
+  const latest = useRef(game);
+  latest.current = game;
 
   useEffect(() => {
     let alive = true;
     let entry = cache.get(key);
+    const game = latest.current;
     if (!entry) {
       const anisotropy = Math.min(detail === "inspect" ? 16 : 8, gl.capabilities.getMaxAnisotropy());
       const dims = faceDims(spec, k);
@@ -205,7 +210,7 @@ export function useCaseTextures(game: Game, spec: CaseSpec, detail: TextureDetai
       held.users--;
       if (held.users === 0) pruneCaseTextures();
     };
-  }, [game, gl, spec, detail, key, k]);
+  }, [gl, spec, detail, key, k]);
 
   return cache.get(key)?.ready ?? null;
 }

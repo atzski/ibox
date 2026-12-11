@@ -13,7 +13,7 @@ export type AppLink =
   | { kind: "update" }
   | { kind: "achievements"; gameId?: string }
   | { kind: "friends"; view?: "list" | "requests"; friendId?: string }
-  | { kind: "community"; shareId?: string };
+  | { kind: "community"; shareId?: string; section?: "mine" };
 
 /** Partage à ouvrir à l'arrivée sur la Communauté (mention reçue). */
 export let pendingShare: string | null = null;
@@ -21,6 +21,14 @@ export const takePendingShare = () => {
   const id = pendingShare;
   pendingShare = null;
   return id;
+};
+
+/** Section de la Communauté à montrer à l'arrivée (« Mes captures » après une partie sur Android). */
+let pendingSection: "mine" | null = null;
+export const takePendingSection = () => {
+  const s = pendingSection;
+  pendingSection = null;
+  return s;
 };
 
 /** Ouvre la destination d'une notification. */
@@ -51,6 +59,8 @@ export function openLink(link: AppLink) {
       return;
     case "community":
       pendingShare = link.shareId ?? null;
+      pendingSection = link.section ?? null;
+      if (link.section && current.name === "community") window.dispatchEvent(new CustomEvent("ibox:community-section", { detail: takePendingSection() }));
       if (current.name !== "community") nav.go({ name: "community" });
       else if (link.shareId) window.dispatchEvent(new CustomEvent("ibox:community-share", { detail: link.shareId }));
       return;

@@ -3,14 +3,13 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { CanvasTexture, SRGBColorSpace, type Group, type Mesh, type MeshBasicMaterial } from "three";
 import { useGraphics } from "@/services/budget";
 import { useInterfaceSleep } from "@/services/performance";
-import { useScenePause } from "@/services/scenePause";
+import { scenesHeld, useScenePause } from "@/services/scenePause";
 import { useIsDark, useReducedMotion, useScreenActive } from "@/app/shellState";
 import { nextTrick, type JacketTrick } from "@/components/home/AnimatedJacket";
 import { CaseModel } from "../cases/CaseModel";
 import { caseFor, type CaseSpec } from "../cases/caseSpecs";
 import { useCaseTextures } from "../useCaseTextures";
 import { tuneRenderer } from "../rendererTuning";
-import { FrameCap } from "../FrameCap";
 import { StudioLights } from "./StudioLights";
 import { damp } from "../springs";
 import { flightPending, returnFlightPending, setFlightTarget, setViewerReady, startFlight, takeViewerPose } from "../handoff";
@@ -41,7 +40,8 @@ export function JacketStage() {
   const graphics = useGraphics();
   const active = useScreenActive();
   const asleep = useInterfaceSleep((s) => s.asleep);
-  const paused = useScenePause((s) => s.paused);
+  // Remote Play, ou une fenêtre par-dessus (recherche, menu rapide…) : la dernière image reste
+  const paused = useScenePause(scenesHeld);
   const onScreen = useJacketStage((s) => s.onScreen > 0);
   // rien à dessiner : accueil caché, iBox endormi, Remote Play (comme l'étagère), ou aucune
   // jaquette à l'écran (accueil défilé plus bas)
@@ -65,7 +65,7 @@ export function JacketStage() {
       // sans clics et dans la zone qui défile : inutile de remesurer le canevas à chaque défilement
       resize={{ scroll: false }}
     >
-      {run && <FrameCap fps={graphics.fps ?? 60} />}
+      {run && <JacketClock fps={graphics.fps ?? 60} />}
       {/* vidé seulement quand aucune jaquette n'est à l'écran : endormi ou en pause, la dernière image reste */}
       <ClearWhenStopped stopped={!onScreen} />
       {/* avant les boîtiers : le calque est recalé dans la même image que leur dessin */}
@@ -98,6 +98,44 @@ function showCanvas(c: HTMLCanvasElement, fade: boolean): void {
   c.style.transition = fade ? "opacity 0.45s ease-out" : "none";
   c.style.visibility = "";
   c.style.opacity = "1";
+}
+
+/**
+ * Cadence de la scène (docs/design/fluidite-android.md §4.1) : pleine (plafond du profil graphique)
+ * tant qu'un boîtier bouge vraiment — figure, survol, arrivée, vol, case déplacée ou défilée —, 30
+ * images par seconde au repos. Le flottement lent ne se distingue pas à 30 im/s (moins d'un tiers de
+ * pixel d'une image à l'autre), et une scène de toute la largeur redessinée à 60 ou 120 im/s occupait
+ * le fil principal de l'accueil immobile (85-90 % sur la Thor simulée).
+ */
+const REST_FPS = 30;
+/** Plafond pendant une figure ou un geste : 60 im/s suffisent à un tour de boîtier, même à 120 Hz. */
+const BUSY_FPS = 60;
+/** Boîtier qui fait sa figure (une seule à la fois sur l'accueil), et fin du temps calme qui suit. */
+let trickOwner: number | null = null;
+let trickCalmUntil = 0;
+/** Un boîtier a bougé pour de bon : pleine cadence jusqu'à cet instant (ms, `performance.now`). */
+let busyUntil = 0;
+const markBusy = (now: number) => {
+  busyUntil = now + 250;
+};
+
+function JacketClock({ fps }: { fps: number }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    let raf = 0;
+    let last = 0;
+    const tick = (now: number) => {
+      const step = 1000 / Math.min(fps, now < busyUntil ? BUSY_FPS : REST_FPS);
+      if (now - last >= step - 1) {
+        last = now;
+        invalidate();
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [fps, invalidate]);
+  return null;
 }
 
 /** Rendu arrêté : le canevas est vidé et masqué (sinon la dernière image resterait figée par-dessus l'accueil qui défile). */
@@ -260,6 +298,9 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
     clock: 0,
     /** retour de la fiche à guetter (montage, ou accueil revenu au premier plan) */
     comeBack: true,
+    /** place de l'emplacement à l'image précédente : case déplacée ou défilée → pleine cadence */
+    lastX: NaN,
+    lastY: NaN,
   });
 
   useEffect(() => {
@@ -285,7 +326,10 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
     };
   }, [textures, gl, scene, camera]);
 
-  useEffect(() => () => j.setLive(false), [j]);
+  useEffect(() => () => {
+    j.setLive(false);
+    if (trickOwner === j.key) trickOwner = null;
+  }, [j]);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 1 / 20);
@@ -329,19 +373,35 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
     let p = REST;
     if (!reduced) {
       const now = s.clock;
+      // une figure à la fois sur tout l'accueil, et un temps calme entre deux : plusieurs boîtiers
+      // n'en font plus ensemble (plus sobre), et la scène reste au repos la plupart du temps
+      const wall = performance.now();
       if (!s.trick && now >= s.next && s.intro >= 1 && !hoverOn && !document.hidden) {
-        const kind = nextTrick(s.last, Math.random());
-        s.last = kind;
-        s.trick = { kind, t0: now };
+        if (trickOwner === null && wall >= trickCalmUntil) {
+          const kind = nextTrick(s.last, Math.random());
+          s.last = kind;
+          s.trick = { kind, t0: now };
+          trickOwner = j.key;
+        } else s.next = now + 0.5 + Math.random() * 2;
       }
       if (s.trick) {
         const q = (now - s.trick.t0) / TRICK_TIME[s.trick.kind];
         if (q >= 1 || q < 0) {
           s.trick = null;
           s.next = now + 4 + Math.random() * 5;
+          if (trickOwner === j.key) {
+            trickOwner = null;
+            trickCalmUntil = wall + 1500;
+          }
         } else p = trickPose(s.trick.kind, q);
       }
     }
+
+    // pleine cadence : figure, survol (ou son retour), arrivée, case qui bouge à l'écran
+    const now = performance.now();
+    if (s.trick || s.intro < 1 || Math.abs(s.hover - (hoverOn ? 1 : 0)) > 0.002 || Math.abs(cx - s.lastX) > 0.5 || Math.abs(cy - s.lastY) > 0.5) markBusy(now);
+    s.lastX = cx;
+    s.lastY = cy;
 
     const h = s.hover;
     const H = spec.height;
@@ -365,6 +425,7 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
 
     // vol aller en cours : c'est la couche de vol qui porte le boîtier
     if (flightPending(j.game.id) && !returnFlightPending(j.game.id)) {
+      markBusy(now);
       o.visible = false;
       return;
     }
@@ -375,6 +436,7 @@ function StageCase({ j, active, dark }: { j: StageJacket; active: boolean; dark:
       if (from) startFlight(j.game, spec, from, true);
     }
     if (returnFlightPending(j.game.id)) {
+      markBusy(now);
       setFlightTarget(j.pose);
       setViewerReady();
       o.visible = false;

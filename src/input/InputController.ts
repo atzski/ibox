@@ -2,9 +2,12 @@ import { pickNext, type NavDirection } from "./spatial";
 import { useCommands } from "./commands";
 import { scrollerOf } from "./gamepad";
 import { useNav } from "@/app/navigation";
+import { backToHomeTab, useHomeTab } from "@/app/homeTab";
 import { sound } from "@/services/sound";
 import { isConsoleMode } from "@/services/interactionMode";
 import { syncMainInert, trapTab } from "./modalLayer";
+import { openOptions } from "./options";
+import { requestBarPanel } from "./barPanels";
 import { findByKey, remember, rememberedIn, restorePlace, ROOT_SELECTOR, type FocusPlace } from "./focusMemory";
 
 /**
@@ -13,10 +16,13 @@ import { findByKey, remember, rememberedIn, restorePlace, ROOT_SELECTOR, type Fo
  *  - `pagePrev` / `pageNext` : une page plus haut / plus bas (Page préc. / suiv., gâchettes)
  *  - `first` / `last` : début / fin de la liste (Début / Fin, clic des sticks)
  *  - `menu` : menu rapide (F1, Start) ; `search` : recherche (/, Select) ; `home` : accueil
+ *  - `options` : options de l'écran (F, Y), quand l'élément choisi n'a pas pris la touche lui-même
+ *  - `friends` / `notifications` : panneau Amis ou Notifications de la barre du haut (F2 / F3,
+ *    Select / Start maintenus)
  */
 export type InputAction =
   | NavDirection | "confirm" | "back" | "tabPrev" | "tabNext"
-  | "pagePrev" | "pageNext" | "first" | "last" | "menu" | "search" | "home";
+  | "pagePrev" | "pageNext" | "first" | "last" | "menu" | "search" | "home" | "options" | "friends" | "notifications";
 
 /**
  * Conventions DOM (lisibles dans le JSX) :
@@ -55,7 +61,11 @@ const KEYMAP: Record<string, InputAction> = {
   End: "last",
   F1: "menu",
   "/": "search",
+  f: "options",
+  F: "options",
   BrowserHome: "home",
+  F2: "friends",
+  F3: "notifications",
   // Accueil au clavier (Début est pris par « début de la liste »)
   h: "home",
   H: "home",
@@ -67,6 +77,8 @@ const ROW_PAGE = 6;
 class InputControllerImpl {
   private backHandlers: BackHandler[] = [];
   private tabHandlers: TabHandler[] = [];
+  /** Onglets d'une fenêtre (CustomizeSheet…) : actifs seulement quand cette fenêtre est au premier plan. */
+  private windowTabs: { inside: () => HTMLElement | null; handler: TabHandler }[] = [];
   private groupMemory = new Map<string, HTMLElement>();
 
   /**
@@ -86,6 +98,15 @@ class InputControllerImpl {
     this.tabHandlers.push(handler);
     return () => {
       this.tabHandlers = this.tabHandlers.filter((h) => h !== handler);
+    };
+  }
+
+  /** Onglets propres à une fenêtre : LB / RB (Q / E) les changent tant qu'elle est la racine active. */
+  onWindowTab(inside: () => HTMLElement | null, handler: TabHandler): () => void {
+    const entry = { inside, handler };
+    this.windowTabs.push(entry);
+    return () => {
+      this.windowTabs = this.windowTabs.filter((e) => e !== entry);
     };
   }
 
@@ -256,9 +277,24 @@ class InputControllerImpl {
         if (useNav.getState().stack.length > 1) {
           sound.play("home");
           useNav.getState().home();
-        }
+          // l'accueil, c'est aussi son premier onglet
+          if (useHomeTab.getState().tab !== "home") useHomeTab.getState().set("home");
+        } else backToHomeTab();
         return true;
       }
+      case "options": {
+        // l'élément choisi (jaquette, case, étagère) ouvre lui-même ses options ; ici, celles de l'écran
+        if (!this.isMainRoot()) return false;
+        const active = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : this.root();
+        if (openOptions(active, "Options")) return true;
+        sound.play("limit");
+        return true;
+      }
+      case "friends":
+      case "notifications":
+        // la touche de la barre s'en charge (son compris) ; sans barre à l'écran : butée
+        if (!requestBarPanel(action, this.isMainRoot())) sound.play("limit");
+        return true;
       case "pagePrev":
       case "pageNext":
         return this.page(action === "pagePrev" ? -1 : 1);
@@ -277,8 +313,16 @@ class InputControllerImpl {
       case "tabPrev":
       case "tabNext":
         // une fenêtre ouverte par-dessus garde la main : l'écran derrière ne change pas d'onglet
+        if (!this.isMainRoot()) {
+          // fenêtre au premier plan qui a ses propres onglets
+          const root = this.root();
+          const own = [...this.windowTabs].reverse().find((e) => { const el = e.inside(); return !!el && !!root && (root === el || root.contains(el) || el.contains(root)); });
+          if (!own) return false;
+          if (own.handler(action === "tabPrev" ? -1 : 1) !== "quiet") sound.play("tab");
+          return true;
+        }
         const tab = this.tabHandlers[this.tabHandlers.length - 1];
-        if (!tab || !this.isMainRoot()) return false;
+        if (!tab) return false;
         if (tab(action === "tabPrev" ? -1 : 1) !== "quiet") sound.play("tab");
         return true;
       case "confirm": {

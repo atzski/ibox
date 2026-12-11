@@ -13,6 +13,7 @@
 #![cfg_attr(mobile, allow(unused_imports))]
 
 pub mod assets;
+pub(crate) mod client_proof;
 pub mod compat;
 pub mod db;
 pub mod device;
@@ -58,20 +59,34 @@ pub mod plugins;
 pub mod clips;
 pub mod crash;
 mod hang;
+mod linux_pad;
+mod x11win;
 pub mod toast;
 pub mod webview_memory;
 pub mod remote_play;
+pub mod netplay;
 pub mod saves;
 pub mod pads;
+pub mod dual_screen;
+pub mod dual_projects;
+pub mod android_emu_config;
+pub mod android_updates;
+pub mod quiet_exit;
+pub mod ingame;
 mod ra_login;
 pub mod smartconfig;
 mod achievements;
 #[cfg(mobile)]
 pub mod mobile;
 pub mod android;
+pub mod android_storage;
+#[cfg(feature = "essai")]
+pub mod essai;
 pub mod second_screen;
 pub mod android_apps;
 pub mod android_ingame;
+pub mod android_moments;
+pub mod android_setup;
 
 use library::commands as lib_cmd;
 use metadata::commands as meta_cmd;
@@ -125,6 +140,9 @@ pub fn run() {
         // applications Android de la bibliothèque et installeur des mises à jour (docs/ANDROID.md §9)
         .plugin(tauri_plugin_ibox_android::apps::init())
         .plugin(tauri_plugin_ibox_android::ingame::init())
+        .plugin(tauri_plugin_ibox_android::music::init())
+        // assistant de premier démarrage : rôle « Accueil », installation d'applications (docs/ANDROID.md §24)
+        .plugin(tauri_plugin_ibox_android::setup::init())
         // Android : iBox revient au premier plan après une partie (temps de jeu, « jeu en cours »)
         .on_window_event(|_window, _event| {
             #[cfg(mobile)]
@@ -170,6 +188,11 @@ pub fn run() {
             app.manage(shell::Behavior::default());
             app.manage(remote_play::RemotePlay::open(app.handle()));
             app.manage(remote_play::mypc::MyPc::open(app.handle()));
+            app.manage(remote_play::lan::Lan::default());
+            app.manage(netplay::session::Netplay::default());
+            if let Ok(dir) = app.path().app_data_dir() {
+                netplay::signed_profiles::start(dir);
+            }
             remote_play::mypc::start_if_enabled(app.handle());
             app.manage(smartconfig::commands::SmartConfigState::default());
             // parties lancées hors d'iBox, applications plein écran : l'interface se met en veille
@@ -190,11 +213,14 @@ pub fn run() {
             }
             profile::load(app.handle());
             inetbox::start(app.handle().clone());
+            netplay::session::start_background(app.handle().clone());
             capture::start(app.handle().clone());
+            // un jeu resté en pause par le menu en jeu (iBox fermé entre-temps) reprend
+            ingame::recover(app.handle());
             music::start(app.handle().clone());
-            // raccourcis globaux (overlay de capture, Music in the Box), réglables dans les Paramètres
+            // raccourcis globaux (menu en jeu, Music in the Box), réglables dans les Paramètres
             shortcut::start(app.handle().clone(), |app, slot| match slot {
-                shortcut::Slot::Capture => capture::on_hotkey(app),
+                shortcut::Slot::Ingame => ingame::on_hotkey(app),
                 shortcut::Slot::Music => music::overlay::toggle(app),
                 shortcut::Slot::Plugin => plugins::panel::toggle(app),
             });
@@ -210,6 +236,10 @@ pub fn run() {
             device::device_report_save,
             device::android_device_state,
             device::android_frame_rate,
+            device::android_console_state,
+            device::android_console_permission,
+            device::android_lights_probe,
+            device::android_lights_set,
             power::power_status,
             power::power_report,
             perf::perf_sample,
@@ -281,7 +311,15 @@ pub fn run() {
             capture::overlay_close,
             capture::overlay_ready,
             capture::overlay_shown,
-            capture::overlay_open_community,
+            ingame::ingame_settings,
+            ingame::ingame_alive,
+            ingame::ingame_resume,
+            ingame::ingame_quit,
+            ingame::ingame_to_ibox,
+            ingame::ingame_unpark,
+            ingame::ingame_parked,
+            ingame::ingame_save_state,
+            ingame::ingame_load_state,
             plugins::plugins_list,
             plugins::plugins_install,
             plugins::plugins_set_enabled,
@@ -294,6 +332,7 @@ pub fn run() {
             shortcut::shortcuts_suspend,
             music::backdrop::music_backdrop,
             music::music_control,
+            music::music_android_enable,
             music::overlay::music_open,
             music::overlay::music_close,
             music::overlay::music_layout,
@@ -355,6 +394,17 @@ pub fn run() {
             remote_play::mypc::mypc_forget,
             remote_play::guest::remote_play_native_guest_dev_sample,
             remote_play::remote_play_host_stop,
+            remote_play::lan::remote_play_lan_open,
+            remote_play::lan::remote_play_lan_close,
+            remote_play::lan::remote_play_lan_state,
+            remote_play::lan::remote_play_lan_prompt,
+            remote_play::lan::remote_play_lan_decide,
+            remote_play::lan::remote_play_lan_discover,
+            remote_play::lan::remote_play_lan_join,
+            remote_play::lan::remote_play_lan_confirm,
+            remote_play::lan::remote_play_lan_answer,
+            remote_play::lan::remote_play_lan_candidates,
+            remote_play::lan::remote_play_lan_leave,
             remote_play::online::remote_play_invite,
             remote_play::online::remote_play_online_stop,
             remote_play::online::remote_play_emergency_stop,
@@ -366,6 +416,33 @@ pub fn run() {
             remote_play::online::remote_play_guest_state,
             remote_play::online::remote_play_decline,
             remote_play::online::remote_play_invites,
+            netplay::commands::netplay_state,
+            netplay::commands::netplay_host_create,
+            netplay::commands::netplay_lan_support,
+            netplay::commands::netplay_android_experiments,
+            netplay::commands::netplay_servers_support,
+            netplay::commands::netplay_servers_play,
+            netplay::commands::netplay_invite,
+            netplay::commands::netplay_invites,
+            netplay::commands::netplay_decline,
+            netplay::commands::netplay_friend_lobbies,
+            netplay::commands::netplay_ask_join,
+            netplay::commands::netplay_join_requests,
+            netplay::commands::netplay_answer_request,
+            netplay::commands::netplay_join,
+            netplay::commands::netplay_choose_game,
+            netplay::commands::netplay_set_role,
+            netplay::commands::netplay_start,
+            netplay::commands::netplay_rejoin,
+            netplay::commands::netplay_try_solo,
+            netplay::commands::netplay_kick,
+            netplay::commands::netplay_leave,
+            netplay::commands::netplay_rooms,
+            netplay::commands::netplay_join_room,
+            netplay::commands::netplay_report,
+            netplay::commands::netplay_room_settings,
+            netplay::commands::netplay_chat_send,
+            netplay::commands::netplay_chat_delete,
             remote_play::online::remote_play_set_accept,
             remote_play::online::remote_play_sync_accept,
             meta_cmd::avatar_steam_search,
@@ -431,6 +508,7 @@ pub fn run() {
             home_share::home_share_apply_games,
             home_share::home_share_read,
             home_share::home_share_community,
+            home_share::home_share_wall_check,
             home_share::home_share_apply,
             home_share::home_share_note_before,
             home_share::home_share_backups,
@@ -451,6 +529,9 @@ pub fn run() {
             library::portable::portable_stage,
             library::portable::portable_settings,
             library::portable::portable_ack,
+            library::portable::portable_shared_list,
+            library::portable::portable_shared_export,
+            library::portable::portable_relaunch,
             lib_cmd::library_delete_backup,
             lib_cmd::library_restore,
             pc::commands::pc_connectors,
@@ -463,6 +544,7 @@ pub fn run() {
             pc::commands::pc_set_preferred,
             pc::commands::pc_merge_games,
             pc::commands::pc_split_install,
+            pc::commands::pc_change_exe,
             pc::commands::pc_remove_install,
             uninstall::commands::uninstall_plan,
             uninstall::commands::uninstall_run,
@@ -499,10 +581,13 @@ pub fn run() {
             assets::commands::collection_iidb_collections,
             assets::commands::collection_iidb_browse,
             assets::commands::collection_iidb_icons,
+            assets::commands::art_iidb_search,
+            assets::commands::art_iidb_images,
             assets::commands::collection_sgdb_images,
             assets::commands::collection_art_set,
             assets::commands::collection_art_import,
             metadata::commands::giphy_key_status,
+            metadata::commands::keys_storage,
             metadata::commands::decor_giphy_search,
             assets::commands::collection_art_get,
             assets::commands::image_fetch,
@@ -584,6 +669,8 @@ pub fn run() {
             launch_cmd::emulator_update,
             launch_cmd::emulator_remove,
             launch_cmd::emulator_cores,
+            launch_cmd::launcher_core_need,
+            launch_cmd::launcher_core_install,
             launch_cmd::platform_emulator_set,
             launch_cmd::platform_emulators,
             launch_cmd::game_emulator_set,
@@ -595,19 +682,45 @@ pub fn run() {
             launch_cmd::game_adopt_running,
             launcher::android::android_emulators,
             launcher::android::android_emulator_choose,
+            launcher::android::android_game_emulator,
+            launcher::android::android_game_emulators,
+            launcher::android::android_game_emulator_choose,
+            android_updates::android_emulator_updates,
             launcher::android::android_platform,
             launcher::android::android_bios_folder_set,
             launcher::android::android_open,
+            dual_projects::dual_projects,
+            dual_projects::dual_companion_download,
+            dual_projects::dual_companion_mark,
+            dual_projects::dual_emulator_open,
+            dual_projects::dual_monitor_count,
             android::android_storage,
             android::android_storage_request,
             android::android_pick_folder,
             android::android_saf_covered,
             android::android_browse,
+            android_storage::android_storage_overview,
+            android_storage::android_storage_new_games_set,
+            android_storage::android_move_plan,
+            android_storage::android_move_run,
+            android_storage::android_move_cancel,
+            android_storage::android_move_abandon,
+            android_storage::android_existing_scan,
+            android_storage::android_existing_apply,
+            android_storage::android_existing_media,
             android::android_pad_relay,
             android::android_immersive,
+            android_setup::android_setup_status,
+            android_setup::android_setup_home,
+            android_setup::android_setup_home_settings,
+            android_setup::android_setup_install,
+            android_setup::android_setup_tree_plan,
+            android_setup::android_setup_tree,
             second_screen::second_screen_status,
             second_screen::second_screen_configure,
             second_screen::second_screen_push,
+            pc::apps::commands::pc_apps_list,
+            pc::apps::commands::pc_app_open,
             android_ingame::android_notify_configure,
             android_ingame::android_notify_status,
             android_ingame::android_notify_request,
@@ -619,6 +732,13 @@ pub fn run() {
             android_apps::android_app_plan,
             android_apps::android_app_launch,
             android_apps::android_app_uninstall,
+            android_apps::shortcuts::android_shortcut_open,
+            android_apps::shortcuts::android_shortcut_probe,
+            android_apps::shortcuts::android_app_icon,
+            android_apps::shortcuts::android_quick_state,
+            android_apps::shortcuts::android_quick_set,
+            #[cfg(feature = "essai")]
+            essai::essai_game_end,
             ]);
             // La fenêtre d'un plugin est « locale » pour Tauri (protocole `iboxplugin` d'iBox) :
             // sans ce filtre, son JavaScript pourrait appeler toutes les commandes d'iBox. Elle

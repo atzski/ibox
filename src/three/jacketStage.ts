@@ -41,20 +41,39 @@ const watch: IntersectionObserver | null = typeof IntersectionObserver === "unde
   useJacketStage.setState({ onScreen: seen.size });
 }, { rootMargin: "25% 0px" });
 
-/** Inscrit une jaquette ; renvoie de quoi la retirer. */
-export function registerJacket(j: Omit<StageJacket, "key" | "pose" | "spec">): () => void {
+/** Inscription d'une jaquette : la retirer, ou lui passer la version relue de son jeu. */
+export interface JacketHandle {
+  release: () => void;
+  /**
+   * Même jeu, objet relu (bibliothèque rechargée : synchro, jaquettes, écran du bas qui suit le
+   * haut). Le boîtier reste celui de la scène, sans être recréé : il garde sa pose, sa vie et ses
+   * textures (repeintes seulement si les images du jeu ont changé).
+   */
+  update: (game: Game) => void;
+}
+
+/** Inscrit une jaquette. */
+export function registerJacket(j: Omit<StageJacket, "key" | "pose" | "spec">): JacketHandle {
   const entry: StageJacket = { ...j, key: next++, pose: null, spec: null };
   useJacketStage.setState((s) => ({ jackets: [...s.jackets, entry] }));
   // sans IntersectionObserver (tests), la jaquette compte comme visible
   if (watch) watch.observe(j.el);
   else useJacketStage.setState((s) => ({ onScreen: s.onScreen + 1 }));
-  return () => {
-    entry.setLive(false);
-    if (watch) {
-      watch.unobserve(j.el);
-      seen.delete(j.el);
-    }
-    useJacketStage.setState((s) => ({ jackets: s.jackets.filter((o) => o !== entry), onScreen: watch ? seen.size : Math.max(0, s.onScreen - 1) }));
+  return {
+    release: () => {
+      entry.setLive(false);
+      if (watch) {
+        watch.unobserve(j.el);
+        seen.delete(j.el);
+      }
+      useJacketStage.setState((s) => ({ jackets: s.jackets.filter((o) => o !== entry), onScreen: watch ? seen.size : Math.max(0, s.onScreen - 1) }));
+    },
+    update: (game) => {
+      if (entry.game === game) return;
+      entry.game = game;
+      // même entrée (même clé, rien n'est remonté) ; la scène se redessine avec le jeu relu
+      useJacketStage.setState((s) => ({ jackets: [...s.jackets] }));
+    },
   };
 }
 
@@ -65,8 +84,7 @@ export function registerJacket(j: Omit<StageJacket, "key" | "pose" | "spec">): (
 export function flyJacket(gameId: string): boolean {
   const j = useJacketStage.getState().jackets.find((o) => o.game.id === gameId && o.pose && o.spec);
   if (!j?.pose || !j.spec) return false;
-  startFlight(j.game, j.spec, j.pose);
-  return true;
+  return startFlight(j.game, j.spec, j.pose);
 }
 
 /** Vrai sous un accueil qui monte la scène des jaquettes (la grille en cases). */

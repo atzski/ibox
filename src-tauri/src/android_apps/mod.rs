@@ -40,6 +40,7 @@ use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_ibox_android::apps::{AndroidApp, IboxAppsExt};
 
+pub mod shortcuts;
 pub mod update;
 
 pub const PLATFORM: &str = "android";

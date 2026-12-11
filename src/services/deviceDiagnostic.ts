@@ -25,6 +25,17 @@ import { resolveThreeD, useRender3D } from "./render3d";
 import { webglInfo } from "./webgl";
 import { useLibrary } from "./library";
 import { useSettings } from "./settings";
+import { deviceProfile } from "./deviceProfile";
+import { useSecondScreen } from "./secondScreen";
+import type { PlatformInfo } from "./platform";
+import type { PerfTier } from "./device";
+
+/** Profil d'appareil (services/deviceProfile.ts) tel que l'interface console le voit. */
+function profileLine(p: PlatformInfo, tier: PerfTier): string {
+  const d = deviceProfile({ platform: p, second: useSecondScreen.getState().status, width: innerWidth, height: innerHeight, tier });
+  const known = d.known ? ` · fiche ${d.known.id}` : "";
+  return `Profil : ${d.screens} écran(s)${d.secondIdle ? " (second écran au repos)" : ""} · format ${d.form}${known}`;
+}
 
 export const SHELF_SECONDS = 30;
 export const PAD_SECONDS = 12;
@@ -141,6 +152,7 @@ function tierLines(): string[] {
     `Appareil reconnu : ${p.device ? `${p.device.name} (${p.device.id}, classe ${p.device.gpu})` : "PC"}`,
     ...(chip ? [`Puce : ${chip.name ?? "inconnue"} (${chip.soc || "?"})${chip.known ? "" : ", classe provisoire d'après la mémoire et WebGL"} · mémoire ${chip.memoryMb} Mo`] : []),
     `Palier : ${TIER_LABEL[tier]} (${tier}) · appareil ${TIER_LABEL[base]} · réglage ${presetOf(useSettings.getState())}`,
+    profileLine(p, tier),
     `3D : ${three.enabled ? "active" : `vue en jaquettes (${three.reason})`} · réglage ${useSettings.getState().threeD ?? "auto"} · pertes de contexte ${useRender3D.getState().losses}`,
     `Rendu : profil ${g.profile} · définition ×${dpr} · ${g.fps ?? "rythme de l'écran"} im/s · textures ×${g.textures} · ${g.keep} boîtiers gardés · ombre ${g.shadowMap} px`,
   ];

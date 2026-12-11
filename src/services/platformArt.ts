@@ -191,6 +191,12 @@ function urlFor(row: PlatformArt): Promise<string | null> {
   return p;
 }
 
+/** Même adresse que `usePlatformArt`, hors React (null : pas d'image). */
+export function platformArtUrl(platformId: string, slot: PlatformSlot): Promise<string | null> {
+  const row = usePlatformArtStore.getState().rows.find((r) => r.platformId === platformId && r.slot === slot);
+  return row ? urlFor(row) : Promise.resolve(null);
+}
+
 /** Illustration d'une console pour un emplacement (null : habillage iBox). */
 export function usePlatformArt(platformId: string, slot: PlatformSlot): string | null {
   const row = usePlatformArtStore((s) => s.rows.find((r) => r.platformId === platformId && r.slot === slot));

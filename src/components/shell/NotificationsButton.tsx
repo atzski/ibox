@@ -1,9 +1,12 @@
 import { SPRING } from "@/motion/tokens";
 import { useEffect, useRef, useState } from "react";
+import { listenBarPanel } from "@/input/barPanels";
 import { AnimatePresence, motion } from "motion/react";
 import { Icon } from "@/components/ui/Icon";
 import { relativeDay } from "@/domain/text";
-import { linkOf, useNotifications, useUnreadCount } from "@/services/notifications";
+import { linkOf, liveSummary, useNotifications, useUnreadCount } from "@/services/notifications";
+import { cancelTask, canCancel } from "@/services/noticeTasks";
+import { ProgressLine } from "@/components/library/MetaStatus";
 import { openLink } from "@/services/links";
 import { useUpdater } from "@/services/updater";
 import { input } from "@/input/InputController";
@@ -20,11 +23,19 @@ export function NotificationsButton({ initialOpen = false }: { initialOpen?: boo
   const [open, setOpen] = useState(initialOpen);
   const unread = useUnreadCount();
   const items = useNotifications((s) => s.items);
+  // tâches en cours : en tête du centre, et pastille de progression sur la cloche
+  const tasks = liveSummary(items);
+  const ordered = [...items.filter((i) => i.live), ...items.filter((i) => !i.live)];
   const markAllRead = useNotifications((s) => s.markAllRead);
   const clear = useNotifications((s) => s.clear);
   const box = useRef<HTMLDivElement>(null);
   const bell = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+
+  // Start maintenu (manette) : comme un clic sur la cloche, sans monter dans la barre
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => listenBarPanel("notifications", () => bell.current, () => openRef.current, () => bell.current?.click()), []);
 
   const close = () => {
     setOpen(false);
@@ -67,7 +78,7 @@ export function NotificationsButton({ initialOpen = false }: { initialOpen?: boo
         ref={bell}
         data-focusable
         aria-expanded={open}
-        aria-label={unread ? `Notifications, ${unread} non lue${unread > 1 ? "s" : ""}` : "Notifications"}
+        aria-label={unread ? `Notifications, ${unread} non lue${unread > 1 ? "s" : ""}` : tasks.count ? `Notifications, ${tasks.count} en cours` : "Notifications"}
         onClick={() => {
           sound.play(open ? "close" : "bell");
           setOpen((v) => !v);
@@ -76,6 +87,7 @@ export function NotificationsButton({ initialOpen = false }: { initialOpen?: boo
       >
         {/* des notifications non lues : la cloche se balance et sonne */}
         <BrandIcon name={unread > 0 ? "bellRing" : "bell"} size="2.1rem" />
+        {tasks.count > 0 && <TaskRing progress={tasks.progress} />}
         {unread > 0 && (
           <span className="absolute -top-0.5 -right-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--brand)] px-1 text-[0.68rem] font-black text-[var(--brand-on)] ring-2 ring-[var(--ibox-cream)]">
             {unread > 9 ? "9+" : unread}
@@ -93,7 +105,7 @@ export function NotificationsButton({ initialOpen = false }: { initialOpen?: boo
             role="dialog"
             aria-label="Notifications"
             // verre sombre prune, contour blanc épais : même famille que les cartes en bas à droite
-            className="text-[#fff] absolute top-[3.8rem] right-0 z-50 w-[25rem] origin-top-right overflow-hidden rounded-[1.6rem] backdrop-blur-xl backdrop-saturate-150"
+            className="ibox-on-dark text-[#fff] absolute top-[3.8rem] right-0 z-50 w-[25rem] origin-top-right overflow-hidden rounded-[1.6rem] backdrop-blur-xl backdrop-saturate-150"
             style={{ background: glass({ top: "#5A4470", bottom: "#231A2E" }, [92, 96]), boxShadow: RIM }}
             data-nav-root
             data-nav-group="notifications"
@@ -104,7 +116,7 @@ export function NotificationsButton({ initialOpen = false }: { initialOpen?: boo
                 Notifications
                 {unread > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-[#fff] px-1.5 text-[0.7rem] font-black text-[#3A2648]">{unread}</span>}
               </span>
-              {items.length > 0 && (
+              {items.some((i) => !i.live) && (
                 <button data-focusable onClick={clear} className="ibox-focusable rounded-full px-3 py-1 text-[0.78rem] font-extrabold text-[#fff] shadow-[inset_0_0_0_2px_rgba(255,255,255,0.8)] transition-colors hover:bg-[#fff]/15 [--ring-radius:999px]">
                   Tout effacer
                 </button>
@@ -117,14 +129,17 @@ export function NotificationsButton({ initialOpen = false }: { initialOpen?: boo
                   Rien de nouveau pour l'instant.
                 </p>
               )}
-              {items.map((n) => {
+              {ordered.map((n) => {
                 const link = linkOf(n);
+                const toast = n.toast;
                 const activate = () => {
                   useNotifications.getState().markRead(n.id);
-                  if (!link) return;
+                  if (!link && !toast) return;
                   sound.play("select");
                   close();
-                  openLink(link);
+                  // nouvelle d'un ami : rouverte comme depuis sa carte (invitation, demande, message)
+                  if (toast) void import("@/services/social").then(({ openToast }) => openToast(toast));
+                  else if (link) openLink(link);
                 };
                 const tone = toneOf(n);
                 return (
@@ -137,35 +152,46 @@ export function NotificationsButton({ initialOpen = false }: { initialOpen?: boo
                   onClick={activate}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); }
-                    if (event.key === "Delete" || event.key === "Backspace") { event.preventDefault(); useNotifications.getState().remove(n.id); }
+                    if (!n.live && (event.key === "Delete" || event.key === "Backspace")) { event.preventDefault(); useNotifications.getState().remove(n.id); }
                   }}
                   // ligne en verre : plus claire et cernée de blanc tant qu'elle n'est pas lue
-                  className={`ibox-focusable group relative flex items-center gap-3 rounded-[1.1rem] px-3 py-2.5 outline-none transition-colors [--ring-radius:1.1rem] ${link ? "cursor-pointer hover:bg-[#fff]/16" : ""} ${n.read ? "bg-[#fff]/6" : "bg-[#fff]/12 shadow-[inset_0_0_0_2px_rgba(255,255,255,0.55)]"}`}
+                  className={`ibox-focusable group relative flex items-center gap-3 rounded-[1.1rem] px-3 py-2.5 outline-none transition-colors [--ring-radius:1.1rem] ${link || toast ? "cursor-pointer hover:bg-[#fff]/16" : ""} ${n.read && !n.live ? "bg-[#fff]/6" : "bg-[#fff]/12 shadow-[inset_0_0_0_2px_rgba(255,255,255,0.55)]"}`}
                 >
                   {n.image ? (
                     <img src={n.image} alt="" className="size-11 shrink-0 rounded-xl shadow-[0_0_0_2.5px_#fff]" />
                   ) : (
                     <span className="grid size-11 shrink-0 place-items-center rounded-full shadow-[0_0_0_2.5px_#fff,inset_0_2px_0_rgba(255,255,255,0.3)]" style={{ background: glass(tone, [100, 100]) }}>
-                      <Icon name={n.icon} size="1.45rem" />
+                      <Icon name={n.icon} size="1.45rem" className={n.live ? "animate-pulse" : ""} />
                     </span>
                   )}
                   <div className="min-w-0 flex-1 pr-5">
                     <div className="text-[0.92rem] leading-tight font-extrabold">{n.title}</div>
-                    {n.body && <div className="mt-0.5 line-clamp-2 text-[0.8rem] leading-snug font-bold text-[#fff]/75">{n.body}</div>}
+                    {n.body && <div data-no-i18n={n.live || undefined} className="mt-0.5 line-clamp-2 text-[0.8rem] leading-snug font-bold text-[#fff]/75">{n.body}</div>}
+                    {n.live ? (n.category !== "games" && <ProgressLine value={n.progress} />) : (
                     <div className="mt-1 flex items-center gap-1.5 text-[0.7rem] font-bold text-[#fff]/55">
                       {relativeDay(n.at)}
-                      {link && <span className="inline-flex items-center gap-0.5 font-extrabold text-[#fff]/90">· {LINK_LABEL[link.kind]} <Icon name="chevronRight" size="0.9em" /></span>}
+                      {(link || toast) && <span className="inline-flex items-center gap-0.5 font-extrabold text-[#fff]/90">· {toast ? "Ouvrir" : LINK_LABEL[link!.kind]} <Icon name="chevronRight" size="0.9em" /></span>}
                     </div>
+                    )}
                   </div>
-                  {!n.read && <span aria-hidden className="absolute top-3 right-3 size-2.5 rounded-full bg-[#fff] shadow-[0_0_8px_rgba(255,255,255,0.8)] group-hover:opacity-0" />}
-                  <button
+                  {n.live && canCancel(n.key) && (
+                    <button
+                      data-focusable
+                      onClick={(event) => { event.stopPropagation(); sound.play("back"); cancelTask(n.key); }}
+                      className="ibox-focusable relative shrink-0 rounded-full px-2.5 py-1 text-[0.72rem] font-extrabold shadow-[inset_0_0_0_2px_rgba(255,255,255,0.8)] hover:bg-[#fff]/15 [--ring-radius:999px]"
+                    >
+                      Annuler
+                    </button>
+                  )}
+                  {!n.read && !n.live && <span aria-hidden className="absolute top-3 right-3 size-2.5 rounded-full bg-[#fff] shadow-[0_0_8px_rgba(255,255,255,0.8)] group-hover:opacity-0" />}
+                  {!n.live && <button
                     aria-label="Retirer cette notification"
                     tabIndex={-1}
                     onClick={(event) => { event.stopPropagation(); sound.play("delete"); useNotifications.getState().remove(n.id); }}
                     className="absolute top-2 right-2 grid size-6 place-items-center rounded-full text-[#fff] opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 hover:bg-[#fff]/20"
                   >
                     <Icon name="x" size="0.8em" />
-                  </button>
+                  </button>}
                 </div>
                 );
               })}
@@ -174,6 +200,18 @@ export function NotificationsButton({ initialOpen = false }: { initialOpen?: boo
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+/** Anneau de progression des tâches en cours autour de la cloche (arc tournant si l'avancement est inconnu). */
+function TaskRing({ progress }: { progress?: number }) {
+  const C = 2 * Math.PI * 23;
+  return (
+    <svg viewBox="0 0 50 50" aria-hidden className={`pointer-events-none absolute -inset-[6px] size-[calc(100%+12px)] -rotate-90 text-[var(--brand)] ${progress === undefined ? "animate-spin [animation-duration:1.6s]" : ""}`}>
+      <circle cx="25" cy="25" r="23" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
+      <circle cx="25" cy="25" r="23" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"
+        strokeDasharray={`${Math.max(0.06, progress ?? 0.22) * C} ${C}`} className="transition-[stroke-dasharray] duration-500" />
+    </svg>
   );
 }
 

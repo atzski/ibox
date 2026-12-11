@@ -13,9 +13,10 @@ static HEARTBEAT: Mutex<Option<(Instant, Value)>> = Mutex::new(None);
 static USER: Mutex<Option<Value>> = Mutex::new(None);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static RETRY_AT: AtomicU64 = AtomicU64::new(0);
-/// Serveur iNetbox en ligne (Render + Neon). `IBOX_INETBOX_URL` le remplace à la
-/// compilation, par exemple par le serveur local de développement (http://127.0.0.1:4318).
-const SERVICE: &str = match option_env!("IBOX_INETBOX_URL") { Some(url) => url, None => "https://inetbox-server.onrender.com" };
+/// Serveur iNetbox de cette compilation : jamais dans les sources (build.rs, `IBOX_INETBOX_URL`
+/// ou `inetbox.txt`), par exemple le serveur local de développement (http://127.0.0.1:4318).
+/// Vide dans un iBox recompilé depuis le code public : pas de fonctions en ligne.
+const SERVICE: &str = crate::client_proof::SERVICE;
 
 /// Adresse du serveur iNetbox (catalogue des plugins).
 pub(crate) fn service_url() -> &'static str { SERVICE }
@@ -26,8 +27,11 @@ pub struct Error { code: String, message: String, retry_after_seconds: Option<u6
 type Result<T> = std::result::Result<T, Error>;
 impl Error { pub(crate) fn new(code: &str, message: &str) -> Self { err(code, message) } pub(crate) fn message(&self) -> &str { &self.message } }
 fn err(code: &str, message: &str) -> Error { Error { code: code.into(), message: message.into(), retry_after_seconds: None } }
+/// iBox sans serveur (compilé depuis le code public) ou refusé par iNetbox (426 CLIENT_NOT_ALLOWED).
+pub(crate) const OFFICIAL_ONLY: &str = "iNetbox est réservé à l'iBox officiel. Installez ou mettez à jour iBox depuis son site.";
 fn vault_error() -> Error { err("VAULT_ERROR", "Le coffre Windows est indisponible.") }
 fn base_url(raw: &str) -> Result<Url> {
+    if raw.is_empty() { return Err(err("OFFICIAL_ONLY", OFFICIAL_ONLY)); }
     let u = Url::parse(raw).map_err(|_| err("CONFIG_ERROR", "Adresse iNetbox invalide."))?;
     let local = matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     if !(u.scheme() == "https" || (u.scheme() == "http" && local)) || !u.username().is_empty() || u.password().is_some() || u.query().is_some() || u.fragment().is_some() || u.path() != "/" {
@@ -121,7 +125,7 @@ fn resolve_refs(client: &Client, token: &str, value: &mut Value) -> bool {
 }
 fn fetch_ref(client: &Client, token: &str, hash: &str) -> Option<String> {
     let url = base_url(SERVICE).ok()?.join(&format!("/v1/refs/{hash}")).ok()?;
-    let response = client.get(url).bearer_auth(token).send().ok()?;
+    let response = crate::client_proof::attach(client.get(url.clone()), "GET", &url).bearer_auth(token).send().ok()?;
     if response.status().as_u16() != 200 { return None; }
     let mut text = String::new();
     response.take(4 * 1024 * 1024 + 1).read_to_string(&mut text).ok()?;
@@ -156,7 +160,7 @@ fn send(client: &Client, method: Method, path: &str, token: Option<&str>, body: 
         return Err(Error { retry_after_seconds: Some(wait), ..err("RATE_LIMITED", "iNetbox reprendra après une courte pause.") });
     }
     let url = base_url(SERVICE)?.join(path).map_err(|_| err("CONFIG_ERROR", "Route invalide."))?;
-    let mut request = client.request(method, url);
+    let mut request = crate::client_proof::attach(client.request(method.clone(), url.clone()), method.as_str(), &url);
     if let Some(token) = token { request = request.bearer_auth(token); }
     if let Some(body) = body { request = request.json(body); }
     if refs { request = request.header("X-Inetbox-Refs", "1"); }
@@ -188,6 +192,7 @@ fn send(client: &Client, method: Method, path: &str, token: Option<&str>, body: 
             "EMAIL_UNAVAILABLE" => Some(("EMAIL_UNAVAILABLE", "Cette adresse e-mail est déjà utilisée par un autre compte.")),
             "MAIL_UNAVAILABLE" => Some(("MAIL_UNAVAILABLE", "L’envoi d’e-mails n’est pas encore disponible sur iNetbox.")),
             "COMMUNITY_SUSPENDED" => Some(("COMMUNITY_SUSPENDED", SUSPENDED)),
+            "CLIENT_NOT_ALLOWED" => Some(("OFFICIAL_ONLY", OFFICIAL_ONLY)),
             "REPORT_LIMIT" => Some(("REPORT_LIMIT", "Vous avez beaucoup signalé aujourd’hui. Réessayez demain.")),
             "MODERATION_FORBIDDEN" => Some(("MODERATION_FORBIDDEN", "Action réservée à un autre membre de l’équipe.")),
             "MAIL_FAILED" => Some(("MAIL_FAILED", "L’e-mail n’a pas pu partir. Réessayez dans un instant.")),
@@ -349,7 +354,7 @@ fn upload(path: &str, meta: &[(&str, String)], bytes: Vec<u8>) -> Result<Value> 
         .redirect(reqwest::redirect::Policy::none()).build().map_err(|_| err("NETWORK_ERROR", "Connexion indisponible."))?;
     let mut url = base_url(SERVICE)?.join(path).map_err(|_| err("CONFIG_ERROR", "Route invalide."))?;
     url.query_pairs_mut().extend_pairs(meta.iter().map(|(k, v)| (*k, v.as_str())));
-    let response = client.post(url).bearer_auth(token).header("content-type", "application/octet-stream").body(bytes).send()
+    let response = crate::client_proof::attach(client.post(url.clone()), "POST", &url).bearer_auth(token).header("content-type", "application/octet-stream").body(bytes).send()
         .map_err(|_| err("NETWORK_ERROR", "iNetbox est injoignable."))?;
     let status = response.status();
     let retry = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
@@ -378,13 +383,30 @@ pub(crate) fn share_media(id: &str, thumb: bool) -> Result<Vec<u8>> {
     let client = Client::builder().timeout(Duration::from_secs(60)).redirect(reqwest::redirect::Policy::none()).build()
         .map_err(|_| err("NETWORK_ERROR", "Connexion indisponible."))?;
     let url = base_url(SERVICE)?.join(&format!("/v1/shares/{id}/{}", if thumb { "thumb" } else { "media" })).map_err(|_| err("CONFIG_ERROR", "Route invalide."))?;
-    let response = client.get(url).bearer_auth(token).send().map_err(|_| err("NETWORK_ERROR", "iNetbox est injoignable."))?;
+    let response = crate::client_proof::attach(client.get(url.clone()), "GET", &url).bearer_auth(token).send().map_err(|_| err("NETWORK_ERROR", "iNetbox est injoignable."))?;
     if !response.status().is_success() { return Err(err("NOT_FOUND", "Capture indisponible.")); }
     let mut bytes = Vec::new();
     response.take(8 * 1024 * 1024 + 1).read_to_end(&mut bytes).map_err(|_| err("NETWORK_ERROR", "Téléchargement interrompu."))?;
     let image = bytes.starts_with(&[0x89, b'P', b'N', b'G']) || bytes.starts_with(b"GIF8") || bytes.starts_with(&[0xff, 0xd8, 0xff]);
     if bytes.len() > 8 * 1024 * 1024 || !image { return Err(err("INVALID_RESPONSE", "Capture invalide.")); }
     Ok(bytes)
+}
+
+/// Fichiers joints d'un accueil du mur (zip), `None` s'il est parti sans (ou serveur d'avant 0.26.0).
+pub(crate) fn share_files(id: &str) -> Result<Option<Vec<u8>>> {
+    if id.len() != 36 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') { return Err(err("INVALID_INPUT", "Identifiant invalide.")); }
+    let token = keys::get(&credential()).map_err(|_| vault_error())?.ok_or_else(|| err("UNAUTHENTICATED", "Connectez-vous à iNetbox."))?;
+    let client = Client::builder().timeout(Duration::from_secs(120)).redirect(reqwest::redirect::Policy::none()).build()
+        .map_err(|_| err("NETWORK_ERROR", "Connexion indisponible."))?;
+    let url = base_url(SERVICE)?.join(&format!("/v1/shares/{id}/files")).map_err(|_| err("CONFIG_ERROR", "Route invalide."))?;
+    let response = crate::client_proof::attach(client.get(url.clone()), "GET", &url).bearer_auth(token).send().map_err(|_| err("NETWORK_ERROR", "iNetbox est injoignable."))?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND { return Ok(None); }
+    if !response.status().is_success() { return Err(err("NETWORK_ERROR", "Images de l'accueil indisponibles.")); }
+    let max = crate::home_share::WALL_FILES_MAX;
+    let mut bytes = Vec::new();
+    response.take(max + 1).read_to_end(&mut bytes).map_err(|_| err("NETWORK_ERROR", "Téléchargement interrompu."))?;
+    if bytes.len() as u64 > max || !bytes.starts_with(b"PK\x03\x04") { return Err(err("INVALID_RESPONSE", "Images de l'accueil invalides.")); }
+    Ok(Some(bytes))
 }
 
 /// Description d'un accueil partagé dans le mur (`home.json` allégé, 256 Ko au plus).
@@ -394,7 +416,7 @@ pub(crate) fn share_layout(id: &str) -> Result<String> {
     let client = Client::builder().timeout(Duration::from_secs(60)).redirect(reqwest::redirect::Policy::none()).build()
         .map_err(|_| err("NETWORK_ERROR", "Connexion indisponible."))?;
     let url = base_url(SERVICE)?.join(&format!("/v1/shares/{id}/layout")).map_err(|_| err("CONFIG_ERROR", "Route invalide."))?;
-    let response = client.get(url).bearer_auth(token).send().map_err(|_| err("NETWORK_ERROR", "iNetbox est injoignable."))?;
+    let response = crate::client_proof::attach(client.get(url.clone()), "GET", &url).bearer_auth(token).send().map_err(|_| err("NETWORK_ERROR", "iNetbox est injoignable."))?;
     if !response.status().is_success() { return Err(err("NOT_FOUND", "Cet accueil n'est plus partagé.")); }
     let mut bytes = Vec::new();
     response.take(256 * 1024 + 1).read_to_end(&mut bytes).map_err(|_| err("NETWORK_ERROR", "Téléchargement interrompu."))?;

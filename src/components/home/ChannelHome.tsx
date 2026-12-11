@@ -1,3 +1,4 @@
+import { PlatformFace, usePlatformTileView } from "./PlatformTile";
 import { uiLocale } from "@/i18n";
 import { useWheelTurn } from "@/app/useWheelTurn";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
@@ -22,6 +23,8 @@ import { SPRING } from "@/motion/tokens";
 import { IMAGE_FILL, channelTiles, dropChannel, isTurned, nudgeChannel, scaleOf, turnedWidth, type HomeLayout, type ImageScale, type ImageTurn, type Tile } from "@/services/homeTiles";
 import { playPackEvent, playPackJingle, playPackStartup, usePackFrames, usePackImage, useThemePack, type PackImage } from "@/services/themePack";
 import { AmbientShelf } from "./AmbientShelf";
+import { ShortcutFace, openTile } from "./ShortcutTile";
+import { shortcutLabel } from "@/services/homeShortcuts";
 import { EditableTile, GameTile, useHomeEditor, type AimContext } from "./HomeTiles";
 import "./channelHome.css";
 
@@ -360,6 +363,15 @@ function ChannelFace({ tile, visible }: { tile: Tile; visible: boolean }) {
       return <ConsolesFace />;
     case "game":
       return <GameTile tile={tile} />;
+    case "platform":
+      return <PlatformChannel tile={tile} />;
+    case "app":
+    case "system":
+      return (
+        <ChannelButton label={shortcutLabel(tile)} onOpen={() => openTile(tile)} title={shortcutLabel(tile)}>
+          <ShortcutFace tile={tile} />
+        </ChannelButton>
+      );
     case "collection":
     case "image":
       return tile.config?.collectionId !== undefined ? <CollectionFace id={tile.config.collectionId} scale={tile.config.scale} /> : null;
@@ -587,5 +599,15 @@ function DockButton({ label, onClick, children, big, art, pressed }: { label: st
     >
       {children}
     </button>
+  );
+}
+
+/** Case Console en chaîne : l'image de la console (ou de l'émulateur) sur sa chaîne. */
+function PlatformChannel({ tile }: { tile: Tile }) {
+  const v = usePlatformTileView(tile);
+  return (
+    <ChannelButton label={v.label} onOpen={v.open} title={v.label}>
+      <span className="grid size-full place-items-center p-[8%] [container-type:size]"><PlatformFace src={v.src} color={v.color} label={v.label} /></span>
+    </ChannelButton>
   );
 }

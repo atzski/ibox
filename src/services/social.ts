@@ -227,7 +227,9 @@ async function libraryStatsFor(games: Game[]): Promise<LibraryStat[]> {
 
 function syncToasts() {
   const s = useSettings.getState();
-  void invoke("toast_enabled", { enabled: s.notificationsEnabled !== false && !s.doNotDisturb, friends: s.friendAlerts !== false }).catch(() => undefined);
+  // famille « Amis » réglée sur le centre seulement : plus de carte, la nouvelle reste dans le centre
+  const friendsOnScreen = (s.noticeDisplay?.friends ?? "screen") === "screen";
+  void invoke("toast_enabled", { enabled: s.notificationsEnabled !== false && !s.doNotDisturb, friends: s.friendAlerts !== false && friendsOnScreen }).catch(() => undefined);
 }
 
 /** Notification cliquée : iBox revient et ouvre ce qui la concerne. */
@@ -250,10 +252,31 @@ export interface ToastPayload {
   clip?: string;
   /** Invitation Remote Play (kind « invite »). */
   remotePlay?: boolean;
+  /** Invitation Online Multiplayer (kind « invite », jeu RetroArch en ligne). */
+  netplay?: boolean;
   inviteId?: string;
+  /** Demande à rejoindre reçue par l'hôte (kind « invite », `netplay`) : clic, le salon s'ouvre pour répondre. */
+  joinRequest?: boolean;
+  requestId?: string;
   mode?: "watch" | "play";
 }
 export type FriendsTarget = { view: "requests" } | { view: "add" } | { view: "chat"; friendId: string } | { view: "profile"; friendId: string } | { view: "list" };
+
+/** Rouvre une nouvelle depuis sa carte ou depuis le centre de notifications. */
+export const openToast = (p: ToastPayload) => onToastClick(p);
+
+/**
+ * Nouvelle montrée en bas à droite → gardée dans le centre de notifications (sans son : la carte
+ * a joué le sien). L'activité des amis suit le réglage « Activité des amis » ; famille coupée : rien.
+ */
+async function logToast(p: ToastPayload & { fromCenter?: boolean }) {
+  const s = useSettings.getState();
+  if (s.notificationsEnabled === false || (p.kind === "game" && s.friendAlerts === false)) return;
+  const [{ noticeFromToast }, { categoryOf, displayOf, useNotifications }] = await Promise.all([import("./toastLog"), import("./notifications")]);
+  const n = noticeFromToast(p);
+  if (!n || displayOf(categoryOf(n), s) === "off") return;
+  useNotifications.getState().push(n);
+}
 
 function onToastClick(p: ToastPayload) {
   if (p.kind === "clip") {
@@ -268,6 +291,15 @@ function onToastClick(p: ToastPayload) {
   if (p.kind === "update" || p.kind === "notice") {
     const link = p.kind === "update" ? { kind: "update" as const } : p.link;
     if (link) void import("./links").then(({ openLink }) => openLink(link));
+    return;
+  }
+  if (p.kind === "invite" && p.netplay && p.joinRequest) {
+    void import("./netplay").then(({ useNetplay }) => useNetplay.setState({ shown: true }));
+    return;
+  }
+  if (p.kind === "invite" && p.netplay && p.inviteId) {
+    const inviteId = p.inviteId;
+    void import("./netplay").then(({ openNetplayInvite }) => openNetplayInvite(inviteId));
     return;
   }
   if (p.kind === "invite" && p.remotePlay && p.inviteId) {
@@ -293,7 +325,7 @@ export function attachSocial() {
       useSettings.setState({ profileCardUpdatedAt: Date.now() });
     }
     if (s.activeProfileId !== p.activeProfileId) reconciled = "";
-    if (s.notificationsEnabled !== p.notificationsEnabled || s.friendAlerts !== p.friendAlerts || s.doNotDisturb !== p.doNotDisturb) syncToasts();
+    if (s.notificationsEnabled !== p.notificationsEnabled || s.friendAlerts !== p.friendAlerts || s.doNotDisturb !== p.doNotDisturb || s.noticeDisplay !== p.noticeDisplay) syncToasts();
     if (s.profileAvatar !== p.profileAvatar || s.profileBio !== p.profileBio || s.profileAccent !== p.profileAccent || s.profileBannerImage !== p.profileBannerImage || s.profileFeaturedGames !== p.profileFeaturedGames || s.profileFavoriteCovers !== p.profileFavoriteCovers || s.profileGame !== p.profileGame) void syncAvatar();
   });
   const offSocial = useInetbox.subscribe((s, p) => {
@@ -309,6 +341,8 @@ export function attachSocial() {
     if (s.realGames !== p.realGames || (s.status === "ready" && p.status !== "ready")) void syncAvatar();
   });
   let offClick: (() => void) | undefined;
+  let offLog: (() => void) | undefined;
   void import("@tauri-apps/api/event").then(({ listen }) => listen<ToastPayload>("toast-click", (e) => onToastClick(e.payload))).then((off) => { offClick = off; });
-  return () => { offSettings(); offSocial(); offLibrary(); offClick?.(); };
+  void import("@tauri-apps/api/event").then(({ listen }) => listen<ToastPayload>("toast-log", (e) => void logToast(e.payload))).then((off) => { offLog = off; });
+  return () => { offSettings(); offSocial(); offLibrary(); offClick?.(); offLog?.(); };
 }

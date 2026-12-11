@@ -151,12 +151,43 @@ pub(crate) fn item(p: &Path, source: &str, shape: Shape) -> SaveItem {
     }
 }
 
+/// Nom d'une console Android : fabricant et modèle (« AYN Thor »), sans répéter le fabricant
+/// quand le modèle le contient déjà.
+pub fn android_device_name(manufacturer: &str, model: &str) -> Option<String> {
+    let (maker, model) = (manufacturer.trim(), model.trim());
+    let name = if model.is_empty() {
+        maker.to_string()
+    } else if maker.is_empty() || model.to_lowercase().starts_with(&maker.to_lowercase()) {
+        model.to_string()
+    } else {
+        format!("{maker} {model}")
+    };
+    (!name.is_empty()).then_some(name)
+}
+
 /// Nom de cet appareil (affiché avec chaque copie).
 pub fn device_name() -> String {
+    #[cfg(target_os = "android")]
+    {
+        let p = crate::android_chip::props();
+        if let Some(n) = android_device_name(&p.manufacturer, &p.model) {
+            return n;
+        }
+    }
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .ok()
         .filter(|n| !n.trim().is_empty())
         .or_else(|| crate::platform::current().steam_deck.map(str::to_string))
         .unwrap_or_else(|| "PC".into())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn nom_d_une_console_android() {
+        assert_eq!(super::android_device_name("AYN", "Thor").as_deref(), Some("AYN Thor"));
+        assert_eq!(super::android_device_name("Retroid", "Retroid Pocket 5").as_deref(), Some("Retroid Pocket 5"));
+        assert_eq!(super::android_device_name("", " ").as_deref(), None);
+    }
 }

@@ -77,9 +77,9 @@ export interface GuestJoin {
   stunServers: string[];
 }
 
-/** Signalisation d'une vue invité : Remote Play (iNetbox) ou Depuis mon PC (réseau local). */
+/** Signalisation d'une vue invité : Remote Play (iNetbox), Depuis mon PC ou Sur ce réseau (réseau local). */
 export interface GuestBackend {
-  kind: "remote" | "mypc";
+  kind: "remote" | "mypc" | "lan";
   answer: (sdp: string) => Promise<void>;
   candidates: (candidates: string[]) => Promise<void>;
   guestState: (connected: boolean) => Promise<void>;

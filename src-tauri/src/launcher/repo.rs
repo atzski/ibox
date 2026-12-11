@@ -238,6 +238,50 @@ pub fn register_core(conn: &Connection, package_id: &str, core: &str, platforms:
     read(conn, id)
 }
 
+/// Cœur à installer pour lancer un jeu RetroArch : aucun cœur choisi pour sa console (le cœur
+/// conseillé), ou cœur choisi absent du dossier `cores`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CoreNeed {
+    pub emulator_id: i64,
+    pub exe: PathBuf,
+    pub platform: String,
+    /// Nom du cœur sans extension (`snes9x_libretro`).
+    pub core: String,
+}
+
+pub fn core_need(conn: &Connection, game_id: i64) -> Result<Option<CoreNeed>> {
+    let Some((platform, game_emu)): Option<(String, Option<i64>)> =
+        conn.query_row("SELECT platform_id, emulator_id FROM games WHERE id = ?1", [game_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?
+    else {
+        return Ok(None);
+    };
+    let emulator_id = match game_emu {
+        Some(id) => Some(id),
+        None => conn.query_row("SELECT emulator_id FROM platform_emulators WHERE platform_id = ?1", [&platform], |r| r.get(0)).optional()?,
+    };
+    let Some(emulator_id) = emulator_id else { return Ok(None) };
+    let emu = read(conn, emulator_id)?;
+    if !profiles::profile(&emu.profile_id).needs_core {
+        return Ok(None);
+    }
+    let Ok(exe) = validate_exe(&emu.exe_path) else { return Ok(None) };
+    let core = match emu.cores.get(&platform) {
+        Some(file) if profiles::cores_dir(&exe).join(profiles::core_file(file)).is_file() => None,
+        Some(file) => crate::emulators::cores::stem(file),
+        None => crate::emulators::cores::recommended(&platform).into_iter().next(),
+    };
+    Ok(core.map(|core| CoreNeed { emulator_id, exe, platform, core }))
+}
+
+/// Cœur installé : choisi pour la console (et la console associée à l'émulateur).
+pub fn set_core(conn: &Connection, emulator_id: i64, platform: &str, core: &str) -> Result<()> {
+    let mut emu = read(conn, emulator_id)?;
+    emu.cores.insert(platform.to_string(), format!("{core}.dll"));
+    conn.execute("UPDATE emulators SET cores = ?2 WHERE id = ?1", params![emulator_id, serde_json::to_string(&emu.cores).unwrap_or_default()])?;
+    conn.execute("INSERT OR IGNORE INTO platform_emulators (platform_id, emulator_id) VALUES (?1, ?2)", params![platform, emulator_id])?;
+    Ok(())
+}
+
 /// Retire les enregistrements d'un paquet géré (désinstallation).
 pub fn forget_managed(conn: &Connection, package_id: &str) -> Result<()> {
     conn.execute("DELETE FROM emulators WHERE package_id = ?1 AND origin = 'managed'", [package_id])?;
@@ -341,10 +385,9 @@ pub struct LaunchPlan {
     /// Lancé par une boutique (Steam…) : le processus rend la main aussitôt.
     pub detached: bool,
     /// Profil de l'émulateur (préparatifs propres à XSEmu, KytyPS5…).
-    #[serde(skip)]
+    /// (lu par l'interface : question de disposition des écrans DS et 3DS avant de jouer)
     pub profile_id: String,
     /// Console et fichier du jeu.
-    #[serde(skip)]
     pub platform_id: String,
     #[serde(skip)]
     pub game_path: String,
@@ -510,6 +553,44 @@ mod tests {
         assert_eq!(plan(&conn, 1).unwrap().args, vec!["-e", rom.to_str().unwrap()]);
         // ajout du même exécutable : pas de doublon
         assert_eq!(add(&conn, exe.to_str().unwrap()).unwrap().id, emu.id);
+    }
+
+    #[test]
+    fn coeur_a_installer_puis_choisi() {
+        let (tmp, conn, dolphin, _rom) = setup();
+        let rom = tmp.path().join("sf2.sfc");
+        fs::write(&rom, b"x").unwrap();
+        add(&conn, dolphin.to_str().unwrap()).unwrap();
+        assert_eq!(core_need(&conn, 1).unwrap(), None, "Dolphin n'a pas de cœur");
+        let ra = tmp.path().join("RetroArch").join(if cfg!(windows) { "retroarch.exe" } else { "retroarch" });
+        fs::create_dir_all(ra.parent().unwrap()).unwrap();
+        fs::write(&ra, b"MZ").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&ra, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let emu = add(&conn, ra.to_str().unwrap()).unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO games (id, platform_id, title, sort_title, added_at, id_method, id_confidence) VALUES (2, 'snes', 'Street Fighter II Turbo', 'sf2', 'x', 'header', 1);
+             INSERT INTO game_files (game_id, folder_id, path, size, last_seen_at) VALUES (2, 1, '{}', 1, 'x');
+             INSERT OR REPLACE INTO platform_emulators (platform_id, emulator_id) VALUES ('snes', {});",
+            rom.display().to_string().replace('\'', "''"),
+            emu.id
+        ))
+        .unwrap();
+        // aucun cœur choisi : le conseillé
+        let need = core_need(&conn, 2).unwrap().unwrap();
+        assert_eq!((need.emulator_id, need.platform.as_str(), need.core.as_str()), (emu.id, "snes", "snes9x_libretro"));
+        // choisi mais absent du dossier : toujours à installer ; présent : plus rien
+        set_core(&conn, emu.id, "snes", "snes9x_libretro").unwrap();
+        assert_eq!(read(&conn, emu.id).unwrap().cores.get("snes").map(String::as_str), Some("snes9x_libretro.dll"));
+        assert_eq!(core_need(&conn, 2).unwrap().map(|n| n.core), Some("snes9x_libretro".into()));
+        let cores = profiles::cores_dir(&ra);
+        fs::create_dir_all(&cores).unwrap();
+        fs::write(cores.join(profiles::core_file("snes9x_libretro.dll")), b"MZ").unwrap();
+        assert_eq!(core_need(&conn, 2).unwrap(), None);
+        assert_eq!(core_need(&conn, 99).unwrap(), None);
     }
 
     #[test]

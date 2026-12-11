@@ -39,8 +39,9 @@ pub enum Network {
     /// Adresse IPv4 de la route par défaut (même réseau local).
     Lan,
     /// Adresses locales IPv4 (et IPv6 si disponible) + adresses publiques obtenues des serveurs
-    /// STUN donnés (`stun:hôte:port`). Jamais de relais.
-    Internet { stun: Vec<String> },
+    /// STUN donnés (`stun:hôte:port`). Jamais de relais. `upnp` : demander à la box d'ouvrir le
+    /// port UDP de la session (`portmap`), refermé à la fin.
+    Internet { stun: Vec<String>, upnp: bool },
 }
 
 #[derive(Debug, Clone)]
@@ -96,6 +97,8 @@ pub struct Host {
     stats: Arc<Mutex<TransportStats>>,
     offer: String,
     join: Mutex<Option<JoinHandle<()>>>,
+    /// Port ouvert sur la box pendant la session ; refermé quand l'hôte est détruit.
+    _port_mapping: Option<super::portmap::PortMapping>,
 }
 
 /// Adresse IPv4 de l'interface qui porte la route par défaut. `connect` sur une socket UDP
@@ -174,15 +177,28 @@ fn bind(ip: IpAddr, port: u16) -> Result<Bound, String> {
     Ok(Bound { socket, local })
 }
 
-type OpenedSockets = (Vec<Bound>, Vec<(SocketAddr, SocketAddr)>, Option<NatKind>, Option<NatKind>);
+/// Sockets, candidats publics (public, local), NAT IPv4 et IPv6, port ouvert sur la box.
+struct OpenedSockets {
+    sockets: Vec<Bound>,
+    reflexive: Vec<(SocketAddr, SocketAddr)>,
+    nat_v4: Option<NatKind>,
+    nat_v6: Option<NatKind>,
+    port_map: Option<(super::portmap::PortMapState, Option<super::portmap::PortMapping>)>,
+}
+
+impl OpenedSockets {
+    fn local(sockets: Vec<Bound>) -> Self {
+        OpenedSockets { sockets, reflexive: vec![], nat_v4: None, nat_v6: None, port_map: None }
+    }
+}
 
 /// Ouvre les sockets du réseau demandé ; en mode Internet, interroge STUN depuis chacune (en
 /// parallèle, avant toute lecture) : renvoie les candidats `srflx` (public, base) et le NAT vu.
 fn open_sockets(network: &Network, port: u16) -> Result<OpenedSockets, String> {
     match network {
-        Network::Loopback => Ok((vec![bind(IpAddr::V4(Ipv4Addr::LOCALHOST), port)?], vec![], None, None)),
-        Network::Lan => Ok((vec![bind(IpAddr::V4(lan_ipv4()?), port)?], vec![], None, None)),
-        Network::Internet { stun: servers } => {
+        Network::Loopback => Ok(OpenedSockets::local(vec![bind(IpAddr::V4(Ipv4Addr::LOCALHOST), port)?])),
+        Network::Lan => Ok(OpenedSockets::local(vec![bind(IpAddr::V4(lan_ipv4()?), port)?])),
+        Network::Internet { stun: servers, upnp } => {
             let mut sockets = Vec::new();
             let v4 = lan_ipv4().ok();
             if let Some(ip) = v4 {
@@ -197,7 +213,18 @@ fn open_sockets(network: &Network, port: u16) -> Result<OpenedSockets, String> {
             if sockets.is_empty() {
                 return Err("aucune connexion réseau (ni IPv4 ni IPv6)".into());
             }
-            let gathered: Vec<stun::Gathered> = std::thread::scope(|scope| {
+            // la box est interrogée pendant STUN (même durée au plus), jamais en plus
+            let upnp = *upnp;
+            let local_v4 = sockets.iter().find_map(|b| match b.local {
+                SocketAddr::V4(a) => Some(a),
+                SocketAddr::V6(_) => None,
+            });
+            let (gathered, port_map): (Vec<stun::Gathered>, _) = std::thread::scope(|scope| {
+                let mapping = scope.spawn(move || match (upnp, local_v4) {
+                    (false, _) => (super::portmap::PortMapState::Off, None),
+                    (true, Some(local)) => super::portmap::map_udp(local),
+                    (true, None) => (super::portmap::PortMapState::NoGateway, None),
+                });
                 let jobs: Vec<_> = sockets
                     .iter()
                     .map(|b| {
@@ -205,13 +232,20 @@ fn open_sockets(network: &Network, port: u16) -> Result<OpenedSockets, String> {
                         scope.spawn(move || stun::gather(&b.socket, &stun::resolve(&servers, b.local.is_ipv6()), STUN_TIMEOUT))
                     })
                     .collect();
-                jobs.into_iter().map(|j| j.join().unwrap_or_default()).collect()
+                let gathered = jobs.into_iter().map(|j| j.join().unwrap_or_default()).collect();
+                (gathered, mapping.join().unwrap_or((super::portmap::PortMapState::NoGateway, None)))
             });
             let mut reflexive = Vec::new();
+            if let (Some(m), Some(local)) = (&port_map.1, local_v4) {
+                reflexive.push((m.external, SocketAddr::V4(local)));
+            }
             let (mut nat_v4, mut nat_v6) = (None, None);
             for (b, g) in sockets.iter().zip(&gathered) {
                 for public in g.reflexive() {
-                    reflexive.push((public, b.local));
+                    // même adresse publique que le port ouvert : candidat déjà offert
+                    if !reflexive.iter().any(|(p, _)| *p == public) {
+                        reflexive.push((public, b.local));
+                    }
                 }
                 if b.local.is_ipv4() {
                     nat_v4 = Some(g.nat());
@@ -219,7 +253,7 @@ fn open_sockets(network: &Network, port: u16) -> Result<OpenedSockets, String> {
                     nat_v6 = Some(g.nat());
                 }
             }
-            Ok((sockets, reflexive, nat_v4, nat_v6))
+            Ok(OpenedSockets { sockets, reflexive, nat_v4, nat_v6, port_map: Some(port_map) })
         }
     }
 }
@@ -252,7 +286,11 @@ impl Host {
         if opts.profile == Profile::FullControl && !personal {
             return Err("le Contrôle complet demande une confirmation distincte (non disponible en échange manuel)".into());
         }
-        let (sockets, reflexive, nat_v4, nat_v6) = open_sockets(&opts.network, opts.port)?;
+        let OpenedSockets { sockets, reflexive, nat_v4, nat_v6, port_map } = open_sockets(&opts.network, opts.port)?;
+        let (port_map_state, port_mapping) = match port_map {
+            Some((state, mapping)) => (Some(state), mapping),
+            None => (None, None),
+        };
         let (tx, rx) = mpsc::channel::<Msg>();
 
         // permissions + injection ; la garde (arrêt d'urgence) est obligatoire dès qu'une entrée est permise
@@ -294,6 +332,7 @@ impl Host {
         let locals: Vec<SocketAddr> = sockets.iter().map(|b| b.local).collect();
         let (mut peer, offer) = HostPeer::with_reflexive(peer_opts, &locals, &reflexive, engine, now)?;
         peer.set_network(nat_v4, nat_v6);
+        peer.set_port_map(port_map_state);
 
         let stop = Arc::new(AtomicBool::new(false));
         let mut readers = Vec::new();
@@ -314,7 +353,7 @@ impl Host {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Host { tx, nat: (nat_v4, nat_v6), stats, offer, join: Mutex::new(Some(join)) })
+        Ok(Host { tx, nat: (nat_v4, nat_v6), stats, offer, join: Mutex::new(Some(join)), _port_mapping: port_mapping })
     }
 
     pub fn offer(&self) -> &str {
@@ -623,7 +662,7 @@ mod diagnosis_tests {
 
     #[test]
     fn diagnostic_d_echec_ice() {
-        let net = Network::Internet { stun: vec![] };
+        let net = Network::Internet { stun: vec![], upnp: false };
         let no_stun = ice_failure_message(&net, Some(NatKind::NoResponse), None);
         assert!(no_stun.contains("aucun serveur STUN"));
         assert!(ice_failure_message(&net, None, None).contains("aucun serveur STUN"));

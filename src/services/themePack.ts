@@ -17,6 +17,7 @@ import { useNav, type Route } from "@/app/navigation";
 import { useIsDark } from "@/app/shellState";
 import { introPending } from "@/intro/intro";
 import { effectiveTheme } from "@/theme/appThemes";
+import { usePlatform } from "./platform";
 
 /** Emplacements d'image reconnus (voir docs/THEME-PACKS.md). */
 export const PACK_IMAGES = [
@@ -575,14 +576,26 @@ export async function activatePack(id: string | null): Promise<void> {
 }
 
 /** Installe un pack (archive `.ibxpack` ou dossier) choisi sur le PC, puis l'active. Renvoie son nom. */
-export async function installPack(from: "file" | "folder"): Promise<string | null> {
-  if (!isTauri()) return null;
+/** Fichier ou dossier d'un pack. Android : sélecteur d'iBox (vrai chemin, pas d'adresse `content://`). */
+async function pickPack(from: "file" | "folder"): Promise<string | null> {
+  if (usePlatform.getState().android) {
+    const { androidApi } = await import("./android");
+    return from === "file"
+      ? androidApi.pickFile({ title: "Choisir un pack de thème", exts: ["ibxpack", "zip"] })
+      : androidApi.pickAnyFolder("Choisir le dossier d'un pack de thème");
+  }
   const { open } = await import("@tauri-apps/plugin-dialog");
   const picked = await open(
     from === "file"
       ? { multiple: false, title: "Choisir un pack de thème", filters: [{ name: "Pack de thème iBox", extensions: ["ibxpack", "zip"] }] }
       : { directory: true, multiple: false, title: "Choisir le dossier d'un pack de thème" },
   );
+  return typeof picked === "string" ? picked : null;
+}
+
+export async function installPack(from: "file" | "folder"): Promise<string | null> {
+  if (!isTauri()) return null;
+  const picked = await pickPack(from);
   if (typeof picked !== "string") return null;
   const { invoke } = await import("@tauri-apps/api/core");
   const id = await invoke<string>("theme_pack_install", { path: picked });

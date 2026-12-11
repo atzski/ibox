@@ -25,7 +25,7 @@ const stroke = (st: string, w: number, fill = "none") => ({ stroke: st, strokeWi
 function Grad({ id, stops }: { id: string; stops: readonly string[] }) {
   return (
     <linearGradient id={id} gradientUnits="userSpaceOnUse" x1={W * 0.2} y1={H * 0.12} x2={W * 0.8} y2={H * 0.92}>
-      {stops.map((c, i) => <stop key={i} offset={i / (stops.length - 1)} stopColor={c} />)}
+      {stops.map((c, i) => <stop key={i} offset={i / (stops.length - 1)} style={{ stopColor: c }} />)}
     </linearGradient>
   );
 }

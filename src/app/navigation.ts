@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { SettingsCategoryId } from "@/screens/settings/categories";
+import type { SettingsCategoryId, SettingsTabId } from "@/screens/settings/categories";
 import { mainFocus, placeOf, type FocusPlace } from "@/input/focusMemory";
 
 /**
@@ -16,7 +16,8 @@ export type Route =
   | { name: "library"; platformId: string | "all"; shelfGameId?: string; favorites?: boolean }
   /** `siblings` : jeux feuilletés avec LB / RB, dans l'ordre (ex. ceux d'une collection) ; sinon ceux de la console. */
   | { name: "game"; gameId: string; siblings?: string[] }
-  | { name: "settings"; category?: SettingsCategoryId }
+  /** `tab` : onglet à ouvrir (menu rapide, recherche : « Console »), quand aucune page n'est demandée. */
+  | { name: "settings"; category?: SettingsCategoryId; tab?: SettingsTabId }
   /** Univers RetroAchievements : tableau de bord, ou la page d'un jeu. */
   | { name: "achievements"; gameId?: string }
   /** Hub de la communauté : captures et clips partagés. */

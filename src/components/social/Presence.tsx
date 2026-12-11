@@ -39,7 +39,7 @@ const PRESENCES: { v: Presence; label: string; dot: string; pill: string }[] = [
  * pop-ups et sons coupés) ou « Invisible » (vos amis ne voient ni votre
  * présence ni votre jeu). La pastille choisie se remplit.
  */
-export function PresencePicker({ wide = false }: { wide?: boolean }) {
+export function PresencePicker({ wide = false, small = false }: { wide?: boolean; small?: boolean }) {
   const user = useInetbox((s) => s.user);
   const busy = useInetbox((s) => s.busy);
   const act = useInetbox((s) => s.act);
@@ -69,11 +69,11 @@ export function PresencePicker({ wide = false }: { wide?: boolean }) {
           disabled={busy && (o.v === "invisible") === visible}
           title={o.v === "dnd" ? "Masque les pop-ups, coupe leurs sons et garde les notifications dans le centre iBox." : undefined}
           onClick={() => set(o.v)}
-          className={`ibox-focusable relative flex ${wide ? "h-10 flex-[1_1_auto]" : "h-8"} items-center justify-center gap-1.5 rounded-full px-3 text-[0.8rem] font-bold whitespace-nowrap [--ring-radius:999px] ${current === o.v ? "text-ink" : "text-ink-soft"}`}
+          className={`ibox-focusable relative flex ${wide ? "h-10 min-w-0 flex-[1_1_auto]" : "h-8"} items-center justify-center gap-1.5 rounded-full font-bold ${small ? "px-2 text-[0.72rem]" : "px-3 text-[0.8rem]"} whitespace-nowrap [--ring-radius:999px] ${current === o.v ? "text-ink" : "text-ink-soft"}`}
         >
           {current === o.v && <motion.span aria-hidden layoutId={pill} className={`absolute inset-0 rounded-full shadow-sm ring-1 ${o.pill}`} transition={SPRING.snappy} />}
           <span aria-hidden className="relative size-2.5 shrink-0 rounded-full border-2" style={{ borderColor: o.dot, background: current === o.v ? o.dot : undefined }} />
-          <span className="relative">{o.label}</span>
+          <span className="relative truncate">{o.label}</span>
         </button>
       ))}
     </div>

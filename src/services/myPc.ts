@@ -5,6 +5,7 @@
  */
 import { create } from "zustand";
 import { isTauri } from "./native";
+import { sound } from "./sound";
 import type { GuestBackend, GuestJoin } from "./remotePlayOnline";
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -199,7 +200,9 @@ export function attachMyPc(launch: (gameId: number) => void, autoPaired: (device
       listen<{ gameId: number }>("mypc-launch", (e) => launch(e.payload.gameId)),
       listen<{ device: string }>("mypc-auto", (e) => autoPaired(e.payload.device)),
       listen<{ reason: string | null }>("mypc-ended", (e) => {
-        if (useMyPc.getState().join) useMyPc.setState({ ended: e.payload.reason ?? null });
+        if (!useMyPc.getState().join) return;
+        useMyPc.setState({ ended: e.payload.reason ?? null });
+        sound.play("myPcEnd");
       }),
     ]);
     if (closed) subs.forEach((u) => u());

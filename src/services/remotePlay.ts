@@ -20,6 +20,8 @@ export interface RemotePlayConfig {
   inviteTtlSecs: number;
   idleTimeoutMins: number;
   lanDiscovery: boolean;
+  /** « Ouvrir le port sur la box (UPnP) » pendant une session Internet de l'hôte. */
+  upnp: boolean;
   stunServers: string[];
   showStats: boolean;
   blockedAccounts: string[];
@@ -108,6 +110,8 @@ export interface HostStats {
   path: string | null;
   natV4: string | null;
   natV6: string | null;
+  /** Port ouvert sur la box par UPnP : `mapped`, `off`, `noGateway`, `refused`, `noPublicAddress`. */
+  portMap: string | null;
   inputs: { received: number; rejected: number; denied: number; injected: number; failed: number; pings: number };
 }
 
@@ -134,6 +138,10 @@ export const remotePlayApi = {
 export interface PadDriver {
   installed: boolean;
   guestPadWaiting: boolean;
+  /** Un jeu lancé par iBox dans RetroArch reçoit les manettes des invités (Network RetroPad). */
+  retroarch: boolean;
+  /** Joueurs de RetroArch tenus par des invités (2, 3…). */
+  retropadPlayers: number[];
 }
 
 export interface NetworkReport {

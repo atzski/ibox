@@ -244,7 +244,7 @@ pub fn is_appimage(file_name: &str) -> bool {
 }
 
 /// Vrai programme Linux (en-tête ELF).
-fn is_elf(p: &Path) -> bool {
+pub(crate) fn is_elf(p: &Path) -> bool {
     use std::io::Read;
     let mut head = [0u8; 4];
     fs::File::open(p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"\x7fELF"
@@ -272,7 +272,7 @@ fn find_appimage(dir: &Path) -> Option<PathBuf> {
     fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| p.is_file() && p.file_name().is_some_and(|n| is_appimage(&n.to_string_lossy())) && is_elf(p))
 }
 
-fn is_pe(p: &Path) -> bool {
+pub(crate) fn is_pe(p: &Path) -> bool {
     use std::io::Read;
     let mut head = [0u8; 2];
     fs::File::open(p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"MZ"
@@ -371,7 +371,7 @@ pub fn install_resolved(
             files: Vec::new(),
         };
         if let Some((cores, file)) = &core_target {
-            return activate_core(&staging, cores, file, manifest_base);
+            return activate_core(http, &resolved.url, &staging, cores, file, manifest_base);
         }
         let content = if appimage { staging.clone() } else { content_root(&staging) };
         let exe = if appimage {
@@ -442,10 +442,11 @@ fn activate(root: &Path, pkg: &Package, content: &Path) -> Result<PathBuf, Insta
     Ok(final_dir)
 }
 
-fn activate_core(staging: &Path, cores: &Path, file: &str, base: Manifest) -> Result<Installed, InstallError> {
+fn activate_core(http: &reqwest::blocking::Client, url: &str, staging: &Path, cores: &Path, file: &str, base: Manifest) -> Result<Installed, InstallError> {
     let content = content_root(staging);
     let dll = WalkDir::new(&content).max_depth(2).into_iter().flatten().find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(file)).map(|e| e.into_path());
     let dll = dll.filter(|p| if cfg!(windows) { is_pe(p) } else { is_elf(p) }).ok_or("cœur introuvable dans l'archive officielle".to_string())?;
+    super::cores::verify_crc(http, url, &dll)?;
     let cores = cores.to_path_buf();
     fs::create_dir_all(&cores).map_err(|e| download::disk_message(&e))?;
     let target = cores.join(file);

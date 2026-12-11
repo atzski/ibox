@@ -14,6 +14,12 @@ import { attachSaved } from "./services/saved";
 import { ErrorBoundary, RootFallback } from "./components/shell/ErrorBoundary";
 import { INTRO_CLASS, playIntro } from "./intro/intro";
 import "./components/game/CoverFlight"; // note la place de la jaquette cliquée (ouverture d'une fiche)
+import { installRemoteIpc } from "./components/second/remote";
+
+// Écran du bas (Android) : ses appels à iBox passent par la fenêtre du haut (docs/ANDROID.md §34),
+// installés avant que la bibliothèque ne regarde si l'IPC de Tauri est là. Seulement avec le pont
+// natif (`IboxSecond`, présent dès le chargement) : sans lui, aucun haut pour répondre.
+if (new URLSearchParams(window.location.search).get("screen") === "second" && "IboxSecond" in window) installRemoteIpc();
 
 // erreurs non rattrapées de cette fenêtre : notées dans logs/crash.log
 attachCrashLog();
@@ -25,12 +31,12 @@ attachSaved();
 // Outils de vérification en développement, et dans le build de mesure (`VITE_IBOX_BENCH=1`,
 // docs/HANDHELD.md) ; absents du build publié
 if (import.meta.env.DEV || import.meta.env.VITE_IBOX_BENCH === "1") {
-  void Promise.all([import("./services/library"), import("./app/navigation"), import("./domain/demoLibrary"), import("./services/sound"), import("./art/covers"), import("./app/homeTab"), import("./services/settings"), import("./services/render3d"), import("./services/attention"), import("./services/launcher")]).then(
-    ([lib, nav, demo, snd, art, home, settings, r3d, attention, launcher]) => {
+  void Promise.all([import("./services/library"), import("./app/navigation"), import("./domain/demoLibrary"), import("./services/sound"), import("./art/covers"), import("./app/homeTab"), import("./services/settings"), import("./services/render3d"), import("./services/attention"), import("./services/launcher"), import("./input/commands")]).then(
+    ([lib, nav, demo, snd, art, home, settings, r3d, attention, launcher, commands]) => {
       // art : comparer les faces peintes par le worker et sur le fil principal (docs/HANDHELD.md §4) ;
       // onglets de l'accueil et réglages : scénarios du nouveau design (scripts/bench-design.mjs) ;
       // useLauncher : écran de conflit de sauvegarde avec des données factices (docs/SAUVEGARDES.md)
-      (window as unknown as Record<string, unknown>).__ibox = { useLibrary: lib.useLibrary, useNav: nav.useNav, DEMO_GAMES: demo.DEMO_GAMES, sound: snd.sound, art, useHomeTab: home.useHomeTab, useSettings: settings.useSettings, useRender3D: r3d.useRender3D, useAttention: attention.useAttention, setWindowHidden: attention.setWindowHidden, useLauncher: launcher.useLauncher };
+      (window as unknown as Record<string, unknown>).__ibox = { useLibrary: lib.useLibrary, useNav: nav.useNav, DEMO_GAMES: demo.DEMO_GAMES, sound: snd.sound, art, useHomeTab: home.useHomeTab, useSettings: settings.useSettings, useRender3D: r3d.useRender3D, useAttention: attention.useAttention, setWindowHidden: attention.setWindowHidden, useLauncher: launcher.useLauncher, useCommands: commands.useCommands };
     },
   );
 }
@@ -71,9 +77,16 @@ const initialize = async () => {
   if (!settings.language) settings.set("language", defaultLang());
   startTranslation(useSettings.getState().language ?? defaultLang());
 };
-if (isSecond) {
+// Version d'essai Android sur PC (`VITE_IBOX_ESSAI=1`, docs/ANDROID.md §20) : panneau de la
+// simulation, pont de l'écran du bas, disposition des fenêtres. Absent du build publié.
+const ESSAI = import.meta.env.VITE_IBOX_ESSAI === "1";
+if (ESSAI && windowLabel === "essai-panneau") {
+  void import("./essai/Panel").then(({ EssaiPanel }) => root.render(<EssaiPanel />));
+} else if (isSecond) {
   startTranslation(useSettings.getState().language ?? defaultLang());
-  void import("./components/second/SecondScreen").then(({ SecondScreen }) => root.render(<SecondScreen />));
+  void (ESSAI ? import("./essai/bottom").then((m) => m.startEssaiBottom()) : Promise.resolve())
+    .then(() => import("./components/second/SecondScreen"))
+    .then(({ SecondScreen }) => root.render(<SecondScreen />));
 } else if (isIndicator) {
   void initialize().then(() => import("./components/remoteplay/RemotePlayIndicator")).then(({ RemotePlayIndicator }) => root.render(<RemotePlayIndicator />));
 } else if (isMyPcScreen) {
@@ -85,6 +98,7 @@ if (isSecond) {
 } else if (isToast) {
   void initialize().then(() => import("./components/social/ToastWindow")).then(({ ToastWindow }) => root.render(<ToastWindow />));
 } else {
+  if (ESSAI && windowLabel === "main") void import("./essai/sim").then((m) => m.startEssaiMain()).catch((e) => console.error("Essai Android", e));
   // intro au lancement (src/intro/intro.ts), pendant que la bibliothèque se prépare derrière
   if ((window as { __iboxWebViewTooOld?: unknown }).__iboxWebViewTooOld) document.documentElement.classList.remove(INTRO_CLASS);
   else void playIntro();

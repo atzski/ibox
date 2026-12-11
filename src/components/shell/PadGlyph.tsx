@@ -41,6 +41,13 @@ const FACES: Record<PadFamily, Record<Face, { label: string; color: string }>> =
     west: { label: "X", color: "#FFFFFF" },
     north: { label: "Y", color: "#FFFFFF" },
   },
+  // manette intégrée d'une console Android : lettres imprimées (A valide), sans couleurs de marque
+  handheld: {
+    south: { label: "A", color: "#FFFFFF" },
+    east: { label: "B", color: "#FFFFFF" },
+    west: { label: "X", color: "#FFFFFF" },
+    north: { label: "Y", color: "#FFFFFF" },
+  },
   generic: {
     south: { label: "", color: "#FFFFFF" },
     east: { label: "", color: "#FFFFFF" },
@@ -54,6 +61,7 @@ const SHOULDERS: Record<PadFamily, { lb: string; rb: string; lt: string; rt: str
   playstation: { lb: "L1", rb: "R1", lt: "L2", rt: "R2", ls: "LS", rs: "RS", l3: "L3", r3: "R3" },
   nintendo: { lb: "L", rb: "R", lt: "ZL", rt: "ZR", ls: "LS", rs: "RS", l3: "LS", r3: "RS" },
   deck: { lb: "L1", rb: "R1", lt: "L2", rt: "R2", ls: "LS", rs: "RS", l3: "L3", r3: "R3" },
+  handheld: { lb: "L1", rb: "R1", lt: "L2", rt: "R2", ls: "LS", rs: "RS", l3: "L3", r3: "R3" },
   generic: { lb: "L1", rb: "R1", lt: "L2", rt: "R2", ls: "LS", rs: "RS", l3: "L3", r3: "R3" },
 };
 

@@ -501,12 +501,21 @@ function message(e: unknown, fallback: string): string {
   return e instanceof Error && e.message ? e.message : fallback;
 }
 
-/** Fiche d'un jeu ; l'identifiant d'une version regroupée mène à sa fiche principale. */
-export const useGame = (id: string) =>
-  useLibrary((s) =>
-    s.games.find((g) => g.id === id)
-    ?? s.games.find((g) => g.variants?.some((v) => v.id === id))
-    ?? PC_DEMO_GAMES.find((g) => g.id === id));
+/** Jeu par identifiant ; celui d'une version regroupée mène à sa fiche principale. */
+export function findGame(games: readonly Game[], id: string): Game | undefined {
+  return games.find((g) => g.id === id) ?? games.find((g) => g.variants?.some((v) => v.id === id));
+}
+
+/**
+ * Fiche d'un jeu. Les collections montrent aussi les jeux que la bibliothèque filtre
+ * (jeu masqué, console masquée, Famille Steam non installé) : leur fiche doit s'ouvrir,
+ * sinon « Fiche » sur l'étagère d'une collection menait à « Jeu introuvable ».
+ */
+export function selectGame(s: { games: readonly Game[]; realGames: readonly Game[] }, id: string): Game | undefined {
+  return findGame(s.games, id) ?? findGame(s.realGames, id) ?? PC_DEMO_GAMES.find((g) => g.id === id);
+}
+
+export const useGame = (id: string) => useLibrary((s) => selectGame(s, id));
 
 /** Favori : en base pour les vrais jeux, dans les réglages pour la démo. */
 /** Favoris dans l'ordre choisi (case Favoris › Changer l'ordre) ; les autres suivent, dans leur ordre. */

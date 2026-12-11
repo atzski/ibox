@@ -78,18 +78,25 @@ export function AndroidBiosPanel({ detail, consoleName, onChanged }: { detail: A
   );
 }
 
-/** Cœur RetroArch à installer (iBox ne peut pas le voir dans le dossier privé de RetroArch). */
-export function RetroArchCoreHint({ core, label }: { core: string; label: string }) {
+/**
+ * Cœur RetroArch de cette console. iBox ne peut ni voir ni installer les cœurs dans le dossier privé de
+ * RetroArch (Android) : simple information, jamais un blocage ; `ready` dès qu'une partie a marché avec lui.
+ */
+export function RetroArchCoreHint({ core, label, ready }: { core: string; label: string; ready?: boolean }) {
   return (
     <p className="mt-2 max-w-[38rem] text-[0.88rem] leading-relaxed font-semibold text-ink-soft">
-      <span>Cœur RetroArch nécessaire :</span>{" "}
+      <span>Cœur RetroArch :</span>{" "}
       <span data-no-i18n className="font-bold text-ink">
         {label}
       </span>{" "}
       <span data-no-i18n className="font-mono text-[0.78rem]">
         ({core})
       </span>
-      <span>. Installez-le dans RetroArch : Menu principal › Mise à jour en ligne › Télécharger des cœurs. iBox ne peut pas vérifier sa présence.</span>
+      {ready ? (
+        <span>, prêt : une partie a déjà marché avec lui.</span>
+      ) : (
+        <span>. Au premier lancement, si RetroArch ne l'a pas encore : Menu principal › Mise à jour en ligne › Télécharger des cœurs. iBox s'en souvient dès la première partie réussie.</span>
+      )}
     </p>
   );
 }

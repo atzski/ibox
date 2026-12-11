@@ -16,8 +16,9 @@ import { sound } from "@/services/sound";
 import { friendState, SettingTile } from "./Presence";
 import { gameKey } from "@/services/social";
 import { InviteDialog } from "@/components/remoteplay/RemotePlayOnline";
+import { AskToJoin } from "@/components/netplay/AskToJoin";
 import { isTauri } from "@/services/native";
-import { capabilities } from "@/services/capabilities";
+import { useReducedMotion } from "@/app/shellState";
 import { Modal } from "@/components/ui/Modal";
 import { formatPlayTime } from "@/services/launcher";
 
@@ -91,7 +92,7 @@ export function ActivityView() {
 }
 
 /** Profil d'un ami : photo, statut, depuis quand, derniers jeux. */
-export function ProfileView({ id, friend, onChat }: { id: string; friend?: InetFriend; onChat: () => void }) {
+export function ProfileView({ id, friend, onChat, onLeave }: { id: string; friend?: InetFriend; onChat: () => void; onLeave?: () => void }) {
   const [p, setP] = useState<Profile | null>(null);
   const [failed, setFailed] = useState(false);
   const [inviting, setInviting] = useState(false);
@@ -120,9 +121,10 @@ export function ProfileView({ id, friend, onChat }: { id: string; friend?: InetF
             label={friend.favorite ? "Favori" : "Ajouter aux favoris"}
             active={friend.favorite}
           />
-          {isTauri() && capabilities().remotePlay && <Button icon="play" onClick={() => setInviting(true)}>Inviter à jouer</Button>}
+          {isTauri() && <AskToJoin friendId={friend.id}>{(a) => <Button variant="primary" icon={a.icon} disabled={a.disabled} onClick={a.onClick}>{a.label}</Button>}</AskToJoin>}
+          {isTauri() && <Button icon="play" onClick={() => setInviting(true)}>Inviter à jouer</Button>}
         </div>} />
-      {friend && inviting && <InviteDialog friendId={friend.id} friendName={friend.displayName} onClose={() => setInviting(false)} />}
+      {friend && inviting && <InviteDialog friendId={friend.id} friendName={friend.displayName} onClose={() => setInviting(false)} onLeave={onLeave} />}
       {friend && p?.achievementHighlight && <AchievementShowcase highlight={p.achievementHighlight} accent={p.accent} />}
       {friend && p?.featuredGames && <CommonGames friend={friend} />}
       {friend && (failed ? <Empty icon="user" text="Profil indisponible pour le moment." /> : !p ? <Empty icon="user" text="Chargement…" /> : p.since !== null && (
@@ -446,41 +448,79 @@ type GameOwner = { id: string; displayName: string; avatar: AvatarChoice | null;
  * Fiche de jeu : les amis qui ont aussi ce jeu (ceux qui partagent leur bibliothèque). Le clic
  * ouvre la liste entière, avec le temps de jeu et les succès de chacun ; un ami ouvre son profil.
  */
+/** Mêmes amis, dans le même ordre, avec les mêmes chiffres : rien à redessiner. */
+function sameOwners(a: GameOwner[], b: GameOwner[]): boolean {
+  return a.length === b.length && a.every((o, i) => JSON.stringify(o) === JSON.stringify(b[i]));
+}
+
+/** Amis qui ont chaque jeu, déjà demandés (clé `gameKey`) : la fiche rouverte les montre d'emblée. */
+const ownersSeen = new Map<string, GameOwner[]>();
+
 export function FriendsWithGame({ title, platformId }: { title: string; platformId: string }) {
-  const user = useInetbox((s) => s.user);
+  // l'identifiant, pas l'objet : chaque relevé d'iNetbox remplace `user`, et la pastille était
+  // vidée puis redemandée à chaque fois (elle clignotait sur la fiche)
+  const uid = useInetbox((s) => s.user?.id);
   const supported = useInetbox((s) => s.socialSupported);
-  const [owners, setOwners] = useState<GameOwner[]>([]);
+  const key = gameKey(platformId, title);
+  const [state, setState] = useState<{ key: string; owners: GameOwner[] }>(() => ({ key, owners: ownersSeen.get(key) ?? [] }));
+  // autre jeu (Jeu préc. / suiv.) : ce qu'on en sait déjà, sans attendre l'effet
+  const owners = state.key === key ? state.owners : (ownersSeen.get(key) ?? []);
+  // déjà connus à l'ouverture de la fiche : posés tels quels ; arrivés pendant qu'on la lit : la
+  // place s'ouvre en douceur au lieu de pousser d'un coup ce qui suit
+  // (relu à chaque jeu : Jeu préc. / suiv. garde la même fiche)
+  const known = useRef<{ key: string; now: boolean } | null>(null);
+  if (known.current?.key !== key) known.current = { key, now: owners.length > 0 };
+  const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    setOwners([]);
-    if (!user || !supported) return;
+    if (!uid || !supported) return;
     let live = true;
-    call<{ items: GameOwner[] }>("owners", { key: gameKey(platformId, title) }).then((r) => live && setOwners(r.items)).catch(() => undefined);
+    call<{ items: GameOwner[] }>("owners", { key })
+      .then((r) => {
+        if (!live) return;
+        ownersSeen.set(key, r.items);
+        setState((s) => (s.key === key && sameOwners(s.owners, r.items) ? s : { key, owners: r.items }));
+      })
+      .catch(() => undefined);
     return () => { live = false; };
-  }, [user, supported, title, platformId]);
-  if (!owners.length) return null;
-  const names = owners.slice(0, 2).map((o) => o.displayName).join(", ");
-  const more = owners.length - 2;
+  }, [uid, supported, key]);
+  const shown = uid && supported ? owners : [];
+  const names = shown.slice(0, 2).map((o) => o.displayName).join(", ");
+  const more = shown.length - 2;
   return (
     <>
-      <button
-        data-focusable
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        className="ibox-focusable mt-3 flex w-fit items-center gap-2.5 rounded-full bg-white/70 py-1.5 pr-4 pl-1.5 text-[0.88rem] font-bold text-ink shadow-xs [--ring-radius:999px]"
-      >
-        <span className="flex -space-x-2.5">
-          {owners.slice(0, 3).map((o) => <Avatar key={o.id} size={30} choice={o.avatar} name={o.displayName} />)}
-        </span>
-        <span>
-          <span data-no-i18n>{names}</span>
-          {more > 0 ? ` et ${more} autre${more > 1 ? "s" : ""}` : ""} {owners.length > 1 ? "ont aussi ce jeu" : "a aussi ce jeu"}
-        </span>
-      </button>
+      <AnimatePresence initial={false}>
+        {shown.length > 0 && (
+          <motion.div
+            key={key}
+            initial={known.current.now || reduced ? false : { height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={reduced ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            transition={{ height: SPRING.smooth, opacity: { duration: 0.22, delay: 0.06 } }}
+            // la place grandit sans couper l'anneau de focus ni l'ombre de la pastille
+            className="-mx-2 overflow-hidden px-2"
+          >
+            <button
+              data-focusable
+              aria-haspopup="dialog"
+              onClick={() => setOpen(true)}
+              className="ibox-focusable mt-3 mb-1 flex w-fit items-center gap-2.5 rounded-full bg-white/70 py-1.5 pr-4 pl-1.5 text-[0.88rem] font-bold text-ink shadow-xs [--ring-radius:999px]"
+            >
+              <span className="flex -space-x-2.5">
+                {shown.slice(0, 3).map((o) => <Avatar key={o.id} size={30} choice={o.avatar} name={o.displayName} />)}
+              </span>
+              <span>
+                <span data-no-i18n>{names}</span>
+                {more > 0 ? ` et ${more} autre${more > 1 ? "s" : ""}` : ""} {shown.length > 1 ? "ont aussi ce jeu" : "a aussi ce jeu"}
+              </span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {open && (
         <Modal title="Amis qui ont ce jeu" subtitle={title} width="30rem" onClose={() => setOpen(false)}>
           <ul className="flex flex-col gap-1.5">
-            {owners.map((o) => (
+            {shown.map((o) => (
               <li key={o.id}>
                 <button
                   data-focusable

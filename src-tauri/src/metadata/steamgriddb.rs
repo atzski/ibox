@@ -241,6 +241,8 @@ pub fn collection_images(http: &Http, id: u64, kind: &str) -> Result<Vec<Image>>
     let key = key()?;
     let path = match kind {
         "logo" => format!("/logos/game/{id}?types=static&nsfw=false&humor=false"),
+        "grid" => format!("/grids/game/{id}?types=static&nsfw=false&humor=false"),
+        "icon" => format!("/icons/game/{id}?types=static&nsfw=false&humor=false"),
         _ => format!("/heroes/game/{id}?types=static&nsfw=false&humor=false"),
     };
     match call::<Vec<Image>>(http, &key, &path) {

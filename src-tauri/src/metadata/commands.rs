@@ -8,7 +8,7 @@ use super::media::{MediaRow, MediaStore};
 use super::{formats, gametdb, keys, launchbox, libretro_thumbs, steam_art, steamgriddb, Candidate, FetchOptions, MediaKind, MetaError};
 use crate::library::commands::LibraryState;
 use crate::db;
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -135,6 +135,7 @@ pub(crate) fn provider_id(provider: &str) -> &'static str {
         "iidb" => "iidb",
         "launchbox" => "launchbox",
         "gametdb" => "gametdb",
+        super::screenscraper::PROVIDER => super::screenscraper::PROVIDER,
         _ => "libretro",
     }
 }
@@ -325,6 +326,42 @@ pub async fn media_candidates(
             }
         }
 
+        // ScreenScraper : vraies boîtes de la console du jeu (tranche, dos, texture, face), au même
+        // rang que LaunchBox et GameTDB ; vignettes servies par le natif (identifiants)
+        if own && query.is_none() && options.uses(super::screenscraper::PROVIDER) && super::screenscraper::available() && super::screenscraper::media_type(kind).is_some() {
+            let (size, crc): (Option<i64>, Option<String>) = conn
+                .query_row("SELECT size, crc32 FROM game_files WHERE game_id = ?1 AND role = 'main'", [game_id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?
+                .unwrap_or((None, None));
+            let file = std::path::Path::new(&path);
+            let file_name = file.is_file().then(|| file.file_name().map(|f| f.to_string_lossy().into_owned())).flatten();
+            let lookup = super::screenscraper::Lookup {
+                platform: &platform,
+                title: &title,
+                file_name: file_name.as_deref(),
+                size: file_name.as_ref().and(size),
+                crc32: crc.as_deref(),
+                serial: serial.as_deref(),
+            };
+            let order = super::screenscraper::region_order(pref, options.french());
+            match super::screenscraper::candidates(&st.http, conn, &lookup, kind, &order) {
+                Ok(list) => boxes.extend(list.into_iter().map(|(m, thumb, _)| Candidate {
+                    provider: super::screenscraper::PROVIDER,
+                    kind,
+                    label: format!("ScreenScraper · {}", m.region.as_deref().unwrap_or("?")),
+                    thumb,
+                    url: m.url,
+                    width: None,
+                    height: None,
+                    score: 1.0,
+                    source_game: None,
+                    console: Some(platform.clone()),
+                    variant: None,
+                })),
+                Err(e) => notes.push(format!("ScreenScraper : {e}")),
+            }
+        }
+
         // grilles au format PC : image officielle Steam, puis SteamGridDB
         let mut grids: Vec<Candidate> = Vec::new();
         let appid = if query.is_none() { steamgriddb::steam_appid(conn, game_id) } else { None };
@@ -380,11 +417,18 @@ pub async fn media_apply(
     source_game: Option<u64>,
 ) -> Res<MediaRow> {
     blocking(&app, move |conn, st| {
-        let bytes = download_image(&st.http, &url)?;
         let source = provider_id(&provider);
+        // ScreenScraper : identifiants remis par le natif, référence sans eux en base
+        let (bytes, reference) = match (source == super::screenscraper::PROVIDER).then(|| super::screenscraper::media_from_url(&url)).flatten() {
+            Some(m) => {
+                let game = reqwest::Url::parse(&m.url).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "jeuid").map(|(_, v)| v.into_owned())).unwrap_or_default();
+                (super::screenscraper::download(&st.http, &m)?, m.reference(&game))
+            }
+            None => (download_image(&st.http, &url)?, url.clone()),
+        };
         // l'image trouvée automatiquement reste proposée (« Trouvée par iBox »)
         st.media.remember_auto(conn, game_id, kind)?;
-        let row = st.media.save(conn, game_id, kind, 0, &bytes, source, Some(&url))?;
+        let row = st.media.save(conn, game_id, kind, 0, &bytes, source, Some(&reference))?;
         // choix de l'utilisateur : jamais remplacé automatiquement
         conn.execute("UPDATE media SET pinned = 1 WHERE game_id = ?1 AND kind = ?2 AND slot = 0", params![game_id, kind.as_str()])?;
         if kind == MediaKind::Front {
@@ -501,6 +545,10 @@ pub struct SourceInfo {
 #[serde(rename_all = "camelCase")]
 pub struct MetadataStatus {
     steamgriddb_key: bool,
+    /// identifiants de ScreenScraper compilés dans cette version (sinon : source absente)
+    screenscraper_available: bool,
+    /// compte ScreenScraper relié par le joueur (quota personnel)
+    screenscraper_login: Option<String>,
     sources: Vec<SourceInfo>,
     cache_bytes: u64,
     media_count: i64,
@@ -514,7 +562,7 @@ pub fn metadata_status(lib: State<LibraryState>, meta: State<MetadataState>) -> 
             .query_map([], |r| Ok(SourceInfo { id: r.get(0)?, fetched_at: r.get(1)?, items: r.get(2)? }))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let media_count: i64 = c.query_row("SELECT count(*) FROM media", [], |r| r.get(0))?;
-        Ok(MetadataStatus { steamgriddb_key: keys::has(steamgriddb::PROVIDER), sources, cache_bytes: meta.media.size_bytes(), media_count })
+        Ok(MetadataStatus { steamgriddb_key: keys::has(steamgriddb::PROVIDER), screenscraper_available: super::screenscraper::available(), screenscraper_login: crate::manuals::screenscraper::account().map(|a| a.login), sources, cache_bytes: meta.media.size_bytes(), media_count })
     })
 }
 
@@ -546,6 +594,13 @@ pub async fn provider_key_set(app: AppHandle, provider: String, key: String) -> 
 #[tauri::command]
 pub fn giphy_key_status() -> bool {
     keys::has(super::giphy::PROVIDER)
+}
+
+/// Où les clés des services sont rangées (`windows`, `system` ou `file`), pour que Paramètres
+/// dise la vérité. Async : le premier appel peut attendre le trousseau du système (3 s au plus).
+#[tauri::command]
+pub async fn keys_storage() -> keys::Storage {
+    keys::storage()
 }
 
 /// Stickers GIPHY (GIF animés détourés) pour une décoration de l'accueil.

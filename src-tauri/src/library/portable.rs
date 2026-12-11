@@ -16,7 +16,21 @@ fn message(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
+/// Choix d'émulateurs d'Android (données d'iBox, hors de la base) : rangés sous `android/` dans
+/// la sauvegarde, remis à leur place à la restauration. Sans effet sur le bureau.
+const ANDROID_FILES: [&str; 3] = ["android-emulators.json", "android-game-emulators.json", "android-bios-folders.json"];
+/// Choix d'émulateurs : quelques kilo-octets ; au-delà, le fichier n'est pas un choix d'iBox.
+const MAX_ANDROID_FILE: u64 = 1024 * 1024;
+
+fn android_file(name: &str) -> Option<&'static str> {
+    let file = name.strip_prefix("android/")?;
+    ANDROID_FILES.iter().copied().find(|f| *f == file)
+}
+
 fn allowed(name: &str) -> bool {
+    if android_file(name).is_some() {
+        return true;
+    }
     if let Some(file) = name.strip_prefix("media/sounds/") {
         return file.split_once(".custom.").is_some_and(|(id, rest)| {
             // `<id>.custom.<ext>`, ou `<id>.custom.<marque de l'ajout du jeu>.<ext>` (1.0.21)
@@ -50,8 +64,12 @@ fn validate_settings(json: &str) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn portable_export(app: AppHandle, path: String, settings: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        validate_settings(&settings)?;
+    tauri::async_runtime::spawn_blocking(move || export(&app, &path, &settings)).await.map_err(message)?
+}
+
+fn export(app: &AppHandle, path: &str, settings: &str) -> Result<(), String> {
+    {
+        validate_settings(settings)?;
         let snapshot = tempfile::NamedTempFile::new().map_err(message)?;
         app.state::<LibraryState>().with(|conn| {
             conn.execute(
@@ -61,7 +79,7 @@ pub async fn portable_export(app: AppHandle, path: String, settings: String) -> 
             .map_err(LibraryError::from)?;
             Ok(())
         })?;
-        let destination = Path::new(&path);
+        let destination = Path::new(path);
         let parent = destination
             .parent()
             .filter(|p| p.is_absolute())
@@ -83,6 +101,14 @@ pub async fn portable_export(app: AppHandle, path: String, settings: String) -> 
             Ok(())
         };
         add("library.db", snapshot.path())?;
+        // Android : choix des émulateurs par console et par jeu, dossiers des BIOS
+        let data = app.path().app_data_dir().map_err(message)?;
+        for file in ANDROID_FILES {
+            let source = data.join(file);
+            if source.is_file() && source.metadata().map(|m| m.len() <= MAX_ANDROID_FILE).unwrap_or(false) {
+                add(&format!("android/{file}"), &source)?;
+            }
+        }
         // images : dossier choisi dans les Paramètres (`storage`), pas forcément sous `dir`
         let media = app.state::<crate::metadata::commands::MetadataState>().media.root();
         for folder in ["media/sounds", "media/collections"] {
@@ -102,9 +128,111 @@ pub async fn portable_export(app: AppHandle, path: String, settings: String) -> 
         zip.finish().map_err(message)?;
         temp.persist(destination).map_err(message)?;
         Ok(())
+    }
+}
+
+// ——— Android : sauvegardes dans le stockage partagé (docs/ANDROID.md §29) ———
+//
+// Pas de boîte « Enregistrer sous » qui rende un chemin de fichier sur Android : les sauvegardes
+// vont dans `iBox/Sauvegardes` de la mémoire interne (hors des données d'iBox : elles restent
+// après une désinstallation, et un outil de synchronisation peut les emporter).
+
+/// Dossier des sauvegardes de la configuration sous une racine de stockage.
+pub fn shared_dir(external: &Path) -> std::path::PathBuf {
+    external.join("iBox").join("Sauvegardes")
+}
+
+/// Nom d'une sauvegarde d'après la date (« 2026-12-09T15:30:12Z » → `iBox-2026-12-09-153012.iboxbackup`).
+pub fn shared_name(iso: &str) -> String {
+    let digits: String = iso.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.len() < 14 {
+        return "iBox.iboxbackup".into();
+    }
+    format!("iBox-{}-{}-{}-{}.iboxbackup", &digits[..4], &digits[4..6], &digits[6..8], &digits[8..14])
+}
+
+#[derive(serde::Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedBackup {
+    pub path: String,
+    pub name: String,
+    pub size: u64,
+    /// Date de modification (ISO), la plus récente d'abord dans la liste.
+    pub modified: Option<String>,
+}
+
+/// Sauvegardes `.iboxbackup` d'un dossier, la plus récente d'abord.
+pub fn list_shared(dir: &Path) -> Vec<SharedBackup> {
+    let mut out: Vec<(i64, SharedBackup)> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("iboxbackup")))
+        .map(|e| {
+            let secs = crate::saves::modified_secs(&e.path()).unwrap_or(0);
+            let b = SharedBackup {
+                path: e.path().display().to_string(),
+                name: e.file_name().to_string_lossy().to_string(),
+                size: e.metadata().map(|m| m.len()).unwrap_or(0),
+                modified: (secs > 0).then(|| super::time::iso_from_unix(secs)),
+            };
+            (secs, b)
+        })
+        .collect();
+    out.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.name.cmp(&a.1.name)));
+    out.into_iter().map(|(_, b)| b).collect()
+}
+
+fn shared_root() -> std::path::PathBuf {
+    shared_dir(Path::new(crate::smartconfig::android::EXTERNAL))
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedBackups {
+    pub dir: String,
+    pub backups: Vec<SharedBackup>,
+}
+
+/// Android : dossier des sauvegardes et ce qu'il contient.
+#[tauri::command]
+pub async fn portable_shared_list() -> Result<SharedBackups, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let dir = shared_root();
+        Ok(SharedBackups { backups: list_shared(&dir), dir: dir.display().to_string() })
     })
     .await
     .map_err(message)?
+}
+
+/// Android : nouvelle sauvegarde de la configuration dans `iBox/Sauvegardes`. Renvoie son chemin.
+#[tauri::command]
+pub async fn portable_shared_export(app: AppHandle, settings: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = shared_root();
+        fs::create_dir_all(&dir).map_err(|e| format!("Dossier {} impossible à créer : {e}. Autorisez l'accès aux fichiers dans les Paramètres d'Android.", dir.display()))?;
+        let path = dir.join(shared_name(&super::time::now_iso()));
+        export(&app, &path.to_string_lossy(), &settings)?;
+        Ok(path.display().to_string())
+    })
+    .await
+    .map_err(message)?
+}
+
+/// Après une restauration préparée : iBox redémarre pour l'appliquer. Android : le processus
+/// s'arrête (iBox, écran d'accueil de la console, est rouvert par Android ; sinon, d'un geste) ;
+/// bureau : redémarrage.
+#[tauri::command]
+pub fn portable_relaunch(app: AppHandle) {
+    if cfg!(target_os = "android") {
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            std::process::exit(0);
+        });
+    } else {
+        app.restart();
+    }
 }
 
 #[tauri::command]
@@ -134,6 +262,8 @@ fn stage(dir: &Path, path: &Path) -> Result<(), String> {
         let target = temp.path().join(name);
         let limit = if name == "settings.json" {
             MAX_SETTINGS
+        } else if android_file(name).is_some() {
+            MAX_ANDROID_FILE
         } else {
             MAX_TOTAL - total
         };
@@ -218,6 +348,18 @@ pub fn apply(dir: &Path) -> Result<(), String> {
                 installed.push((source, target));
             }
         }
+        // choix d'émulateurs d'Android : remplacés seulement si la sauvegarde en contient (une
+        // sauvegarde faite sur PC ne les efface pas)
+        for file in ANDROID_FILES {
+            let from = pending.join("android").join(file);
+            if from.is_file() {
+                if dir.join(file).exists() {
+                    fs::rename(dir.join(file), archive.join(file))?;
+                }
+                fs::rename(&from, dir.join(file))?;
+            }
+        }
+        let _ = fs::remove_dir(pending.join("android"));
         Ok(())
     })();
     if let Err(error) = result {
@@ -304,6 +446,41 @@ mod tests {
         assert!(allowed("media/sounds/2.custom.0a1b2c3d.ogg"));
         assert!(!allowed("media/sounds/2.custom.x/../y.ogg"));
         assert!(!allowed("media/collections/1-hero:other"));
+    }
+
+    #[test]
+    fn android_choix_des_emulateurs_restaures() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        fs::write(d.join("android-emulators.json"), b"{\"psx\":\"old\"}").unwrap();
+        fs::write(d.join("android-bios-folders.json"), b"{\"\":\"/storage/emulated/0/BIOS\"}").unwrap();
+        let pending = d.join(PENDING);
+        fs::create_dir_all(pending.join("android")).unwrap();
+        fs::write(pending.join("library.db"), b"db").unwrap();
+        fs::write(pending.join("android/android-emulators.json"), b"{\"psx\":\"new\"}").unwrap();
+        apply(d).unwrap();
+        assert_eq!(fs::read(d.join("android-emulators.json")).unwrap(), b"{\"psx\":\"new\"}");
+        // absent de la sauvegarde (faite sur PC, par exemple) : gardé tel quel
+        assert!(fs::read_to_string(d.join("android-bios-folders.json")).unwrap().contains("BIOS"));
+        assert!(!pending.exists());
+        assert!(allowed("android/android-game-emulators.json"));
+        assert!(!allowed("android/../library.db"));
+        assert!(!allowed("android/autre.json"));
+    }
+
+    #[test]
+    fn android_dossier_et_noms_des_sauvegardes() {
+        assert_eq!(shared_name("2026-12-09T15:30:12Z"), "iBox-2026-12-09-153012.iboxbackup");
+        assert_eq!(shared_name("?"), "iBox.iboxbackup");
+        assert_eq!(shared_dir(Path::new("/storage/emulated/0")), Path::new("/storage/emulated/0/iBox/Sauvegardes"));
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("iBox-2026-12-09-153012.iboxbackup"), b"zip").unwrap();
+        fs::write(dir.path().join("notes.txt"), b"x").unwrap();
+        let list = list_shared(dir.path());
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "iBox-2026-12-09-153012.iboxbackup");
+        assert_eq!(list[0].size, 3);
+        assert!(list_shared(&dir.path().join("absent")).is_empty());
     }
 
     #[test]

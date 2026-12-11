@@ -126,6 +126,19 @@ fn memstick(exe_dir: &Path) -> Result<(PathBuf, bool), String> {
     Ok((exe_dir.join("memstick"), true))
 }
 
+/// Carte mémoire que PPSSPP utilisera, même avant son premier lancement (dossier pas encore créé).
+pub(crate) fn expected_root(exe: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let dirs = UnixDirs::from_env(|k| std::env::var(k).ok())?;
+        Some(dirs.for_exe(exe).config_home.join("ppsspp"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        memstick(exe.parent()?).ok().map(|(root, _)| root)
+    }
+}
+
 pub(crate) fn system_dir(memstick: &Path) -> PathBuf {
     let is_psp = memstick.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("PSP"));
     if is_psp { memstick.to_path_buf() } else { memstick.join("PSP") }.join("SYSTEM")

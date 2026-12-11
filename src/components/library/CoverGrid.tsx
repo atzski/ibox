@@ -40,6 +40,7 @@ import { Icon } from "@/components/ui/Icon";
 import { getArtUrl } from "@/art/covers";
 import { setThumbRank } from "@/art/thumbs";
 import { input } from "@/input/InputController";
+import { usePlatform } from "@/services/platform";
 import { pickNext } from "@/input/spatial";
 
 interface Metrics {
@@ -98,6 +99,7 @@ export function CoverGrid({
   onScroll: (e: UIEvent<HTMLElement>, jump: boolean) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const android = usePlatform((p) => p.android === true);
   const content = useRef<HTMLDivElement>(null);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const width = metrics?.width ?? 0;
@@ -391,8 +393,14 @@ export function CoverGrid({
 
   // ——— Jaquettes ———
   const detail = layout?.detail ?? "full";
-  // niveau d'origine : jaquettes complètes, comme avant ; niveaux reculés : vignettes à la taille affichée
-  const thumb = layout && layout.level > 0 ? thumbWidth(layout.cellW, typeof devicePixelRatio === "number" ? devicePixelRatio : 1) : 0;
+  // niveau d'origine : jaquettes complètes, comme avant ; niveaux reculés : vignettes à la taille affichée.
+  // Android : vignettes dès le niveau d'origine. Une case de la Thor fait 250 pixels de large ;
+  // décoder des jaquettes de 800 pixels y coûtait 680 ms de décodage pour 3 s de défilement et
+  // 30 Mo d'images de trop (docs/design/fluidite-android.md)
+  // (à densité 2, une case de la Thor demande 330 pixels : la vignette de 320, agrandie de 3 %, ne se
+  // distingue pas de la jaquette complète)
+  const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
+  const thumb = layout && (layout.level > 0 || android) ? thumbWidth(layout.cellW, android ? Math.min(dpr, 1.9) : dpr) : 0;
 
   // niveau d'origine : les jaquettes des rangées suivantes se préparent avant d'entrer à l'écran
   useEffect(() => {

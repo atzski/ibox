@@ -142,3 +142,16 @@ export function attachNativePads(): () => void {
     listening = null;
   };
 }
+
+/**
+ * Première manette branchée : celle du navigateur, sinon une manette relayée par Android. État
+ * brut, sans les appuis brefs mémorisés pour la navigation (ils resteraient enfoncés chez un PC
+ * distant tant que la boucle d'iBox ne les a pas lus). Sert à l'invité de Remote Play et de
+ * « Depuis mon PC » (docs/ANDROID.md §31).
+ */
+export function firstConnectedPad(): Gamepad | undefined {
+  const browser = typeof navigator !== "undefined" ? navigator.getGamepads?.().find((p): p is Gamepad => !!p && p.connected) : undefined;
+  if (browser) return browser;
+  const first = [...pads.values()][0];
+  return first ? toGamepad(first) : undefined;
+}

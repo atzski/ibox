@@ -1,7 +1,7 @@
-//! Raccourcis clavier globaux d'iBox (overlay de capture, Music in the Box), réglables dans
+//! Raccourcis clavier globaux d'iBox (menu en jeu, Music in the Box), réglables dans
 //! Paramètres › Système. Un seul fil les enregistre (`RegisterHotKey`) et les ré-enregistre
 //! dès que les réglages changent ; il signale quand une autre application a déjà pris une
-//! combinaison. Par défaut : Alt+X (capture) et Alt+C (musique), touches qu'aucun jeu PC
+//! combinaison. Par défaut : Alt+X (menu en jeu) et Alt+C (musique), touches qu'aucun jeu PC
 //! courant n'utilise en combinaison avec Alt.
 
 use std::fmt;
@@ -29,14 +29,15 @@ pub struct Shortcut {
 /// Les raccourcis gérés ici.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
-    Capture = 0,
+    /// Menu en jeu (`ingame/`), comme le bouton Guide.
+    Ingame = 0,
     Music = 1,
     /// Panneau en jeu d'un plugin (iClips) : combinaison du manifeste (`plugins/panel.rs`).
     Plugin = 2,
 }
 const SLOTS: usize = 3;
 
-pub const DEFAULT_CAPTURE: &str = "Alt+X";
+pub const DEFAULT_INGAME: &str = "Alt+X";
 pub const DEFAULT_MUSIC: &str = "Alt+C";
 
 const NAMED: &[(&str, u32)] = &[
@@ -121,10 +122,12 @@ static APPLIED: AtomicBool = AtomicBool::new(true);
 /// Saisie d'un nouveau raccourci dans les Paramètres : tout est libéré le temps de la saisie.
 static SUSPENDED: AtomicBool = AtomicBool::new(false);
 
-/// Combinaison réglée pour l'overlay de capture (`Alt+X`…), `None` si le raccourci est coupé.
-/// Affichée par iClips, dont le panneau remplace l'overlay.
-pub fn capture_keys() -> Option<String> {
-    WANTED.lock().ok().and_then(|w| w[Slot::Capture as usize]).map(|s| s.to_string())
+/// Combinaison réglée pour le menu en jeu (`Alt+X`…), `None` si le menu en jeu est coupé.
+pub fn ingame_keys() -> Option<String> {
+    if !crate::ingame::enabled() {
+        return None;
+    }
+    WANTED.lock().ok().and_then(|w| w[Slot::Ingame as usize]).map(|s| s.to_string())
 }
 
 pub fn set(slot: Slot, shortcut: Option<Shortcut>) {
@@ -138,7 +141,7 @@ pub fn set(slot: Slot, shortcut: Option<Shortcut>) {
 
 /// Démarre le fil des raccourcis avec les valeurs par défaut ; `on_press` reçoit le raccourci pressé.
 pub fn start(app: AppHandle, on_press: fn(&AppHandle, Slot)) {
-    set(Slot::Capture, DEFAULT_CAPTURE.parse().ok());
+    set(Slot::Ingame, DEFAULT_INGAME.parse().ok());
     set(Slot::Music, DEFAULT_MUSIC.parse().ok());
     thread(app, on_press);
 }
@@ -174,9 +177,9 @@ fn thread(app: AppHandle, on_press: fn(&AppHandle, Slot)) {
                 let plugin = crate::plugins::panel::hotkey(&app);
                 wanted[Slot::Plugin as usize] = plugin.filter(|p| Some(*p) != wanted[0] && Some(*p) != wanted[1]);
             }
-            // overlay de capture désactivé dans les Paramètres : son raccourci est libéré
-            if !crate::capture::hotkey_enabled() {
-                wanted[Slot::Capture as usize] = None;
+            // menu en jeu désactivé dans les Paramètres : son raccourci est libéré
+            if !crate::ingame::enabled() {
+                wanted[Slot::Ingame as usize] = None;
             }
             // sans plugin Music in the Box activé (avec la permission `hotkey`), rien n'est réservé
             if !crate::music::overlay::config().is_some_and(|c| c.hotkey) {
@@ -206,7 +209,7 @@ fn thread(app: AppHandle, on_press: fn(&AppHandle, Slot)) {
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 if msg.message == WM_HOTKEY {
                     let slot = match msg.wParam as i32 - BASE {
-                        0 => Some(Slot::Capture),
+                        0 => Some(Slot::Ingame),
                         1 => Some(Slot::Music),
                         2 => Some(Slot::Plugin),
                         _ => None,
@@ -216,7 +219,7 @@ fn thread(app: AppHandle, on_press: fn(&AppHandle, Slot)) {
                     }
                 }
             }
-            for (i, slot) in [Slot::Capture, Slot::Music, Slot::Plugin].into_iter().enumerate() {
+            for (i, slot) in [Slot::Ingame, Slot::Music, Slot::Plugin].into_iter().enumerate() {
                 let down = registered[i].is_some_and(|s| pressed(s));
                 if down && !held[i] {
                     press(&app, slot, "touches", &mut fired, registered[i]);
@@ -243,32 +246,32 @@ fn pressed(s: Shortcut) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct ShortcutsState {
     /// Combinaisons appliquées, écrites comme dans les Paramètres (« Alt+X »).
-    pub capture: Option<String>,
+    pub ingame: Option<String>,
     pub music: Option<String>,
     /// Combinaison déjà prise par une autre application.
-    pub capture_taken: bool,
+    pub ingame_taken: bool,
     pub music_taken: bool,
 }
 
 fn state() -> ShortcutsState {
     let w = WANTED.lock().map(|w| *w).unwrap_or([None; SLOTS]);
     ShortcutsState {
-        capture: w[0].map(|s| s.to_string()),
+        ingame: w[0].map(|s| s.to_string()),
         music: w[1].map(|s| s.to_string()),
-        capture_taken: TAKEN[0].load(Ordering::Relaxed),
+        ingame_taken: TAKEN[0].load(Ordering::Relaxed) && crate::ingame::enabled(),
         music_taken: TAKEN[1].load(Ordering::Relaxed) && crate::music::overlay::config().is_some_and(|c| c.hotkey),
     }
 }
 
 /// Applique les raccourcis des Paramètres (`None` : désactivé) et rend leur état réel.
 #[tauri::command]
-pub async fn shortcuts_set(capture: Option<String>, music: Option<String>) -> Result<ShortcutsState, String> {
+pub async fn shortcuts_set(ingame: Option<String>, music: Option<String>) -> Result<ShortcutsState, String> {
     let parse = |s: Option<String>| s.map(|s| s.parse::<Shortcut>()).transpose();
-    let (capture, music) = (parse(capture)?, parse(music)?);
-    if capture.is_some() && capture == music {
+    let (ingame, music) = (parse(ingame)?, parse(music)?);
+    if ingame.is_some() && ingame == music {
         return Err("Les deux raccourcis sont identiques.".into());
     }
-    set(Slot::Capture, capture);
+    set(Slot::Ingame, ingame);
     set(Slot::Music, music);
     // laisse le fil appliquer (il passe toutes les 30 ms)
     for _ in 0..20 {
@@ -314,7 +317,7 @@ mod tests {
 
     #[test]
     fn defaults_are_valid() {
-        assert!(DEFAULT_CAPTURE.parse::<Shortcut>().is_ok());
+        assert!(DEFAULT_INGAME.parse::<Shortcut>().is_ok());
         assert!(DEFAULT_MUSIC.parse::<Shortcut>().is_ok());
     }
 }

@@ -115,7 +115,7 @@ export const useJingleSync = create<JingleSync>((set, get) => ({
   start: async (quiet = false) => {
     if (get().running) return;
     set({ running: true, phase: "resolve", done: 0, total: 0, error: null });
-    if (!quiet) notify({ icon: "sound", tone: "info", title: "Jingles des jeux", body: "Téléchargement lancé.", link: { kind: "settings", category: "sound" } });
+    // pas d'annonce de départ : le centre de notifications suit la tâche en direct (noticeTasks)
     const { listen } = await import("@tauri-apps/api/event");
     const off = await listen<{ phase: string; done: number; total: number }>("games-art-progress", (e) => set({ phase: e.payload.phase, done: e.payload.done, total: e.payload.total }));
     try {

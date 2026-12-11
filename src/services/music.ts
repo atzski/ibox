@@ -1,11 +1,8 @@
 import { useSettings } from "./settings";
-import { AMBIENCE_FADE, AmbienceComposer, ambienceLevel, ambienceOutput, scheduleVoice, type AmbienceBus } from "./ambience";
+import { AMBIENCE_FADE, LOOP_GAIN, ambienceLevel, ambienceOutput, renderAmbienceLoop, type AmbienceBus } from "./ambience";
 
 /** Une fois le fondu de sortie terminé, le moteur audio est mis en veille (plus aucun calcul). */
 const SLEEP_AFTER_MS = 1600;
-/** Le compositeur est interrogé chaque seconde, pour les voix des trois secondes à venir. */
-const TICK_MS = 1000;
-const LOOKAHEAD = 3;
 /** Part du niveau gardée pendant un jingle. */
 const DUCK = 0.25;
 /** Une piste enregistrée est bien plus dense que l'air synthétisé : on la baisse d'autant. */
@@ -26,10 +23,11 @@ export function loopEnd(a: number, b: number): number {
  * Ambiance sonore des menus (le nom du fichier et de l'export date de la musique des menus
  * qu'elle remplace).
  *
- * - Synthétisée en direct (`ambience.ts`) : aucune piste, aucun fichier.
- * - Une seule ambiance, toujours : un seul moteur audio, un seul compositeur, une seule
- *   minuterie pour toute la vie de la fenêtre. Couper, remettre, changer de profil ou revenir
- *   de veille reprend le même air là où il s'était arrêté, sans jamais en lancer un second.
+ * - Synthétisée par iBox (`ambience.ts`) : une boucle calculée une fois, au premier besoin, puis
+ *   jouée en boucle ; aucun fichier.
+ * - Une seule ambiance, toujours : un seul moteur audio, une seule source pour toute la vie de la
+ *   fenêtre. Couper, remettre, changer de profil ou revenir de veille reprend la boucle là où elle
+ *   s'était arrêtée, sans jamais en lancer une seconde.
  * - S'efface en douceur, puis met son moteur audio en veille, quand la fenêtre est masquée ou
  *   réduite, quand un jeu tourne, ou quand la musique de l'utilisateur joue ; revient en douceur.
  * - Si le WebView refuse le son avant une interaction, elle démarre au premier clic ou à la
@@ -41,11 +39,9 @@ export function loopEnd(a: number, b: number): number {
 class AmbiencePlayer {
   private ctx: AudioContext | null = null;
   private bus: AmbienceBus | null = null;
-  private readonly composer = new AmbienceComposer();
-  /** Instant du contexte où l'air a commencé, et jusqu'où il a été composé (secondes depuis cet instant). */
-  private origin = 0;
-  private composed = 0;
-  private timer = 0;
+  /** Boucle de l'air d'iBox, calculée une fois (`null` tant qu'elle ne l'est pas). */
+  private builtin: AudioBuffer | null = null;
+  private building = false;
   private sleepTimer = 0;
   private attached = false;
   private playing = false;
@@ -88,9 +84,8 @@ class AmbiencePlayer {
     if (this.holding === hold) return;
     this.holding = hold;
     if (hold) {
-      window.clearInterval(this.timer);
-      this.timer = 0;
-    } else if (this.playing && !this.track && !this.timer) {
+      if (!this.track) this.stopTrack();
+    } else if (this.playing && !this.track) {
       this.wake();
     }
   }
@@ -160,11 +155,7 @@ class AmbiencePlayer {
   /** Change de source (air, pack, musique choisie) sans couper le moteur. */
   private switchSource(): void {
     this.stopTrack();
-    if (this.playing) {
-      window.clearInterval(this.timer);
-      this.timer = 0;
-      this.wake();
-    }
+    if (this.playing) this.wake();
   }
 
   /**
@@ -303,7 +294,6 @@ class AmbiencePlayer {
     if (!this.ctx) {
       this.ctx = new AudioContext();
       this.bus = ambienceOutput(this.ctx);
-      this.origin = this.ctx.currentTime + 0.05;
     }
     return this.ctx;
   }
@@ -321,14 +311,19 @@ class AmbiencePlayer {
     const level = ambienceLevel(useSettings.getState().ambienceVolume) * (this.ducks > 0 ? DUCK : 1);
     this.bus.master.gain.setTargetAtTime(level, ctx.currentTime, this.playing ? AMBIENCE_FADE.level : AMBIENCE_FADE.in);
     this.playing = true;
-    if (this.track) {
-      // piste du pack : une seule source en boucle, figée avec le moteur quand il dort
-      if (!this.trackSource) {
+    // la piste d'un pack est en chemin : silence plutôt que l'air d'iBox
+    const buffer = this.track ?? (this.holding ? null : this.builtin);
+    if (!buffer) {
+      if (!this.track && !this.builtin) this.build(ctx);
+      return;
+    }
+    // une seule source en boucle, figée avec le moteur quand il dort
+    if (!this.trackSource) {
         const { master } = this.bus;
         // la seconde piste n'accompagne que celle du pack, pas une musique choisie
-        const alt = this.track === this.packTrack ? this.packAlt : null;
+        const alt = buffer === this.packTrack ? this.packAlt : null;
         const at = ctx.currentTime + 0.05;
-        const end = alt ? loopEnd(this.track.duration, alt.duration) : 0;
+        const end = alt ? loopEnd(buffer.duration, alt.duration) : 0;
         const play = (buffer: AudioBuffer, level: number) => {
           const src = ctx.createBufferSource();
           src.buffer = buffer;
@@ -340,7 +335,12 @@ class AmbiencePlayer {
           src.start(at);
           return { src, gain };
         };
-        const main = play(this.track, alt && this.altOn ? 0 : TRACK_GAIN);
+        const main = play(buffer, buffer === this.builtin ? LOOP_GAIN : alt && this.altOn ? 0 : TRACK_GAIN);
+        // la boucle d'iBox commence sur la traîne de sa fin : elle entre en fondu
+        if (buffer === this.builtin) {
+          main.gain.gain.setValueAtTime(0, at);
+          main.gain.gain.linearRampToValueAtTime(LOOP_GAIN, at + 1.5);
+        }
         this.trackSource = main.src;
         if (alt) {
           const other = play(alt, this.altOn ? TRACK_GAIN : 0);
@@ -348,42 +348,30 @@ class AmbiencePlayer {
           this.altGains = [main.gain, other.gain];
         }
       }
-      return;
-    }
-    // la piste d'un pack est en chemin : silence plutôt que l'air d'iBox
-    if (this.holding) return;
-    if (!this.timer) {
-      this.compose();
-      // Minuterie plutôt que requestAnimationFrame : rAF s'arrête quand la fenêtre est masquée
-      this.timer = window.setInterval(() => this.compose(), TICK_MS);
-    }
+  }
+
+  /** Calcule la boucle de l'air d'iBox (une fois), puis la lance si l'ambiance doit jouer. */
+  private build(ctx: AudioContext): void {
+    if (this.building) return;
+    this.building = true;
+    renderAmbienceLoop(ctx.sampleRate).then(
+      (loop) => {
+        this.builtin = loop;
+        if (this.playing) this.wake();
+      },
+      () => {
+        this.building = false;
+      },
+    );
   }
 
   private rest(): void {
     const { ctx, bus } = this;
     if (!ctx || !bus || !this.playing) return;
     this.playing = false;
-    window.clearInterval(this.timer);
-    this.timer = 0;
     bus.master.gain.setTargetAtTime(0, ctx.currentTime, AMBIENCE_FADE.out);
     // Fondu terminé : le moteur dort (temps figé, zéro calcul) et reprendra où il s'est arrêté
     this.sleepTimer = window.setTimeout(() => void ctx.suspend().catch(() => undefined), SLEEP_AFTER_MS);
-  }
-
-  private compose(): void {
-    const { ctx, bus } = this;
-    if (!ctx || !bus) return;
-    const now = ctx.currentTime;
-    // Trou dans la composition (minuterie retardée, moteur resté éveillé) : on reprend au présent,
-    // sans rattraper d'un coup tout ce qui aurait dû être joué.
-    if (now - this.origin > this.composed) this.origin = now - this.composed;
-    const until = now - this.origin + LOOKAHEAD;
-    for (const voice of this.composer.next(until)) {
-      const at = this.origin + voice.at;
-      // une voix dont l'instant est déjà passé est abandonnée plutôt que jouée en retard, hors tempo
-      if (at >= now) scheduleVoice(ctx, { ...voice, at }, bus);
-    }
-    this.composed = until;
   }
 }
 

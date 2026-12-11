@@ -9,6 +9,13 @@
 //!   l'iBox déjà ouvert (et ne l'attende sans fin s'il est figé), la nouvelle instance
 //!   demande à Windows si sa fenêtre répond. Muette au-delà du délai, l'ancienne instance
 //!   est arrêtée et la nouvelle démarre normalement. Rien ne tourne entre deux lancements.
+//! - **Relance qui débloque** (Linux) : aucune question « ta fenêtre répond ? » à poser au
+//!   système. La surveillance ci-dessous écrit donc, à chaque passage, le processus et l'heure de
+//!   la dernière réponse du fil principal dans `$XDG_RUNTIME_DIR/ibox-veille` (mémoire, effacé
+//!   au redémarrage), en horloge monotone : la mise en veille de la machine ne compte pas. La
+//!   nouvelle instance arrête l'ancienne (même nom de programme : une AppImage change de chemin
+//!   à chaque lancement) si son fil principal est muet depuis plus de 20 s ; entre 10 et 20 s,
+//!   elle attend au plus 8 s qu'il se décide.
 //! - **Trace** : un fil se réveille toutes les 5 s et demande au fil principal de répondre.
 //!   Muet plus de 15 s, `logs/crash.log` le note (avec le temps écoulé depuis le dernier
 //!   masquage de la fenêtre), puis note sa reprise. Rien n'est écrit tant que tout va bien.
@@ -85,6 +92,8 @@ pub fn watch(app: AppHandle) {
             if let Some(line) = step(now, LAST_REPLY.load(Ordering::Relaxed), &mut frozen) {
                 crate::crash::record(&line);
             }
+            #[cfg(target_os = "linux")]
+            linux::beat(now.saturating_sub(LAST_REPLY.load(Ordering::Relaxed)));
             if app.run_on_main_thread(|| LAST_REPLY.store(now_ms(), Ordering::Relaxed)).is_err() {
                 break;
             }
@@ -152,8 +161,105 @@ pub fn unfreeze_previous() {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn unfreeze_previous() {
+    if let Some(pid) = linux::unfreeze() {
+        REPLACED.store(pid, Ordering::Relaxed);
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn unfreeze_previous() {}
+
+/// Ce que la relance fait d'un iBox déjà ouvert, d'après le silence de son fil principal.
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+enum Verdict {
+    /// Il répond : il reçoit la relance, comme avant.
+    Responding,
+    /// Pas encore sûr : on relit un peu plus tard.
+    Unsure,
+    /// Muet depuis plus de 20 s : il est arrêté.
+    Frozen,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn verdict(silent_ms: u64) -> Verdict {
+    match silent_ms {
+        0..10_000 => Verdict::Responding,
+        10_000..=20_000 => Verdict::Unsure,
+        _ => Verdict::Frozen,
+    }
+}
+
+/// Battement lu par la relance : « processus, dernière réponse (ms, horloge monotone) ».
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_beat(text: &str) -> Option<(u32, u64)> {
+    let mut it = text.split_whitespace();
+    let pid = it.next()?.parse().ok().filter(|p| *p != 0)?;
+    Some((pid, it.next()?.parse().ok()?))
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::{parse_beat, verdict, Verdict};
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    /// Horloge monotone en ms (ne compte pas la veille de la machine).
+    fn mono_ms() -> u64 {
+        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+        ts.tv_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000
+    }
+
+    fn beat_file() -> PathBuf {
+        let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("/tmp/ibox-{}", unsafe { libc::getuid() })));
+        dir.join("ibox-veille")
+    }
+
+    /// Écrit le battement ; `silent_ms` : silence actuel du fil principal.
+    pub fn beat(silent_ms: u64) {
+        let path = beat_file();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(&path, format!("{} {}", std::process::id(), mono_ms().saturating_sub(silent_ms)));
+    }
+
+    fn comm(pid: u32) -> Option<String> {
+        std::fs::read_to_string(format!("/proc/{pid}/comm")).ok().map(|s| s.trim_end().to_string())
+    }
+
+    /// Arrête l'iBox déjà ouvert s'il est figé ; rend son numéro de processus.
+    pub fn unfreeze() -> Option<u32> {
+        let me = std::process::id();
+        for _ in 0..8 {
+            let (pid, reply) = parse_beat(&std::fs::read_to_string(beat_file()).ok()?)?;
+            // processus terminé, ou numéro repris par un autre programme
+            if pid == me || comm(pid)? != comm(me)? {
+                return None;
+            }
+            match verdict(mono_ms().saturating_sub(reply)) {
+                Verdict::Responding => return None,
+                Verdict::Unsure => std::thread::sleep(Duration::from_secs(1)),
+                Verdict::Frozen => {
+                    if unsafe { libc::kill(pid as i32, libc::SIGKILL) } != 0 {
+                        return None;
+                    }
+                    for _ in 0..50 {
+                        if comm(pid).is_none() {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    return Some(pid);
+                }
+            }
+        }
+        None
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -169,6 +275,17 @@ mod tests {
         let line = step(70_000, 68_000, &mut frozen).expect("reprise notée");
         assert_eq!(line, "iBox répond de nouveau après 58 s de blocage");
         assert_eq!(frozen, None);
+    }
+
+    #[test]
+    fn relance_linux_d_apres_le_battement() {
+        assert_eq!(verdict(4_000), Verdict::Responding);
+        assert_eq!(verdict(15_000), Verdict::Unsure);
+        assert_eq!(verdict(25_000), Verdict::Frozen);
+        assert_eq!(parse_beat("4242 123456"), Some((4242, 123_456)));
+        assert_eq!(parse_beat("0 123456"), None);
+        assert_eq!(parse_beat("4242"), None);
+        assert_eq!(parse_beat(""), None);
     }
 
     #[test]

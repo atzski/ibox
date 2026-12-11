@@ -48,7 +48,7 @@ export function consoleStatus(
 
 export const STATUS_TONE: Record<ConsoleStatus, "good" | "warn" | "info" | "busy" | "bad"> = {
   ready: "good",
-  "core-check": "warn",
+  "core-check": "info",
   setup: "warn",
   "missing-bios": "warn",
   "missing-prereq": "warn",

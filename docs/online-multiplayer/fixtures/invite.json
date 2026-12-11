@@ -1,0 +1,11 @@
+{
+  "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "lobbyId": "5b0f3c1e-8a6d-4c2b-9f1e-2d3c4b5a6f70",
+  "fromId": "0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a",
+  "fromName": "Léa",
+  "game": { "platformId": "snes", "title": "Super Bomberman" },
+  "maxPlayers": 4,
+  "players": 1,
+  "createdAt": 1765140000000,
+  "expiresAt": 1765141800000
+}

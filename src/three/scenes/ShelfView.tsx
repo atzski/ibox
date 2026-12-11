@@ -15,15 +15,17 @@ import type { Game, Platform } from "@/domain/types";
 import { requirePlatform } from "@/domain/platforms";
 import { CaseModel } from "../cases/CaseModel";
 import { caseFor, type CaseSpec } from "../cases/caseSpecs";
-import { KEEP_UNUSED, pruneCaseTextures, useCaseTextures } from "../useCaseTextures";
+import { pruneCaseTextures, useCaseTextures } from "../useCaseTextures";
 import { onMemoryTrim } from "@/services/androidDevice";
 import { createGlareMaterial } from "./flowGlare";
 import { tuneRenderer } from "../rendererTuning";
 import { sound } from "@/services/sound";
-import { useScenePause } from "@/services/scenePause";
+import { scenesHeld, useScenePause } from "@/services/scenePause";
 import { markShelfHandoff, returnFlightPending, setFlightTarget, setViewerReady, startFlight, takeViewerPose, type ScreenPose } from "../handoff";
 import { focusAmbientGame, useScreenActive } from "@/app/shellState";
 import { input } from "@/input/InputController";
+import { openOptions } from "@/input/options";
+import { favoriteOption } from "@/components/game/gameOptions";
 import { useLauncher } from "@/services/launcher";
 import { usePlayState } from "@/components/library/PlayControls";
 import { Icon, type IconName } from "@/components/ui/Icon";
@@ -42,6 +44,7 @@ import { PERSPECTIVE, flowFov, flowWindow, rowPoses, rowReach, rowReference, typ
 /** Android : un boîtier de plus tous les tant de pixels glissés. */
 const SWIPE_STEP = 64;
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
+import { shelfMove, shelfRows } from "./shelfKeys";
 
 /*
  * Étagère 3D « coverflow » : une seule rangée par console. Le jeu choisi
@@ -685,6 +688,10 @@ export function ShelfView({
   mixed = false,
   ambient = false,
   paused = false,
+  idle = false,
+  steer,
+  bare = false,
+  onExitDown,
 }: {
   games: Game[];
   /**
@@ -699,6 +706,21 @@ export function ShelfView({
    * contexte WebGL est gardé pour repartir sans attente.
    */
   paused?: boolean;
+  /** Étagère montrée mais sans la croix (deux écrans, §43.20) : dessinée au rythme de la vitrine. */
+  idle?: boolean;
+  /**
+   * Vitrine pilotable (case « Ma collection » de l'accueil, §43.21) : son allure, mais la croix, le
+   * doigt et la souris s'y promènent ; elle cesse de défiler seule tant qu'on la tient.
+   */
+  steer?: { label: string };
+  /**
+   * Deux écrans (docs/ANDROID.md §43) : les boîtiers et le nom du jeu, rien d'autre (ni fond, ni halo,
+   * ni onglets, ni ligne d'informations, ni boutons). Le fond de la page passe dessous, le même que
+   * sur l'écran du bas ; A ouvre la fiche, X lance toujours.
+   */
+  bare?: boolean;
+  /** Bas sur la dernière rangée (étagère sans boutons) : la main revient ailleurs (écran du bas). */
+  onExitDown?: () => void;
   /** Résultats d'une recherche : toutes les consoles sur une même rangée. */
   mixed?: boolean;
   returnGameId?: string;
@@ -709,7 +731,7 @@ export function ShelfView({
   // session Remote Play d'invité : la scène s'arrête pour laisser le fil principal au décodage
   // et pendant la veille de l'interface (fenêtre masquée, jeu en cours au premier plan)
   const asleep = useInterfaceSleep((s) => s.asleep);
-  const scenePaused = useScenePause((s) => s.paused) || asleep;
+  const scenePaused = useScenePause(scenesHeld) || asleep;
   // profil graphique : définition et rythme d'images (Steam Deck, économie d'énergie)
   const budget = useGraphics();
   // vitrine : couleurs du thème (nuit cacao d'iBox par défaut), relues quand le thème change
@@ -720,7 +742,11 @@ export function ShelfView({
   const vitrineVignette = useCssVar("--vitrine-vignette", "rgba(0,0,0,.55)");
   // vitrine : dessinée seulement quand elle bouge (un pas toutes les 3 s environ), même au palier
   // fort où l'étagère principale dessine en continu
-  const graphics = ambient && !budget.idle ? { ...budget, idle: true } : budget;
+  // vitrine tenue (croix ou doigt dessus) : dessinée en continu, comme l'étagère
+  const [held, setHeld] = useState(false);
+  // case de l'accueil et étagère du haut de la Thor : Haut et Bas quittent, LT et RT changent de rangée
+  const rows = shelfRows({ steer: !!steer, bare });
+  const graphics = ((ambient && !held) || idle) && !budget.idle ? { ...budget, idle: true } : budget;
   // paliers modestes et consoles à 3 ou 4 Go : moins de boîtiers gardés hors de l'écran que le
   // plafond de `useCaseTextures` ; Android qui manque de mémoire (jeu lancé) : tout l'inutilisé part
   const keep = graphics.keep;
@@ -785,8 +811,9 @@ export function ShelfView({
   const index = shelf ? pickOf(shelf) : 0;
   const sel = shelf?.games[index];
   // au-delà du plafond du palier, les boîtiers les plus anciens hors de l'écran libèrent leurs textures
+  // (ceux dont la peinture finit après leur démontage ne comptent qu'une fois prêts : relu à chaque pas)
   useEffect(() => {
-    if (keep < KEEP_UNUSED) pruneCaseTextures(keep);
+    pruneCaseTextures(keep);
   }, [sel, keep]);
   const playState = usePlayState(sel ?? games[0]);
   const first = shelf?.specs[0] ?? caseFor("gamecube");
@@ -925,14 +952,16 @@ export function ShelfView({
 
   const select = (i: number) => {
     if (leaving || swap || drawing || !shelf) return;
-    const next = Math.max(0, Math.min(shelf.games.length - 1, i));
+    const n = shelf.games.length;
+    // vitrine pilotée : sa rangée boucle, la croix aussi
+    const next = steer && loop ? ((i % n) + n) % n : Math.max(0, Math.min(n - 1, i));
     if (next === index) {
       // bout de la rangée : le boîtier choisi butte sur place
       bump.current = { dir: i < index ? -1 : 1, at: performance.now() };
       wakeScenes();
       return;
     }
-    if (!ambient) sound.play("move");
+    if (!ambient || steer) sound.play("move");
     setPicks((p) => ({ ...p, [shelf.id]: next }));
   };
 
@@ -1071,7 +1100,7 @@ export function ShelfView({
   // salto, demi-tour, dandinement, toupie, coup d'épaule), jamais deux fois la même de suite
   const lastTrick = useRef<Trick | "bump" | null>(null);
   useEffect(() => {
-    if (!ambient || reduced || paused || !active || !shelf || shelf.games.length < 2) return;
+    if (!ambient || held || reduced || paused || !active || !shelf || shelf.games.length < 2) return;
     let timer = 0;
     let at = pickOf(shelf);
     const n = shelf.games.length;
@@ -1106,7 +1135,7 @@ export function ShelfView({
     next();
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ambient, reduced, paused, active, shelf?.id, shelf?.games.length]);
+  }, [ambient, held, reduced, paused, active, shelf?.id, shelf?.games.length]);
 
   const flip = () => {
     if (leaving || drawing || !sel) return;
@@ -1122,19 +1151,40 @@ export function ShelfView({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "ArrowLeft") select(index - 1);
+    // une touche sur la vitrine pilotée la tient (au cas où le focus est arrivé sans événement)
+    if (steer && !held) setHeld(true);
+    // vitrine pilotée, au bout d'une rangée qui ne boucle pas : la croix passe à la case voisine
+    const edge = steer && !loop && ((e.key === "ArrowLeft" && index === 0) || (e.key === "ArrowRight" && index === shelf.games.length - 1));
+    const move = shelfMove(e.key, rows);
+    if (edge) input.move(e.key === "ArrowLeft" ? "left" : "right");
+    else if (e.key === "ArrowLeft") select(index - 1);
     else if (e.key === "ArrowRight") select(index + 1);
-    else if (e.key === "ArrowUp") {
-      if (!changeShelf(shelfIndex - 1)) input.move("up");
-    } else if (e.key === "ArrowDown") {
-      if (!changeShelf(shelfIndex + 1)) input.move("down");
+    else if (move) {
+      // Haut / Bas : rangée voisine (bibliothèque) ou case voisine (accueil, Thor) ; LT / RT l'inverse
+      const free = rows === "triggers";
+      const exitDown = () => (onExitDown ? onExitDown() : input.move("down"));
+      if (move === "leaveUp") input.move("up");
+      else if (move === "leaveDown") exitDown();
+      else if (move === "jumpBack" || move === "jumpForward") select(index + (move === "jumpBack" ? -8 : 8));
+      else {
+        const dir = move === "rowPrev" ? -1 : 1;
+        if (!changeShelf(shelfIndex + dir)) {
+          if (free) sound.play("limit");
+          else if (dir < 0) input.move("up");
+          else exitDown();
+        }
+      }
     } else if (e.key === "Home") select(0);
     else if (e.key === "End") select(shelf.games.length - 1);
-    else if (e.key === "PageUp") select(index - 8);
-    else if (e.key === "PageDown") select(index + 8);
     else if (e.key === "Enter" || e.key === " ") open(sel);
-    else if (e.key === "f" || e.key === "F") flip();
-    else if (e.key === "x" || e.key === "X") quickPlay();
+    // Y : options du jeu choisi (retourner, favori, au hasard), docs/design/touches-manette.md
+    else if (e.key === "f" || e.key === "F") {
+      if (sel) openOptions(e.currentTarget, sel.title, [
+        { id: "flip", label: "Retourner", icon: "flip", run: flip },
+        favoriteOption(sel),
+        ...(shelves.reduce((n, s) => n + s.games.length, 0) > 1 ? [{ id: "draw", label: "Au hasard", icon: "shuffle" as const, run: draw }] : []),
+      ]);
+    } else if (e.key === "x" || e.key === "X") quickPlay();
     else if (e.key === "r" || e.key === "R") draw();
     else return;
     e.preventDefault();
@@ -1150,15 +1200,15 @@ export function ShelfView({
   return (
     <div
       ref={view}
-      className="relative h-full overflow-hidden bg-[#07070c] text-[#f3f5fb] select-none"
+      className={`relative h-full overflow-hidden text-[#f3f5fb] select-none ${bare ? "" : "bg-[#07070c]"}`}
       // vitrine : nuit cacao d'iBox (ou fond du thème), éclairée doucement derrière le boîtier du milieu
-      style={ambient ? { background: `radial-gradient(ellipse 55% 70% at 50% ${trackY * 100}%, var(--vitrine-glow) 0%, var(--vitrine-mid) 55%, var(--vitrine-deep) 100%)` } : undefined}
+      style={ambient && !bare ? { background: `radial-gradient(ellipse 55% 70% at 50% ${trackY * 100}%, var(--vitrine-glow) 0%, var(--vitrine-mid) 55%, var(--vitrine-deep) 100%)` } : undefined}
     >
-      <Backdrop game={sel} tint={theme.deep} trackY={trackY} {...(ambient ? { base: vitrineBase, veil: vitrineVeil, vignette: vitrineVignette } : {})} />
+      {!bare && <Backdrop game={sel} tint={theme.deep} trackY={trackY} {...(ambient ? { base: vitrineBase, veil: vitrineVeil, vignette: vitrineVignette } : {})} />}
 
       {/* halo qui respire derrière le jeu choisi, et lueur au sol : leur couleur change en fondu
           enchaîné (un dégradé CSS ne s'anime pas, la couleur sautait d'un coup à chaque jeu) */}
-      <div
+      {!bare && <div
         className="pointer-events-none absolute left-1/2 aspect-[4/3] w-[44%] -translate-x-1/2 -translate-y-1/2"
         style={{
           top: `${trackY * 100}%`,
@@ -1168,7 +1218,7 @@ export function ShelfView({
         }}
       >
         <ColorFade color={halo} reduced={reduced} className="ibox-shelf-soft" paint={(c) => ({ background: compat(`radial-gradient(closest-side, color-mix(in srgb, ${c} 55%, transparent), transparent)`), filter: "blur(26px)" })} />
-      </div>
+      </div>}
       <div
         className="pointer-events-none absolute left-1/2 h-[18%] w-[min(1400px,140%)] -translate-x-1/2"
         style={{
@@ -1180,16 +1230,17 @@ export function ShelfView({
       </div>
 
       <div
-        {...(ambient
+        {...(ambient && !steer
           ? { "aria-hidden": true, tabIndex: -1 }
           : {
               "data-focusable": true,
               "data-nav-capture": "xy",
-              "data-autofocus": true,
-              "data-focus-id": "shelf",
+              "data-autofocus": steer ? "fallback" : true,
+              "data-focus-id": steer ? "collection-tile" : "shelf",
               tabIndex: 0,
               role: "listbox",
-              "aria-label": "Étagère de jeux. Gauche et droite pour parcourir, haut et bas pour changer de console, Entrée pour ouvrir, F pour retourner le boîtier.",
+              "aria-label": steer ? steer.label : bare ? "Étagère de jeux. Gauche et droite pour parcourir, gâchettes pour changer de console, Entrée pour ouvrir." : "Étagère de jeux. Gauche et droite pour parcourir, haut et bas pour changer de console, Entrée pour ouvrir, F pour retourner le boîtier.",
+              ...(steer ? { onFocus: () => setHeld(true), onBlur: () => setHeld(false), onPointerEnter: () => setHeld(true), onPointerLeave: (e: { currentTarget: HTMLElement }) => setHeld(e.currentTarget === document.activeElement) } : {}),
               "aria-activedescendant": `shelf-${sel.id}`,
               onKeyDown,
               onPointerDown: onSwipeDown,
@@ -1197,14 +1248,14 @@ export function ShelfView({
               onPointerUp: onSwipeUp,
               onPointerCancel: onSwipeUp,
             })}
-        onWheel={ambient ? undefined : (e) => {
+        onWheel={ambient && !steer ? undefined : (e) => {
           const now = performance.now();
           if (now - lastWheel.current < 140 || Math.abs(e.deltaY) + Math.abs(e.deltaX) < 4) return;
           lastWheel.current = now;
           if (e.shiftKey && shelves.length > 1) changeShelf(shelfIndex + (e.deltaY > 0 ? 1 : -1));
           else select(index + (e.deltaY > 0 || e.deltaX > 0 ? 1 : -1));
         }}
-        className={`ibox-focusable absolute inset-0 touch-none rounded-xl outline-none [--ring-radius:var(--radius-xl)] ${ambient ? "pointer-events-none" : ""}`}
+        className={`ibox-focusable absolute inset-0 touch-none outline-none ${steer ? "rounded-[inherit] [--ring-radius:var(--radius-tile)]" : "rounded-xl [--ring-radius:var(--radius-xl)]"} ${ambient && !steer ? "pointer-events-none" : ""}`}
         style={{
           opacity: swap === "out" ? 0 : 1,
           transform: swap === "out" ? "translateY(18px)" : "none",
@@ -1253,7 +1304,7 @@ export function ShelfView({
                   vitrine={ambient}
                   // vitrine de l'accueil : le clic revient à la case (elle ouvre la bibliothèque) ; ici, il
                   // lançait le vol vers une fiche qui ne s'ouvre jamais (boîtier resté en plan)
-                  onClick={() => (ambient || swiped.current ? undefined : i === index ? open(g) : select(i))}
+                  onClick={() => ((ambient && !steer) || swiped.current ? undefined : i === index ? open(g) : select(i))}
                 />
               ),
             )}
@@ -1262,7 +1313,7 @@ export function ShelfView({
         </Canvas>
       </div>
 
-      {!ambient && (<>
+      {!ambient && !bare && (<>
       {/* en-tête : la console et ses jeux, onglets des consoles, position */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-end gap-4 px-7 pt-4">
         <div className="flex flex-col items-end gap-2.5">
@@ -1304,6 +1355,13 @@ export function ShelfView({
       </AnimatePresence>
       </>)}
 
+      {/* vitrine tenue : le nom du jeu du milieu, en face de l'étiquette de la case */}
+      {steer && held && (
+        <div className="pointer-events-none absolute top-4 right-5 left-[45%] truncate text-right font-game text-[1.15rem] leading-tight [text-shadow:0_2px_14px_rgba(0,0,0,.6)]" style={{ color: "#fff" }} data-raw>
+          {sel.title}
+        </div>
+      )}
+
       {/* images du jeu (jaquette, dos, tranche, fond) : sur le dos si le boîtier est retourné */}
       {editing && <MediaModal game={sel} initialKind={flipped ? "back" : "front"} onClose={() => setEditing(false)} />}
 
@@ -1327,13 +1385,15 @@ export function ShelfView({
             className="max-w-[min(64rem,90%)]"
           >
             <div className="font-game text-[length:clamp(1.2rem,calc(2*var(--vu)),1.9rem)] leading-tight text-balance [text-shadow:0_2px_20px_rgba(0,0,0,.45)]">{sel.title}</div>
-            <div className="mt-1.5 truncate text-[0.9rem] font-medium text-[rgba(243,245,251,.62)]">
-              {meta || platform.name}
-              {sel.lastPlayedAt && <span> · joué {relativeDay(sel.lastPlayedAt)}</span>}
-            </div>
+            {!bare && (
+              <div className="mt-1.5 truncate text-[0.9rem] font-medium text-[rgba(243,245,251,.62)]">
+                {meta || platform.name}
+                {sel.lastPlayedAt && <span> · joué {relativeDay(sel.lastPlayedAt)}</span>}
+              </div>
+            )}
           </motion.div>
         </AnimatePresence>
-        <div className="ibox-shelf-actions pointer-events-auto mt-4 flex items-center gap-2">
+        {!bare && <div className="ibox-shelf-actions pointer-events-auto mt-4 flex items-center gap-2">
           <FlowAction icon="play" label="Jouer" primary disabled={!!playState.reason || sel.dbId === undefined} title={playState.reason ?? undefined} onClick={quickPlay} />
           <FlowAction icon="open" label="Fiche" onClick={() => open(sel)} />
           <FlowAction icon="reset" label={flipped ? "Face" : "Dos"} onClick={flip} />
@@ -1341,7 +1401,7 @@ export function ShelfView({
           {sel.dbId !== undefined && isTauri() && (
             <FlowAction icon="sparkle" label="Images" title="Personnaliser la jaquette, le dos, la tranche ou le fond" onClick={() => setEditing(true)} />
           )}
-        </div>
+        </div>}
       </div>
       </>)}
     </div>

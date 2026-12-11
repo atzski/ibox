@@ -33,7 +33,33 @@ fn legacy_root(app: &AppHandle, game_id: i64) -> Res<PathBuf> {
 }
 
 fn info(app: &AppHandle, game_id: i64) -> Res<GameInfo> {
-    app.state::<LibraryState>().with(|c| super::game_info(c, game_id).map_err(Into::into))
+    let mut g = app.state::<LibraryState>().with(|c| super::game_info(c, game_id).map_err(Into::into))?;
+    // Android : pas de table des émulateurs ; la famille vient de l'émulateur Android choisi
+    // (même profil que sur le bureau, pour que les copies passent d'un appareil à l'autre)
+    if cfg!(target_os = "android") && !g.is_pc() && g.platform != "android" && g.profile.is_none() {
+        g.profile = crate::launcher::android::save_family(app, game_id, &g.platform).map(String::from);
+    }
+    Ok(g)
+}
+
+/// Ouvre une page web : navigateur du système (bureau), intent `VIEW` (Android).
+fn open_page(app: &AppHandle, url: &str) -> Res<()> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_ibox_android::IboxAndroidExt;
+        let intent = tauri_plugin_ibox_android::Intent {
+            action: Some("android.intent.action.VIEW".into()),
+            data: Some(url.into()),
+            flags: vec!["newTask".into()],
+            ..Default::default()
+        };
+        app.ibox_android().launch(&intent).map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        crate::shell::open_target(url)
+    }
 }
 
 /// Sauvegardes actuelles : règles de l'émulateur, manifeste (jeux PC) et emplacements ajoutés.
@@ -494,13 +520,20 @@ fn copy_if_changed(app: &AppHandle, g: &GameInfo, root: &Path, items: &[SaveItem
 
 /// Jeux qui peuvent avoir une sauvegarde : un émulateur choisi ou une installation PC.
 fn playable_games(app: &AppHandle) -> Res<Vec<i64>> {
-    app.state::<LibraryState>().with(|c| {
-        let mut st = c.prepare(
-            "SELECT g.id FROM games g
+    // Android : l'émulateur se choisit au lancement (`launcher/android.rs`) ; tout jeu de console
+    // avec son fichier peut avoir une sauvegarde
+    let sql = if cfg!(target_os = "android") {
+        "SELECT g.id FROM games g
+         WHERE g.platform_id NOT IN ('pc', 'android')
+           AND EXISTS (SELECT 1 FROM game_files f WHERE f.game_id = g.id AND f.role = 'main')"
+    } else {
+        "SELECT g.id FROM games g
              WHERE (g.platform_id = 'pc' AND EXISTS (SELECT 1 FROM pc_installs i WHERE i.game_id = g.id))
                 OR (g.platform_id <> 'pc' AND (g.emulator_id IS NOT NULL
-                    OR EXISTS (SELECT 1 FROM platform_emulators pe WHERE pe.platform_id = g.platform_id)))",
-        )?;
+                    OR EXISTS (SELECT 1 FROM platform_emulators pe WHERE pe.platform_id = g.platform_id)))"
+    };
+    app.state::<LibraryState>().with(|c| {
+        let mut st = c.prepare(sql)?;
         let ids = st.query_map([], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(ids)
     })
@@ -521,7 +554,8 @@ fn backup_all(app: &AppHandle) -> Res<BackupAll> {
     let mut out = BackupAll::default();
     for id in playable_games(app)? {
         let Ok(g) = info(app, id) else { continue };
-        if !g.is_pc() && g.exe.is_none() {
+        let emulator = if cfg!(target_os = "android") { g.profile.is_some() } else { g.exe.is_some() };
+        if !g.is_pc() && !emulator {
             continue;
         }
         let root = game_root(app, id)?;
@@ -745,7 +779,7 @@ pub struct DriveStatus {
 #[tauri::command]
 pub async fn saves_drive_connect(app: AppHandle) -> Res<SyncStatus> {
     blocking(app, move |app| {
-        drive::connect(|url| crate::shell::open_target(url))?;
+        drive::connect(|url| open_page(app, url))?;
         let root = saves_root(app)?;
         let s = store::load_settings(&root);
         store::save_settings(&root, Settings { drive: true, sync_dir: None, ..s })?;

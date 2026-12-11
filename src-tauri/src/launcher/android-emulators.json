@@ -1,6 +1,6 @@
 {
  "source": "ES-DE pour Android (licence MIT) : resources/systems/android/es_find_rules.xml et es_systems.xml, https://gitlab.com/es-de/emulationstation-de",
- "generated": "2026-11-27",
+ "generated": "2026-12-10",
  "emulators": {
   "2600-EMU": [
    "com.explusalpha.A2600Emu/com.imagine.BaseActivity"
@@ -32,6 +32,10 @@
   ],
   "AZAHARPLUS": [
    "io.github.azaharplus.android/org.citra.citra_emu.activities.EmulationActivity"
+  ],
+  "BACHATAS4": [
+   "com.bachatas4.android/.DirectLaunchActivity",
+   "com.bachatas4.android.github/com.bachatas4.android.DirectLaunchActivity"
   ],
   "CEMU": [
    "info.cemu.cemu/info.cemu.cemu.emulation.EmulationActivity",
@@ -68,6 +72,9 @@
    "dev.legacy.eden_emulator/org.yuzu.yuzu_emu.activities.EmulationActivity",
    "com.miHoYo.Yuanshen/org.yuzu.yuzu_emu.activities.EmulationActivity"
   ],
+  "EDEN-DUO": [
+   "dev.igawa6.edenduo/org.yuzu.yuzu_emu.activities.EmulationActivity"
+  ],
   "EDEN-NIGHTLY": [
    "dev.eden.eden_emulator.nightly/org.yuzu.yuzu_emu.activities.EmulationActivity",
    "dev.legacy.eden_emulator.nightly/org.yuzu.yuzu_emu.activities.EmulationActivity",
@@ -75,6 +82,9 @@
   ],
   "EMUCOREC": [
    "com.sbro.emucorec/.core.ps3.Emulator"
+  ],
+  "EMUCOREV": [
+   "com.sbro.emucorev/.core.vita.Emulator"
   ],
   "EMUCOREX": [
    "com.sbro.emucorex/.MainActivity"
@@ -91,6 +101,17 @@
   ],
   "FPSE-NG": [
    "com.emulator.fpse64/.Main"
+  ],
+  "GAMEHUB-LITE": [
+   "emuready.gamehub.lite/com.xj.landscape.launcher.ui.gamedetail.GameDetailActivity",
+   "gamehub.lite/com.xj.landscape.launcher.ui.gamedetail.GameDetailActivity",
+   "com.antutu.ABenchMark/com.xj.landscape.launcher.ui.gamedetail.GameDetailActivity",
+   "com.tencent.ig/com.xj.landscape.launcher.ui.gamedetail.GameDetailActivity",
+   "com.ludashi.aibench/com.xj.landscape.launcher.ui.gamedetail.GameDetailActivity",
+   "com.antutu.benchmark.full/com.xj.landscape.launcher.ui.gamedetail.GameDetailActivity"
+  ],
+  "GAMENATIVE": [
+   "app.gamenative/.MainActivity"
   ],
   "GBA-EMU": [
    "com.explusalpha.GbaEmu/com.imagine.BaseActivity"
@@ -121,6 +142,9 @@
    "org.mupen64plusae.v3.fzurita.pro/paulscode.android.mupen64plusae.SplashActivity",
    "org.mupen64plusae.v3.fzurita/paulscode.android.mupen64plusae.SplashActivity"
   ],
+  "MAME4DROID": [
+   "com.seleuco.mame4droid/.MAME4droid"
+  ],
   "MANDARINE": [
    "io.github.mandarine3ds.mandarine/.activities.EmulationActivity"
   ],
@@ -145,6 +169,9 @@
   ],
   "MY-OLDBOY": [
    "com.fastemulator.gbc/.EmulatorActivity"
+  ],
+  "NEO-EMU": [
+   "com.explusalpha.NeoEmu/com.imagine.BaseActivity"
   ],
   "NES-EMU": [
    "com.explusalpha.NesEmu/com.imagine.BaseActivity"
@@ -209,8 +236,33 @@
   "SNES9X-EXPLUS": [
    "com.explusalpha.Snes9xPlus/com.imagine.BaseActivity"
   ],
+  "SUPER3": [
+   "com.izzy2lost.super3/com.izzy2lost.super3.MainActivity"
+  ],
+  "VITA3K": [
+   "org.vita3k.emulator/.Emulator",
+   "org.vita3k.emulator.ikhoeyZX/org.vita3k.emulator.Emulator"
+  ],
   "WATERMELONDS": [
    "me.magnum.melondualds/me.magnum.melonds.ui.emulator.EmulatorActivity"
+  ],
+  "WINLATOR-CMOD": [
+   "com.winlator.cmod/.XServerDisplayActivity",
+   "com.winlator.vanilla/com.winlator.cmod.XServerDisplayActivity",
+   "com.ludashi.benchmark/com.winlator.cmod.XServerDisplayActivity",
+   "com.tencent.ig/com.winlator.cmod.XServerDisplayActivity"
+  ],
+  "WINLATOR-GLIBC": [
+   "com.winlator/.XServerDisplayActivity"
+  ],
+  "WINLATOR-PROOT": [
+   "com.cmodded.winlator/com.winlator.XServerDisplayActivity"
+  ],
+  "WINNATIVE": [
+   "com.winnative.cmod/com.winlator.cmod.runtime.display.XServerDisplayActivity",
+   "com.antutu.ABenchMark/com.winlator.cmod.runtime.display.XServerDisplayActivity",
+   "com.ludashi.benchmark/com.winlator.cmod.runtime.display.XServerDisplayActivity",
+   "com.tencent.ig/com.winlator.cmod.runtime.display.XServerDisplayActivity"
   ],
   "X1-BOX": [
    "com.izzy2lost.x1box/.LauncherActivity"
@@ -634,6 +686,10 @@
   ],
   "switch": [
    {
+    "label": "Eden Duo (Standalone)",
+    "command": "%EMULATOR_EDEN-DUO% %ACTION%=android.nfc.action.TECH_DISCOVERED %DATA%=%ROMPROVIDER%"
+   },
+   {
     "label": "Eden (Standalone)",
     "command": "%EMULATOR_EDEN% %ACTION%=android.nfc.action.TECH_DISCOVERED %DATA%=%ROMPROVIDER%"
    },
@@ -982,6 +1038,10 @@
   ],
   "ps3": [
    {
+    "label": "aPS3e Game Serial (Standalone)",
+    "command": "%EMULATOR_APS3E% %ACTION%=aenu.intent.action.APS3E %EXTRA_game_dir%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/aps3e/config/dev_hdd0/game/%INJECT%=%BASENAME%.ps3"
+   },
+   {
     "label": "aPS3e Directory (Standalone)",
     "command": "%EMULATOR_APS3E% %ACTION%=aenu.intent.action.APS3E %EXTRA_game_dir%=%ROM%"
    },
@@ -990,12 +1050,144 @@
     "command": "%EMULATOR_APS3E% %ACTION%=aenu.intent.action.APS3E %EXTRA_iso_uri%=%ROMSAF%"
    },
    {
+    "label": "ARMSX3 Game Serial (Standalone)",
+    "command": "%EMULATOR_ARMSX3% %ACTION%=android.intent.action.VIEW %EXTRA_title_id%=%INJECT%=%BASENAME%.ps3"
+   },
+   {
     "label": "ARMSX3 Directory or ISO (Standalone)",
     "command": "%EMULATOR_ARMSX3% %EXTRA_path%=%ROM%"
    },
    {
     "label": "EmuCoreC Directory or ISO (Standalone)",
     "command": "%EMULATOR_EMUCOREC% %EXTRA_gamePath%=%ROM%"
+   }
+  ],
+  "arcade": [
+   {
+    "label": "MAME - Current",
+    "command": "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg %EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/mamearcade_libretro_android.so %EXTRA_ROM%=%ROM%"
+   },
+   {
+    "label": "MAME 2010",
+    "command": "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg %EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/mame2010_libretro_android.so %EXTRA_ROM%=%ROM%"
+   },
+   {
+    "label": "MAME 2003-Plus",
+    "command": "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg %EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/mame2003_plus_libretro_android.so %EXTRA_ROM%=%ROM%"
+   },
+   {
+    "label": "MAME 2003",
+    "command": "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg %EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/mame2003_libretro_android.so %EXTRA_ROM%=%ROM%"
+   },
+   {
+    "label": "MAME 2000",
+    "command": "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg %EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/mame2000_libretro_android.so %EXTRA_ROM%=%ROM%"
+   },
+   {
+    "label": "HBMAME",
+    "command": "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg %EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/hbmame_libretro_android.so %EXTRA_ROM%=%ROM%"
+   },
+   {
+    "label": "MAME4droid (Standalone)",
+    "command": "%EMULATOR_MAME4DROID% %ACTION%=android.intent.action.VIEW %DATA%=%ROMPROVIDER%"
+   },
+   {
+    "label": "NEO.emu (Standalone)",
+    "command": "%EMULATOR_NEO-EMU% %DATA%=%ROMSAF%"
+   },
+   {
+    "label": "FinalBurn Neo",
+    "command": "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg %EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/fbneo_libretro_android.so %EXTRA_ROM%=%ROM%"
+   },
+   {
+    "label": "FB Alpha 2012",
+    "command": "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg %EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/fbalpha2012_libretro_android.so %EXTRA_ROM%=%ROM%"
+   },
+   {
+    "label": "Geolith",
+    "command": "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg %EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/geolith_libretro_android.so %EXTRA_ROM%=%ROM%"
+   },
+   {
+    "label": "Flycast",
+    "command": "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg %EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/flycast_libretro_android.so %EXTRA_ROM%=%ROM%"
+   },
+   {
+    "label": "Flycast (Standalone)",
+    "command": "%EMULATOR_FLYCAST% %ACTION%=android.intent.action.VIEW %DATA%=%ROMSAF%"
+   },
+   {
+    "label": "DICE",
+    "command": "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg %EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/dice_libretro_android.so %EXTRA_ROM%=%ROM%"
+   },
+   {
+    "label": "Supermodel",
+    "command": "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg %EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/supermodel_libretro_android.so %EXTRA_ROM%=%ROM%"
+   },
+   {
+    "label": "SUPER3 (Standalone)",
+    "command": "%EMULATOR_SUPER3% %ACTION%=android.intent.action.VIEW %DATA%=%ROMSAF%"
+   }
+  ],
+  "vita": [
+   {
+    "label": "Vita3K (Standalone)",
+    "command": "%EMULATOR_VITA3K% %EXTRAARRAY_AppStartParameters%=-r,%INJECT%=%BASENAME%.psvita"
+   },
+   {
+    "label": "EmuCoreV (Standalone)",
+    "command": "%EMULATOR_EMUCOREV% %EXTRAARRAY_AppStartParameters%=-r,%INJECT%=%BASENAME%.psvita"
+   }
+  ],
+  "ps4": [
+   {
+    "label": "BachataS4 (Standalone)",
+    "command": "%EMULATOR_BACHATAS4% %EXTRA_game_id%=%INJECT%=%BASENAME%.ps4"
+   }
+  ],
+  "pc": [
+   {
+    "label": "Winlator Cmod (Standalone)",
+    "command": "%EMULATOR_WINLATOR-CMOD% %ACTIVITY_CLEAR_TASK% %ACTIVITY_CLEAR_TOP% %EXTRA_shortcut_path%=%ROM%"
+   },
+   {
+    "label": "Winlator Cmod Glibc (Standalone)",
+    "command": "%EMULATOR_WINLATOR-GLIBC% %ACTIVITY_CLEAR_TASK% %ACTIVITY_CLEAR_TOP% %EXTRA_shortcut_path%=%ROM%"
+   },
+   {
+    "label": "Winlator Cmod PRoot (Standalone)",
+    "command": "%EMULATOR_WINLATOR-PROOT% %ACTIVITY_CLEAR_TASK% %ACTIVITY_CLEAR_TOP% %EXTRA_shortcut_path%=%ROM%"
+   },
+   {
+    "label": "GameNative Steam (Standalone)",
+    "command": "%EMULATOR_GAMENATIVE% %ACTION%=app.gamenative.LAUNCH_GAME %EXTRA_game_source%=STEAM %EXTRAINTEGER_app_id%=%INJECT%=%ROM%"
+   },
+   {
+    "label": "GameNative Epic (Standalone)",
+    "command": "%EMULATOR_GAMENATIVE% %ACTION%=app.gamenative.LAUNCH_GAME %EXTRA_game_source%=EPIC %EXTRAINTEGER_app_id%=%INJECT%=%ROM%"
+   },
+   {
+    "label": "GameNative GOG (Standalone)",
+    "command": "%EMULATOR_GAMENATIVE% %ACTION%=app.gamenative.LAUNCH_GAME %EXTRA_game_source%=GOG %EXTRAINTEGER_app_id%=%INJECT%=%ROM%"
+   },
+   {
+    "label": "GameNative Amazon (Standalone)",
+    "command": "%EMULATOR_GAMENATIVE% %ACTION%=app.gamenative.LAUNCH_GAME %EXTRA_game_source%=AMAZON %EXTRAINTEGER_app_id%=%INJECT%=%ROM%"
+   },
+   {
+    "label": "GameNative Custom Game (Standalone)",
+    "command": "%EMULATOR_GAMENATIVE% %ACTION%=app.gamenative.LAUNCH_GAME %EXTRA_game_source%=CUSTOM_GAME %EXTRAINTEGER_app_id%=%INJECT%=%ROM%"
+   },
+   {
+    "label": "GameHub Lite (Standalone)",
+    "command": "%EMULATOR_GAMEHUB-LITE% %ACTION%=gamehub.lite.LAUNCH_GAME %EXTRABOOL_autoStartGame%=true %EXTRA_steamAppId%=%INJECT%=%ROM%"
+   },
+   {
+    "label": "GameHub Lite Local (Standalone)",
+    "command": "%EMULATOR_GAMEHUB-LITE% %ACTION%=gamehub.lite.LAUNCH_GAME %EXTRABOOL_autoStartGame%=true %EXTRA_localGameId%=%INJECT%=%ROM%"
+   },
+   {
+    "label": "WinNative (Standalone)",
+    "command": "%EMULATOR_WINNATIVE% %ACTIVITY_CLEAR_TASK% %ACTIVITY_CLEAR_TOP% %EXTRA_shortcut_path%=%ROM%"
    }
   ]
  }

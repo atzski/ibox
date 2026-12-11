@@ -25,19 +25,22 @@ import { saved } from "@/services/saved";
 import { useSettings } from "@/services/settings";
 import { sound } from "@/services/sound";
 import { humanError } from "@/services/humanError";
+import { useCapability } from "@/services/capabilities";
 
 const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
-export function HomeShareKey({ layout, onReplaced }: {
+export function HomeShareKey({ layout, onReplaced, short }: {
   /** l'accueil à l'écran (brouillon de la personnalisation compris) */
   layout: HomeLayout;
   /** l'accueil vient d'être remplacé (import ou retour) : la personnalisation en cours n'a plus lieu d'être */
   onReplaced: () => void;
+  /** classe du nom quand la barre est étroite (icône seule) */
+  short?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="ghost" icon="user" onClick={() => { sound.play("open"); setOpen(true); }}>Profils</Button>
+      <Button variant="ghost" icon="user" aria-label="Profils" title="Profils" onClick={() => { sound.play("open"); setOpen(true); }}><span className={short}>Profils</span></Button>
       {open && <HomeShareDialog layout={layout} onClose={() => setOpen(false)} onReplaced={() => { setOpen(false); onReplaced(); }} />}
     </>
   );
@@ -45,6 +48,8 @@ export function HomeShareKey({ layout, onReplaced }: {
 
 function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; onClose: () => void; onReplaced: () => void }) {
   const profile = useSettings((s) => s.profileName);
+  // Android : pas de gestionnaire de fichiers à ouvrir, le chemin du fichier est montré en entier
+  const reveal = useCapability("fileManager");
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
   const [exported, setExported] = useState<string | null>(null);
@@ -128,17 +133,27 @@ function HomeShareDialog({ layout, onClose, onReplaced }: { layout: HomeLayout; 
             onClick={() => void run(async () => { setExported(await exportHome(layout, name.trim() || tr(`Accueil de ${profile}`), folder, withGames && !!choices?.games)); saved("Accueil exporté"); })}>
             Exporter
           </Button>
-          {exported && (
+          {exported && reveal && (
             <>
               <Button size="md" icon="open" onClick={() => void run(() => revealExport(exported))}>Montrer le fichier</Button>
               <span className="min-w-0 truncate text-[0.85rem] font-bold text-ink-soft" data-no-i18n>{fileName(exported)}</span>
             </>
           )}
+          {exported && !reveal && <span className="min-w-0 flex-1 text-[0.82rem] font-bold break-all text-ink-soft" data-no-i18n>{exported}</span>}
         </div>
+        {!reveal && (
+          <p className="text-[0.82rem] font-semibold text-ink-soft">
+            Pour l'emporter sur un PC : branchez la console en USB et copiez le fichier, puis ouvrez-le dans iBox › Personnaliser l'accueil › Profils › Importer.
+          </p>
+        )}
       </div>
 
       <h3 className="mt-6 font-display text-[1.05rem] font-semibold text-ink">Importer un accueil</h3>
-      <p className="mt-1 text-[0.88rem] font-semibold text-ink-soft">Choisissez un fichier .ibxhome reçu. Vous verrez ce qu'il contient avant de remplacer votre accueil.</p>
+      <p className="mt-1 text-[0.88rem] font-semibold text-ink-soft">
+        {reveal
+          ? "Choisissez un fichier .ibxhome reçu. Vous verrez ce qu'il contient avant de remplacer votre accueil."
+          : "Choisissez un fichier .ibxhome reçu (venu d'un PC : copiez-le en USB dans Documents › iBox › Home). Vous verrez ce qu'il contient avant de remplacer votre accueil."}
+      </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button icon="folder" disabled={busy} onClick={() => void run(async () => { const o = await openHome(); if (o) setOpened(o); })}>Choisir un fichier…</Button>
         {before && <Button variant="ghost" icon="reset" disabled={busy} onClick={() => { setError(""); setConfirmBack(true); }}>Revenir à mon accueil d'avant</Button>}

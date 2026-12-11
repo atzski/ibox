@@ -538,7 +538,7 @@ fn cover(app: &AppHandle, id: i64) -> (Option<String>, Option<String>) {
 
 /// Fenêtre principale au premier plan (demande d'appairage). Jamais pendant une commande
 /// synchrone : appelé depuis un fil, la fenêtre est déjà créée.
-fn bring_to_front(app: &AppHandle) {
+pub(crate) fn bring_to_front(app: &AppHandle) {
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(w) = a.get_webview_window("main") {

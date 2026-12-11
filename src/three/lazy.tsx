@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { input } from "@/input/InputController";
-import { useFlight } from "./handoff";
+import { holdFlightHost, useFlight } from "./handoff";
 import { usePerfTier, usePerformanceMode } from "@/services/performance";
 import { useSettings } from "@/services/settings";
 import { reportContextLost, useRender3D, useThreeD } from "@/services/render3d";
@@ -69,6 +69,8 @@ export function FlightLayer() {
   const lost = useRender3D((s) => s.lost);
   const off = chosenOff || lost;
   const generation = useRender3D((s) => s.generation);
+  // cette page peut porter un vol (sans couche, `startFlight` ne lance rien : écran du bas)
+  useEffect(() => (off ? undefined : holdFlightHost()), [off]);
   if (active && !warm) setWarm(true);
   if ((!active && !warm) || off) return null;
   return (
@@ -105,7 +107,11 @@ export function JacketStageLayer() {
 
 /** Les cases Jeu montrent-elles leur vrai boîtier ? (3D montrée et pas de mode allégé) */
 export function useJacket3D(): boolean {
-  return use3D() && !usePerformanceMode();
+  // les deux hooks à chaque rendu : `use3D() && !usePerformanceMode()` sautait le second quand la
+  // 3D était coupée, et rallumer la 3D faisait planter l'accueil (« Rendered more hooks… »)
+  const on = use3D();
+  const light = usePerformanceMode();
+  return on && !light;
 }
 
 /**
@@ -180,7 +186,7 @@ export function ShelfView(props: ComponentProps<typeof ShelfViewImpl>) {
   const enabled = use3D();
   const light = usePerformanceMode();
   const generation = useRender3D((s) => s.generation);
-  if (props.ambient && (!enabled || light)) return <AmbientShelf games={props.games} reduced={props.reduced} paused={props.paused} />;
+  if (props.ambient && (!enabled || light)) return <AmbientShelf games={props.games} reduced={props.reduced} paused={props.paused} bare={props.bare} />;
   const flat = (
     <>
       <FlatShelf {...props} />

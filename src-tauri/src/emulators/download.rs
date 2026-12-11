@@ -312,6 +312,26 @@ pub fn download(
     Ok(digest)
 }
 
+/// CRC32 publié par buildbot.libretro.com pour une archive de ses dossiers `nightly` (index
+/// `.index-extended` : « date crc32 nom » par ligne) : c'est celui du cœur qu'elle contient, comme
+/// le vérifie la mise à jour en ligne de RetroArch. `None` : autre serveur, ou index illisible.
+pub fn buildbot_crc(http: &reqwest::blocking::Client, url: &str) -> Option<u32> {
+    if !url.starts_with("https://buildbot.libretro.com/nightly/") {
+        return None;
+    }
+    let (dir, name) = url.rsplit_once('/')?;
+    let index = http.get(format!("{dir}/.index-extended")).send().ok()?.error_for_status().ok()?.text().ok()?;
+    crc_in_index(&index, name)
+}
+
+fn crc_in_index(index: &str, name: &str) -> Option<u32> {
+    index.lines().find_map(|l| {
+        let mut f = l.split_whitespace();
+        let (_, crc, file) = (f.next()?, f.next()?, f.next()?);
+        (file == name).then(|| u32::from_str_radix(crc, 16).ok()).flatten()
+    })
+}
+
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -333,6 +353,13 @@ pub fn disk_message(e: &std::io::Error) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn crc_du_buildbot_libretro() {
+        let index = "2026-12-10 9d64538d boom3_libretro.dll.zip\n2026-12-10 9fe4d0e0 snes9x_libretro.so.zip\n";
+        assert_eq!(crc_in_index(index, "snes9x_libretro.so.zip"), Some(0x9fe4d0e0));
+        assert_eq!(crc_in_index(index, "snes9x_libretro.dll.zip"), None);
+    }
 
     #[test]
     fn release_github_et_empreinte() {

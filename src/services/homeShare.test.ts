@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Game } from "@/domain/types";
 import type { Collection, CollectionStyle } from "./extras";
 import {
-  absentGameId, absentRef, buildShare, findGame, importedBackground, importedLayout, importedShelf, importedStyle, lookOf, missingArt, parseShare, withArt, withoutArt, type PlannedCollection, planGameChoices, planImport, tileGame, titleKey,
+  absentGameId, absentRef, buildShare, findGame, importedBackground, importedLayout, importedShelf, importedStyle, lookOf, missingArt, parseShare, withArt, withoutArt, type PlannedCollection, planGameChoices, planImport, tileGame, titleKey, wallShare, withCovers, detachTileImages,
 } from "./homeShare";
 import { normalizeLayout, type HomeLayout } from "./homeTiles";
 
@@ -194,7 +194,7 @@ describe("importer chez un autre joueur", () => {
 
 describe("apparence, pack et musique", () => {
   const settings = {
-    theme: "dark" as const, appTheme: "wii", themePack: "wii-perso", paletteBeforePack: "ocean", uiScale: 1.1,
+    theme: "dark" as const, appTheme: "wii", themePack: "wii-perso", paletteBeforePack: "neutral", uiScale: 1.1,
     backgroundStyle: "image" as const, backdropVisibility: 0.4, clearSheet: true, consoleFrames: false, classicCases: undefined, animatedBackground: true,
     libraryView: "grid" as const, coverZoom: 2, librarySort: "played" as const,
   };
@@ -205,7 +205,7 @@ describe("apparence, pack et musique", () => {
 
   it("garde la palette à soi, jamais un thème de pack ni un fond qui tient au PC", () => {
     const look = lookOf(settings);
-    expect(look.palette).toBe("ciel");
+    expect(look.palette).toBe("neutral");
     expect(look.backgroundStyle).toBeUndefined();
     expect(look).toMatchObject({ theme: "dark", uiScale: 1.1, backdropVisibility: 0.4, clearSheet: true, animatedBackground: true });
     expect(lookOf({ ...settings, themePack: null, appTheme: "ps3" }).palette).toBeUndefined();
@@ -229,7 +229,7 @@ describe("apparence, pack et musique", () => {
 
   it("fait l'aller-retour et relit chaque champ", () => {
     const back = parseShare(JSON.stringify(withLook()));
-    expect(back.look?.palette).toBe("ciel");
+    expect(back.look?.palette).toBe("neutral");
     expect(back.pack).toEqual({ id: "wii-perso", name: "Wii maison" });
     expect(back.music).toEqual({ name: "Air du soir.mp3" });
     const raw = { ...withLook(), look: { theme: "violet", palette: "wii", uiScale: 9, backdropVisibility: -2, clearSheet: "oui" }, pack: { id: "../x", name: "Piège" } };
@@ -277,5 +277,62 @@ describe("art of collections reused by name", () => {
     const style = withArt({ logoStamp: 5, look: "fan" }, ["icon"], 9);
     expect(style).toEqual({ logoStamp: 5, look: "fan", iconStamp: 9 });
     expect(withoutArt(style, ["icon"])).toEqual({ logoStamp: 5, look: "fan" });
+  });
+});
+
+describe("jaquettes des cases Jeu", () => {
+  const JPG = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+  const covers = async (g: Game) => (g.id === "g1" ? JPG : g.id === "g3" ? "https://exemple.org/x.jpg" : null);
+
+  it("part avec les jaquettes des jeux de l'auteur, dans la limite donnée", async () => {
+    const s = await withCovers(share(), authorGames, covers);
+    expect(s.tiles.find((t) => t.id === "zelda")?.config?.cover).toBe(JPG);
+    // une adresse n'est jamais jointe : seulement une image embarquée
+    expect(s.tiles.find((t) => t.id === "halo")?.config?.cover).toBeUndefined();
+    const none = await withCovers(share(), authorGames, covers, 10);
+    expect(none.tiles.find((t) => t.id === "zelda")?.config?.cover).toBeUndefined();
+  });
+
+  it("chez qui n'a pas le jeu, la jaquette tient la case ; chez qui l'a, elle n'est pas gardée", async () => {
+    const s = parseShare(JSON.stringify(await withCovers(share(), authorGames, covers)));
+    expect(s.tiles.find((t) => t.id === "zelda")?.config?.cover).toBe(JPG);
+    const absent = importedLayout(s, new Map(), [], []);
+    const tile = absent.tiles.find((t) => t.id === "zelda");
+    expect(tile?.config?.cover).toBe(JPG);
+    // survit à l'enregistrement de la disposition, et repart si l'accueil est réexporté
+    expect(normalizeLayout(absent, []).tiles.find((t) => t.id === "zelda")?.config?.cover).toBe(JPG);
+    expect(buildShare({ name: "Encore", now: 2, layout: absent, collections: [], styles: {}, games: [] }).tiles.find((t) => t.id === "zelda")?.config?.cover).toBe(JPG);
+    const owned = importedLayout(s, new Map(), [game("y1", 50, "n64", "The Legend of Zelda: Ocarina of Time")], []);
+    expect(owned.tiles.find((t) => t.id === "zelda")?.config?.cover).toBeUndefined();
+  });
+
+  it("refuse une jaquette qui n'est pas une petite image embarquée", () => {
+    const raw = JSON.parse(JSON.stringify(share()));
+    raw.tiles.find((t: { id: string }) => t.id === "zelda").config.cover = "https://pistage.example/pixel.gif";
+    expect(parseShare(JSON.stringify(raw)).tiles.find((t) => t.id === "zelda")?.config?.cover).toBeUndefined();
+  });
+});
+
+describe("accueil du mur", () => {
+  it("garde les images et le fond (joints à part), jamais la musique", () => {
+    const s = { ...share(), background: { type: "file" as const, label: "Plage" }, music: { name: "x.mp3" } };
+    const wall = wallShare(s);
+    expect(wall.music).toBeUndefined();
+    expect(wall.background).toEqual({ type: "file", label: "Plage" });
+    expect(wall.collections.find((c) => c.key === 7)?.art).toEqual(["icon"]);
+  });
+});
+
+describe("images des cases Jeu dans le mur", () => {
+  it("sort les images embarquées de la description, garde les adresses", () => {
+    const big = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+    const s = share();
+    const tiles = s.tiles.map((t) => (t.id === "zelda" ? { ...t, config: { ...t.config, visual: "image" as const, image: big } } : t.id === "halo" ? { ...t, config: { ...t.config, image: "https://exemple.org/a.png" } } : t));
+    const { share: out, images } = detachTileImages({ ...s, tiles });
+    expect(images).toEqual([{ id: "zelda", data: big }]);
+    const zelda = out.tiles.find((t) => t.id === "zelda")?.config;
+    expect(zelda?.image).toBeUndefined();
+    expect(zelda?.imageFile).toBe(true);
+    expect(out.tiles.find((t) => t.id === "halo")?.config?.image).toBe("https://exemple.org/a.png");
   });
 });

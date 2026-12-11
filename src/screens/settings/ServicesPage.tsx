@@ -4,7 +4,7 @@ import { useSettings } from "@/services/settings";
 import { useLibrary } from "@/services/library";
 import { saved } from "@/services/saved";
 import { sound } from "@/services/sound";
-import { isLinux, usePlatform } from "@/services/platform";
+import { usePlatform } from "@/services/platform";
 import { useCapabilities } from "@/services/capabilities";
 import { isTauri } from "@/services/native";
 import { metadataApi, type MetadataStatus } from "@/services/metadata";
@@ -18,6 +18,7 @@ import { RetroAchievementsKey } from "./SystemPage";
 import { Group, Row, Toggle } from "./ui";
 import { GoogleDriveRow } from "./GoogleDrive";
 import { humanError } from "@/services/humanError";
+import { keyNote, useKeyStorage } from "@/services/keyStorage";
 
 // ——— Vous › Services connectés ———
 
@@ -30,15 +31,23 @@ export function ServicesPage() {
   const s = useSettings();
   const caps = useCapabilities();
   const android = usePlatform((p) => !!p.android);
-  const linux = usePlatform((p) => p.os === "linux");
+  const keys = useKeyStorage();
   return (
     <>
       <Group title="RetroAchievements" icon="trophy" note="Succès des jeux rétro : votre pseudo et votre clé Web API, sur retroachievements.org › Paramètres.">
-        <Row label="Compte RetroAchievements" note={linux ? "La clé est rangée dans le coffre du système." : "La clé est rangée dans le coffre Windows."}>
+        <Row label="Compte RetroAchievements" note={keyNote(keys)}>
           <RetroAchievementsKey />
         </Row>
-        {isTauri() && !android && (
-          <Row label="Connecter mes émulateurs" note="Ce sont les émulateurs qui débloquent les succès. Votre mot de passe sert une seule fois et n'est pas gardé : iBox range le jeton de connexion et l'écrit dans DuckStation, PCSX2, Dolphin, PPSSPP et RetroArch au lancement d'un jeu, sauf s'ils sont déjà connectés.">
+        {isTauri() && (
+          <Row
+            label="Connecter mes émulateurs"
+            note={
+              // Android : seuls RetroArch et les émulateurs rangés dans le stockage partagé sont accessibles (docs/ANDROID.md §28)
+              android
+                ? "Ce sont les émulateurs qui débloquent les succès. Votre mot de passe sert une seule fois et n'est pas gardé : iBox passe le jeton de connexion à RetroArch à chaque lancement, et l'écrit dans PPSSPP quand son dossier PSP est dans la mémoire du téléphone."
+                : "Ce sont les émulateurs qui débloquent les succès. Votre mot de passe sert une seule fois et n'est pas gardé : iBox range le jeton de connexion et l'écrit dans DuckStation, PCSX2, Dolphin, PPSSPP et RetroArch au lancement d'un jeu, sauf s'ils sont déjà connectés."
+            }
+          >
             <RetroAchievementsEmulators />
           </Row>
         )}
@@ -50,7 +59,8 @@ export function ServicesPage() {
           </Row>
         </Group>
       )}
-      {isTauri() && !android && (
+      {/* Android aussi : même ligne que dans Stockage et sauvegardes (docs/ANDROID.md §29, §38) */}
+      {isTauri() && (
         <Group title="Google Drive" icon="globe" note="Les sauvegardes de vos jeux, retrouvées sur vos autres appareils avec iBox. Réglages des copies dans Système › Stockage et sauvegardes.">
           <GoogleDriveRow />
         </Group>
@@ -64,7 +74,7 @@ export function ServicesPage() {
           <IidbPanel part="account" />
         </div>
       </Group>
-      <Group title="ScreenScraper" icon="manual" note="Facultatif. Un compte gratuit sur screenscraper.fr vous donne votre propre quota : les manuels arrivent plus vite et plus sûrement quand le service est chargé.">
+      <Group title="ScreenScraper" icon="manual" note="Facultatif. Un compte gratuit sur screenscraper.fr vous donne votre propre quota : tranches, dos et manuels arrivent plus vite et plus sûrement quand le service est chargé.">
         <ScreenScraperService Row={Row} />
       </Group>
       <GiphyKey />
@@ -100,6 +110,7 @@ function SteamService() {
 function SteamGridDbKey() {
   const native = useLibrary((l) => l.native);
   const fetchMetadata = useLibrary((l) => l.fetchMetadata);
+  const keys = useKeyStorage();
   const [status, setStatus] = useState<MetadataStatus | null>(null);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -128,7 +139,7 @@ function SteamGridDbKey() {
     const ok = await run(async () => {
       await metadataApi.setKey("steamgriddb", key);
       setKey("");
-    }, isLinux() ? "Clé vérifiée et enregistrée sur cet appareil." : "Clé vérifiée et enregistrée dans le Gestionnaire d'identifiants Windows.");
+    }, keys === "windows" ? "Clé vérifiée et enregistrée dans le Gestionnaire d'identifiants Windows." : keys === "system" ? "Clé vérifiée et enregistrée dans le trousseau du système." : "Clé vérifiée et enregistrée sur cet appareil.");
     if (!ok) return;
     saved();
     // les jeux encore sans jaquette sont relancés aussitôt (jaquette, fond, logo)
@@ -147,7 +158,7 @@ function SteamGridDbKey() {
   }
   return (
     <>
-      <Row label="Clé SteamGridDB" note={status?.steamgriddbKey ? (isLinux() ? "Clé enregistrée sur cet appareil" : "Clé enregistrée (coffre Windows)") : undefined}>
+      <Row label="Clé SteamGridDB" note={status?.steamgriddbKey ? (keys === "windows" ? "Clé enregistrée (coffre Windows)" : keys === "system" ? "Clé enregistrée (trousseau du système)" : "Clé enregistrée sur cet appareil") : undefined}>
         {status?.steamgriddbKey ? (
           <Button cue="back" disabled={busy} onClick={() => void run(() => metadataApi.deleteKey("steamgriddb"), "Clé supprimée.")}>
             Supprimer

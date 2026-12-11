@@ -98,7 +98,7 @@ fn invitation_signature_stun_et_connexion() {
     // 2. hôte réel en mode Internet (STUN), offre signée
     let t0 = Instant::now();
     let host = Host::start(HostOptions {
-        network: Network::Internet { stun: crate::remote_play::config::Config::default().stun_servers },
+        network: Network::Internet { stun: crate::remote_play::config::Config::default().stun_servers, upnp: false },
         port: 0,
         target: Target::PrimaryMonitor,
         fps: 60,

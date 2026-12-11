@@ -4,6 +4,9 @@ import { CollectionBackgroundPicker } from "@/components/home/CollectionBackgrou
 import { useNav } from "@/app/navigation";
 import { Button, Segmented } from "@/components/ui/Button";
 import { CUSTOMIZE_HOME } from "@/app/homeTab";
+import { capabilities } from "@/services/capabilities";
+import { useSecondPrefs } from "@/services/secondScreen";
+import { HomeScreenRow } from "./SecondScreenPage";
 import { Group, Row } from "./ui";
 
 // ——— Affichage › Écran d'accueil ———
@@ -13,6 +16,7 @@ export function HomePage() {
   const go = useNav((n) => n.go);
   const [picking, setPicking] = useState(false);
   const bg = s.collectionBackground;
+  const second = useSecondPrefs();
   return (
     <Group title="Vos cases" icon="grid" note="Les stickers animés demandent une clé gratuite : Vous › Services connectés.">
       <Row label="Déplacer, agrandir, ajouter ou retirer les cases de l'accueil">
@@ -36,6 +40,8 @@ export function HomePage() {
           <Button icon="image" onClick={() => setPicking(true)}>Choisir</Button>
         </Row>
       )}
+      {/* deux écrans (AYN Thor) : sur quel écran vit l'accueil, aussi ici où on le cherche */}
+      {capabilities().secondScreen && second.enabled && second.menu === "nav" && <HomeScreenRow />}
       {picking && <CollectionBackgroundPicker onClose={() => setPicking(false)} />}
     </Group>
   );

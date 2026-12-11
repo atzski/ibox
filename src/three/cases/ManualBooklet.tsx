@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useFrame, type ThreeEvent } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 import { MeshPhysicalMaterial, MeshStandardMaterial, type Group, type Texture } from "three";
 import { damp } from "../springs";
 
@@ -26,10 +26,9 @@ export interface BookletProps {
   /** Hauteur de soulèvement au survol (unités du parent). */
   lift: number;
   reduced?: boolean;
-  onPress?: () => void;
 }
 
-export function ManualBooklet({ texture, width, height, thickness, position, rotationZ = 0, facing, active, out = false, lift, reduced = false, onPress }: BookletProps) {
+export function ManualBooklet({ texture, width, height, thickness, position, rotationZ = 0, facing, active, out = false, lift, reduced = false }: BookletProps) {
   const group = useRef<Group>(null);
   const [hover, setHover] = useState(false);
   const k = useRef({ hover: 0, out: 0 });
@@ -88,13 +87,10 @@ export function ManualBooklet({ texture, width, height, thickness, position, rot
     mats.cover.emissive.setRGB(0.05 * s.hover, 0.05 * s.hover, 0.06 * s.hover);
   });
 
-  const press = (e: ThreeEvent<PointerEvent>) => {
-    if (!active || e.button !== 0) return;
-    onPress?.();
-  };
-
   return (
-    <group ref={group} position={position}>
+    // le clic est reconnu par la visionneuse (three/pointerIntent) : le carnet se signale comme
+    // « manual », seulement boîtier ouvert ; fermé, il appartient au boîtier
+    <group ref={group} position={position} userData={active ? { owner: "manual" } : {}}>
       <mesh
         material={mats.list}
         onPointerOver={(e) => {
@@ -102,7 +98,6 @@ export function ManualBooklet({ texture, width, height, thickness, position, rot
           setHover(true);
         }}
         onPointerOut={() => setHover(false)}
-        onPointerDown={press}
       >
         <boxGeometry args={[width, height, thickness]} />
       </mesh>

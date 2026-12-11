@@ -38,7 +38,7 @@ export function ambientSlots(at: number, n: number): { offset: number; key: numb
   return out;
 }
 
-export function AmbientShelf({ games, reduced, paused = false }: { games: Game[]; reduced: boolean; paused?: boolean }) {
+export function AmbientShelf({ games, reduced, paused = false, bare = false }: { games: Game[]; reduced: boolean; paused?: boolean; /** deux écrans : sans fond, celui de la page passe dessous */ bare?: boolean }) {
   const active = useScreenActive();
   const asleep = useInterfaceSleep((s) => s.asleep);
   const n = games.length;
@@ -85,7 +85,7 @@ export function AmbientShelf({ games, reduced, paused = false }: { games: Game[]
   return (
     <div
       className="ibox-ambient-shelf absolute inset-0 overflow-hidden"
-      style={{ background: "radial-gradient(ellipse 55% 70% at 50% 58%, var(--vitrine-glow) 0%, var(--vitrine-mid) 55%, var(--vitrine-deep) 100%)" }}
+      style={bare ? undefined : { background: "radial-gradient(ellipse 55% 70% at 50% 58%, var(--vitrine-glow) 0%, var(--vitrine-mid) 55%, var(--vitrine-deep) 100%)" }}
       aria-hidden
     >
       {/* le rebord de l'étagère : un trait de lumière sous les jaquettes */}

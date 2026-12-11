@@ -17,6 +17,7 @@ pub trait DesktopWindow {
     fn set_skip_taskbar(&self, _: bool) -> tauri::Result<()> { Ok(()) }
     fn set_ignore_cursor_events(&self, _: bool) -> tauri::Result<()> { Ok(()) }
     fn set_fullscreen(&self, _: bool) -> tauri::Result<()> { Ok(()) }
+    fn center(&self) -> tauri::Result<()> { Ok(()) }
 }
 
 impl<R: Runtime> DesktopWindow for WebviewWindow<R> {}

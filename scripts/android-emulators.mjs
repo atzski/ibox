@@ -27,12 +27,16 @@ const PLATFORMS = {
   gba: "gba", snes: "snes", switch: "switch", ps1: "psx", ps2: "ps2", psp: "psp", nes: "nes",
   mastersystem: "mastersystem", megadrive: "megadrive", gamegear: "gamegear", saturn: "saturn",
   dreamcast: "dreamcast", atari2600: "atari2600", jaguar: "atarijaguar", xbox: "xbox", xbox360: "xbox360", ps3: "ps3",
+  // ajoutés le 10/12/2026 : consoles qui n'avaient aucun émulateur Android dans iBox
+  arcade: "arcade", vita: "psvita", ps4: "ps4", pc: "windows",
 };
+/** Consoles « découverte » d'iBox (fiche et émulateur, sans bibliothèque) : absentes de platform-formats.json. */
+const DISCOVERY = new Set(["arcade", "vita"]);
 const known = Object.keys(JSON.parse(readFileSync(join(root, "shared/platform-formats.json"), "utf8")).platforms);
-for (const id of Object.keys(PLATFORMS)) if (!known.includes(id)) throw new Error(`console inconnue d'iBox : ${id}`);
+for (const id of Object.keys(PLATFORMS)) if (!known.includes(id) && !DISCOVERY.has(id)) throw new Error(`console inconnue d'iBox : ${id}`);
 
 /** Variables qu'iBox sait remplir (launcher/android_table.rs). */
-const SUPPORTED = new Set(["ROM", "ROMRAW", "ROMSAF", "ROMPROVIDER", "EXTERNALDATA", "INTERNALDATA", "ANDROIDPACKAGE", "BASENAME", "GAMEDIRRAW",
+const SUPPORTED = new Set(["ROM", "ROMRAW", "ROMSAF", "ROMPROVIDER", "EXTERNALDATA", "INTERNALDATA", "ANDROIDPACKAGE", "BASENAME", "GAMEDIRRAW", "INJECT",
   "ACTION", "CATEGORY", "DATA", "MIMETYPE", "ACTIVITY_CLEAR_TASK", "ACTIVITY_CLEAR_TOP", "ACTIVITY_NO_HISTORY"]);
 const decode = (s) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
@@ -67,6 +71,21 @@ for (const [ibox, esde] of Object.entries(PLATFORMS)) {
   }
   platforms[ibox] = commands;
 }
+
+// Ajouts d'iBox, absents de la table d'ES-DE (docs/ANDROID.md §28) : Eden Duo, fork d'Eden pour
+// les consoles à deux écrans (https://github.com/igawa6/eden-duo, identifiant `dev.igawa6.edenduo`
+// relevé dans `src/android/app/duo.gradle`, activité et filtres d'intent d'Eden dans son
+// AndroidManifest.xml). Placé en tête de la Switch : sans choix du joueur, l'autonome installé le
+// premier dans cet ordre est pris, et qui installe Eden Duo veut ses deux écrans.
+const ADDITIONS = {
+  emulators: { "EDEN-DUO": ["dev.igawa6.edenduo/org.yuzu.yuzu_emu.activities.EmulationActivity"] },
+  first: { switch: [{ label: "Eden Duo (Standalone)", command: "%EMULATOR_EDEN-DUO% %ACTION%=android.nfc.action.TECH_DISCOVERED %DATA%=%ROMPROVIDER%" }] },
+};
+for (const [k, v] of Object.entries(ADDITIONS.emulators)) {
+  emulators[k] = v;
+  used.add(k);
+}
+for (const [p, cmds] of Object.entries(ADDITIONS.first)) platforms[p] = [...cmds, ...(platforms[p] ?? [])];
 
 const out = {
   source: "ES-DE pour Android (licence MIT) : resources/systems/android/es_find_rules.xml et es_systems.xml, https://gitlab.com/es-de/emulationstation-de",

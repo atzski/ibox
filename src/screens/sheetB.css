@@ -1,0 +1,93 @@
+/* — Fiche organisée (variante B de docs/design/fiche-bas.html), partagée : fiche du bas de la Thor
+   (`.ibx2-sheet-body`, §43.28) et fiche à un seul écran (`.ibox-sheet-b`, §43.31). Actions du jeu
+   en cartes égales (`.ibx2-sheet-main`), outils en pilules discrètes d'une même largeur
+   (`.ibx2-sheet-keys`), repères dans un seul panneau à colonnes. Couleurs tirées de l'encre du
+   thème (blanche sur l'écran du bas) : rendu identique en bas, lisible en thème clair en haut. — */
+.ibox-sheet-b { display: flex; flex-direction: column; gap: 14px; --sheet-panel: color-mix(in srgb, var(--color-ink) 6%, transparent); }
+/* trois cartes par ligne, toujours au tiers : la même taille, qu'il y en ait une ou six (deux dans
+   la colonne étroite de la fiche à un écran) */
+.ibx2-sheet-main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ibox-sheet-b .ibx2-sheet-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ibx2-sheet-main:empty { display: none; }
+.ibx2-sheet-keys { display: flex; flex-wrap: wrap; gap: 8px; }
+.ibx2-sheet-keys:empty { display: none; }
+:is(.ibx2-sheet-main, .ibx2-sheet-keys) > section, .ibx2-sheet-keys > .ibox-game-tools { display: contents; }
+/* dans la couche des utilitaires : seule façon de passer devant leurs « ! » (!size-11, !h-10…) */
+@layer utilities {
+  :is(.ibx2-sheet-body, .ibox-sheet-b) > * { margin-top: 0 !important; }
+  /* cartes : même taille, même verre, quel que soit le composant (succès, SmartConfig…) */
+  :is(.ibx2-sheet-main > button, .ibx2-sheet-main > section > button) {
+    width: 100% !important; max-width: none !important; height: 4rem !important; min-width: 0;
+    padding: 0 .9rem 0 .6rem !important; gap: .65rem !important; justify-content: flex-start !important;
+    border-radius: 1.1rem !important; --ring-radius: 1.1rem !important; --radius-key: 1.1rem !important;
+    background: color-mix(in srgb, var(--color-ink) 8%, transparent) !important;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 13%, transparent) !important;
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important; color: var(--color-ink) !important;
+    font-size: 1rem !important; text-align: left;
+  }
+  :is(.ibx2-sheet-main > button, .ibx2-sheet-main > section > button) [class*="text-["] { font-size: 1rem !important; line-height: 1.2 !important; color: var(--color-ink) !important; }
+  /* outils : pilules plus discrètes, même largeur sur une ligne */
+  :is(.ibx2-sheet-keys > button, .ibx2-sheet-keys > section > button, .ibx2-sheet-keys > .ibox-game-tools > button) {
+    flex: 1 1 0 !important; min-width: 7.5rem !important; width: auto !important; max-width: none !important; height: 3rem !important;
+    padding: 0 .9rem !important; gap: .5rem !important; justify-content: center !important;
+    border-radius: 999px !important; --ring-radius: 999px !important; --radius-key: 999px !important;
+    background: color-mix(in srgb, var(--color-ink) 5%, transparent) !important;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 12%, transparent) !important;
+    font-size: .95rem !important; font-weight: 700;
+  }
+  :is(.ibx2-sheet-keys > button, .ibx2-sheet-keys > section > button, .ibx2-sheet-keys > .ibox-game-tools > button):not(.ibox-btn-ghost) { color: var(--color-ink) !important; }
+  .ibx2-sheet-keys > section > button [class*="text-["] { font-size: .95rem !important; }
+  /* repères (temps de jeu, dernière partie, journal…) : un seul panneau à colonnes */
+  :is(.ibx2-sheet-body, .ibox-sheet-b) > dl.flex-wrap {
+    display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 !important;
+    border-radius: 1.1rem; background: var(--sheet-panel, rgba(0,0,0,.24));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 12%, transparent); overflow: hidden;
+  }
+  :is(.ibx2-sheet-body, .ibox-sheet-b) > dl.flex-wrap > div { padding: .7rem .9rem; gap: .6rem !important; box-shadow: -1px 0 0 color-mix(in srgb, var(--color-ink) 12%, transparent); min-width: 0; }
+  :is(.ibx2-sheet-body, .ibox-sheet-b) > dl.flex-wrap > div:nth-child(n+4) { box-shadow: -1px 0 0 color-mix(in srgb, var(--color-ink) 12%, transparent), 0 -1px 0 color-mix(in srgb, var(--color-ink) 12%, transparent); }
+  :is(.ibx2-sheet-body, .ibox-sheet-b) > dl.flex-wrap > div > svg.ibox-ico:first-child, :is(.ibx2-sheet-body, .ibox-sheet-b) > dl.flex-wrap > div > button > svg.ibox-ico:first-child { width: 28px; height: 28px; }
+  /* journal : un bouton dans le panneau, mis à la mesure des autres repères */
+  :is(.ibx2-sheet-body, .ibox-sheet-b) > dl.flex-wrap > div > button { margin: 0 !important; padding: 0 !important; gap: .6rem !important; }
+  :is(.ibx2-sheet-body, .ibox-sheet-b) > dl.flex-wrap > div > button > span > span:first-child,
+  :is(.ibx2-sheet-body, .ibox-sheet-b) > dl.flex-wrap dt { font-size: .72rem !important; text-transform: uppercase; letter-spacing: .04em; color: color-mix(in srgb, var(--color-ink) 68%, transparent) !important; }
+  :is(.ibx2-sheet-body, .ibox-sheet-b) > dl.flex-wrap dd, :is(.ibx2-sheet-body, .ibox-sheet-b) > dl.flex-wrap > div > button > span > span:last-child { font-size: 1.05rem !important; }
+  /* infos du fichier */
+  :is(.ibx2-sheet-body, .ibox-sheet-b) > dl.grid { font-size: .95rem !important; row-gap: .35rem !important; }
+}
+/* touches rondes à icône seule (Images, Plus…) : leur nom à côté de l'icône */
+.ibx2-sheet-keys > .ibox-game-tools > button[aria-label]::before,
+.ibx2-sheet-keys > button.\!size-11[aria-label]::before {
+  content: attr(aria-label); order: 1; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+:is(.ibx2-sheet-main, .ibx2-sheet-keys) > * > svg, .ibx2-sheet-keys > .ibox-game-tools > * > svg { width: 1.2em; height: 1.2em; flex: none; }
+.ibox-sheet-text { font-size: 1rem; line-height: 1.5; color: color-mix(in srgb, var(--color-ink) 86%, transparent); white-space: pre-line; margin: 0; }
+/* colonne étroite de la fiche à un écran : repères plus serrés, la valeur passe à la ligne au lieu d'être coupée */
+@layer utilities {
+  .ibox-sheet-b > dl.flex-wrap > div { padding: .6rem .7rem; gap: .5rem !important; }
+  .ibox-sheet-b > dl.flex-wrap dd, .ibox-sheet-b > dl.flex-wrap > div > button > span > span:last-child { white-space: normal !important; overflow: visible !important; font-size: .98rem !important; line-height: 1.2; }
+}
+
+/* — Pied de la fiche à un écran (§43.32) : Jouer et le favori restent en bas de la colonne, à leur
+   place d'avant ; quand la colonne défile (Deck, Thor), ils restent collés au pied, sur un verre
+   qui floute ce qui passe dessous. Mode allégé et mouvement réduit : un dégradé, sans flou. — */
+.ibox-sheet-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: auto -1.5rem 0;
+  padding: 1rem 1.5rem 1.25rem;
+  background: color-mix(in srgb, var(--ibox-cream) 35%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 0.9rem);
+  mask-image: linear-gradient(to bottom, transparent, black 0.9rem);
+}
+/* la colonne n'a plus de marge du bas : le pied la porte, collé au bord sans défilement en trop */
+:has(> .ibox-sheet-foot) { padding-bottom: 0; }
+html:is([data-perf="lite"], [data-motion="reduced"]) .ibox-sheet-foot {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--ibox-cream) 92%, transparent) 1rem);
+}

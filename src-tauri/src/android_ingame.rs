@@ -37,6 +37,9 @@ pub struct Prefs {
     pub friends: bool,
     /// Notification « Partie en cours » (et le service qui garde iBox éveillé).
     pub session: bool,
+    /// Captures du système prises pendant la partie, rapatriées dans iBox au retour
+    /// (`android_moments.rs`).
+    pub captures: bool,
     /// Compte RetroAchievements (la clé reste dans le coffre, `metadata::keys`).
     pub ra_user: Option<String>,
     /// Textes dans la langue d'iBox ; absents : français ([`text`]).
@@ -45,7 +48,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { enabled: true, achievements: true, messages: true, friends: true, session: true, ra_user: None, texts: HashMap::new() }
+        Self { enabled: true, achievements: true, messages: true, friends: true, session: true, captures: true, ra_user: None, texts: HashMap::new() }
     }
 }
 
@@ -67,6 +70,8 @@ fn default_text(key: &str) -> &'static str {
         "friend.game" => "{0} lance « {1} »",
         "friend.request" => "{0} vous a ajouté en ami",
         "friend.invite" => "{0} vous invite à « {1} »",
+        "friend.remotePlay" => "{0} vous invite à jouer sur son PC (Remote Play)",
+        "friend.remoteWatch" => "{0} vous invite à regarder son écran (Remote Play)",
         "friend.message" => "{0} vous a écrit",
         _ => "",
     }
@@ -119,6 +124,11 @@ fn toast_text(p: &Prefs, payload: &Value) -> (String, Option<String>) {
         "message" => (text(p, "friend.message", &[&name]), body),
         "game" => (text(p, "friend.game", &[&name, &clip(&s("gameTitle"), 80)]), None),
         "request" => (text(p, "friend.request", &[&name]), None),
+        // Remote Play : pas de jeu nommé (l'hôte partage son écran), touchez pour répondre (§37)
+        "invite" if payload["remotePlay"] == true => {
+            let key = if s("mode") == "watch" { "friend.remoteWatch" } else { "friend.remotePlay" };
+            (text(p, key, &[&name]), None)
+        }
         "invite" => (text(p, "friend.invite", &[&name, &clip(&s("gameTitle"), 80)]), None),
         _ => (name, body),
     }
@@ -189,8 +199,12 @@ fn on_started(app: &AppHandle, payload: &str) {
         w.wake = true;
     }
     WAKE.notify_all();
-    if !prefs().session { return; }
     let title = v["title"].as_str().unwrap_or_default().to_string();
+    if prefs().captures {
+        let (a, t) = (app.clone(), title.clone());
+        std::thread::spawn(move || crate::android_moments::started(&a, &t));
+    }
+    if !prefs().session { return; }
     let emulator = v["emulatorName"].as_str().or(v["emulator_name"].as_str()).unwrap_or_default().to_string();
     let app = app.clone();
     std::thread::spawn(move || {
@@ -206,7 +220,10 @@ fn on_ended(app: &AppHandle) {
         w.last_play = Some(Instant::now());
     }
     let app = app.clone();
-    std::thread::spawn(move || { let _ = app.ibox_ingame().session_stop(); });
+    std::thread::spawn(move || {
+        let _ = app.ibox_ingame().session_stop();
+        if prefs().captures { crate::android_moments::ended(&app); }
+    });
 }
 
 // ——— Succès ———
@@ -313,18 +330,34 @@ fn announce(app: &AppHandle, p: &Prefs, u: &Unlock, raw: &Value) {
     let _ = app.ibox_ingame().post(&post);
 }
 
-fn interval() -> Duration {
-    if crate::power::status().on_battery { Duration::from_secs(90) } else { Duration::from_secs(45) }
+/// Délai entre deux lectures des succès : 45 s sur secteur, 90 s sur batterie ou en économiseur
+/// d'énergie.
+fn pause(on_battery: bool, saver: bool) -> Duration {
+    if on_battery || saver { Duration::from_secs(90) } else { Duration::from_secs(45) }
+}
+
+/// L'interface dort pendant la partie : la batterie relayée par `power_report` date du lancement.
+/// On la demande donc à `DeviceState.kt` (plugin), avec repli sur `power::status`.
+fn interval(app: &AppHandle) -> Duration {
+    use tauri_plugin_ibox_android::IboxAndroidExt;
+    match app.ibox_android().device_state() {
+        Ok(s) if s.battery >= 0 => pause(!s.charging, s.saver),
+        Ok(s) => pause(crate::power::status().on_battery, s.saver),
+        Err(_) => pause(crate::power::status().on_battery, false),
+    }
 }
 
 /// Fil de veille : lit les succès récents pendant la partie et 5 min après.
 fn watch_loop(app: AppHandle) {
+    // hors partie, le fil attend le réveil de `on_started` : pas besoin de demander la batterie
+    let mut active = false;
     loop {
+        let wait = if active { interval(&app) } else { pause(false, false) };
         {
             let Ok(guard) = WATCH.lock() else { return };
-            let (mut w, _) = WAKE.wait_timeout_while(guard, interval(), |w| !w.wake).unwrap_or_else(|e| e.into_inner());
+            let (mut w, _) = WAKE.wait_timeout_while(guard, wait, |w| !w.wake).unwrap_or_else(|e| e.into_inner());
             w.wake = false;
-            let active = w.playing || w.last_play.is_some_and(|t| t.elapsed() < AFTER_PLAY);
+            active = w.playing || w.last_play.is_some_and(|t| t.elapsed() < AFTER_PLAY);
             if !active { continue; }
         }
         let p = prefs();
@@ -419,6 +452,13 @@ mod tests {
     }
 
     #[test]
+    fn veille_espacee_sur_batterie() {
+        assert_eq!(pause(false, false), Duration::from_secs(45));
+        assert_eq!(pause(true, false), Duration::from_secs(90));
+        assert_eq!(pause(false, true), Duration::from_secs(90));
+    }
+
+    #[test]
     fn canaux_et_reglages() {
         let mut p = Prefs::default();
         assert_eq!(toast_channel(&json!({ "kind": "message" })), Some(Channel::Messages));
@@ -442,6 +482,18 @@ mod tests {
         assert_eq!((t.as_str(), b.as_deref()), ("Alex vous a écrit", Some("On joue ?")));
         let m = json!({ "kind": "message", "friendId": "f1" });
         assert_eq!(toast_id(&m), toast_id(&m), "les messages d'un ami se remplacent");
+    }
+
+    #[test]
+    fn invitation_remote_play_sans_jeu_nomme() {
+        let p = Prefs::default();
+        let (t, _) = toast_text(&p, &json!({ "kind": "invite", "remotePlay": true, "name": "Alex", "mode": "play", "gameTitle": "" }));
+        assert_eq!(t, "Alex vous invite à jouer sur son PC (Remote Play)");
+        let (t, _) = toast_text(&p, &json!({ "kind": "invite", "remotePlay": true, "name": "Alex", "mode": "watch" }));
+        assert_eq!(t, "Alex vous invite à regarder son écran (Remote Play)");
+        let (t, _) = toast_text(&p, &json!({ "kind": "invite", "netplay": true, "name": "Alex", "gameTitle": "Mario Kart" }));
+        assert_eq!(t, "Alex vous invite à « Mario Kart »");
+        assert!(matches!(toast_channel(&json!({ "kind": "invite", "remotePlay": true })), Some(Channel::Requests)));
     }
 
     #[test]

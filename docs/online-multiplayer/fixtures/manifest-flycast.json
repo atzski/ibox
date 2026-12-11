@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "os": "windows",
+  "engine": "flycast",
+  "retroarch": null,
+  "emu": "2.5",
+  "core": { "file": "flycast", "name": "Flycast", "version": "2.5", "installed": true },
+  "game": {
+    "found": true,
+    "fingerprint": { "crc": "8E2F4C11", "size": 1185760000, "data": null, "patch": null }
+  },
+  "status": "ready",
+  "problems": []
+}

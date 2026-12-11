@@ -19,6 +19,15 @@ export type InteractionMode = "desktop" | "console";
 export const isHandheld = (p: Pick<PlatformInfo, "steamDeck" | "handheld" | "device" | "android">): boolean =>
   !p.android && (p.steamDeck != null || p.handheld === true || !!p.device);
 
+/**
+ * Automatique choisit Console : console portable PC, ou appareil Android (Thor : manette d'abord).
+ * Sur Android, la mise en page des petits écrans reste la sienne (`styles/android.css`) : ni
+ * agrandissement `--mode-scale`, ni accueil à deux cases par rangée ; Console y apporte les aides de
+ * touches, la touche Menu vers le centre de contrôle et le curseur masqué.
+ */
+export const consoleByDefault = (p: Pick<PlatformInfo, "steamDeck" | "handheld" | "device" | "android">): boolean =>
+  isHandheld(p) || p.android === true;
+
 export function resolveInteractionMode(pref: InteractionPreference | undefined, signals: { handheld: boolean }): InteractionMode {
   if (pref === "desktop" || pref === "console") return pref;
   return signals.handheld ? "console" : "desktop";
@@ -26,7 +35,7 @@ export function resolveInteractionMode(pref: InteractionPreference | undefined, 
 
 export function useInteractionMode(): InteractionMode {
   const pref = useSettings((s) => s.interactionMode);
-  const handheld = usePlatform(isHandheld);
+  const handheld = usePlatform(consoleByDefault);
   return resolveInteractionMode(pref, { handheld });
 }
 
@@ -52,5 +61,8 @@ export function applyInteractionMode(mode: InteractionMode): void {
   if (mode === "console") {
     window.addEventListener("mousemove", onMouse);
     onMouse();
+    // En Console, l'anneau se voit dès l'arrivée (« Qui joue ? », accueil) : sans lui, rien ne disait
+    // où était la croix avant le premier appui. Un toucher ou la souris le retire (InputController).
+    document.documentElement.dataset.input = "keyboard";
   }
 }

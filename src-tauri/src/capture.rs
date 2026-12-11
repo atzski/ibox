@@ -1,12 +1,13 @@
-//! Captures en jeu : pendant une partie, le raccourci de capture (Alt+X par défaut) fige l'image du jeu et ouvre
-//! l'overlay iBox par-dessus (capture d'écran, clip des dernières secondes,
-//! Communauté). Les captures restent dans le dossier de données d'iBox, propre
-//! à chaque profil ; rien ne part en ligne sans un partage explicite.
+//! Captures en jeu et fenêtre `overlay`, qui ne sert plus qu'au menu en jeu (`ingame/`,
+//! bouton Guide, PS, Home ou Alt+X) : l'image du jeu est figée à l'ouverture, puis gardée
+//! (« Garder une capture ») ou un clip des dernières secondes est écrit (« Garder un clip »).
+//! L'ancien overlay de capture, ouvert à tout moment par Alt+X, est retiré (09/12/2026) : un
+//! seul overlay en jeu. Les captures restent dans le dossier de données d'iBox, propre à
+//! chaque profil ; rien ne part en ligne sans un partage explicite.
 //!
-//! Le raccourci marche aussi hors partie (capture de tout l'écran) ; le clip vidéo des
-//! dernières secondes (MP4 avec son, voir `clips.rs`), lui, n'est tenu que
-//! pendant un jeu. Les clips restent sur le PC : la Communauté n'accepte que
-//! les images (0.1.72).
+//! Le clip vidéo des dernières secondes (MP4 avec son, voir `clips.rs`) n'est tenu que
+//! pendant un jeu. Les clips restent sur le PC : la Communauté n'accepte que les images
+//! (0.1.72).
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -21,13 +22,12 @@ use crate::mobile::DesktopWindow;
 
 const LABEL: &str = "overlay";
 
-/// Image du jeu prise à l'appui sur le raccourci de capture (PNG), en attente d'être gardée.
+/// Image du jeu prise à l'ouverture du menu en jeu (PNG), en attente d'être gardée.
 static PENDING: Mutex<Option<Shot>> = Mutex::new(None);
 /// Jeu en cours (titre, console) tel que vu par la dernière vérification.
 static GAME: Mutex<Option<(String, String)>> = Mutex::new(None);
 /// Réglage « Clips » : la mémoire des dernières secondes est tenue pendant les parties.
 static CLIPS: AtomicBool = AtomicBool::new(true);
-static HOTKEY: AtomicBool = AtomicBool::new(true);
 /// La page de l'overlay est chargée et écoute `overlay-open` (`overlay_ready`).
 static READY: AtomicBool = AtomicBool::new(false);
 /// Ouverture demandée avant que la page soit prête : faite par `overlay_ready`.
@@ -66,7 +66,8 @@ pub fn file_name(at: u64, game: Option<&str>, ext: &str) -> String {
 
 /// Nom de capture valide (rien d'autre n'est lu ni supprimé).
 pub fn valid_name(name: &str) -> bool {
-    name.len() <= 80 && !name.starts_with('.') && (name.ends_with(".png") || name.ends_with(".gif") || name.ends_with(".mp4"))
+    // `.jpeg` : captures du système rapatriées sur Android (`android_moments.rs`) ; `.jpg` reste aux miniatures des clips
+    name.len() <= 80 && !name.starts_with('.') && (name.ends_with(".png") || name.ends_with(".gif") || name.ends_with(".mp4") || name.ends_with(".jpeg"))
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
         && name.matches('.').count() == 1
 }
@@ -95,6 +96,14 @@ fn store(app: &AppHandle, bytes: &[u8], ext: &str, game: Option<(String, String)
         let _ = fs::write(sidecar(&path), serde_json::to_vec(&json!({ "game": title, "platformId": platform })).unwrap_or_default());
     }
     describe(&path).ok_or_else(|| "Capture illisible.".into())
+}
+
+/// Capture venue d'ailleurs (Android : capture du système prise pendant la partie,
+/// `android_moments.rs`), datée de `at`. `None` : déjà là (même date, même jeu).
+pub fn import(app: &AppHandle, bytes: &[u8], ext: &str, game: Option<(String, String)>, at: u64) -> Result<Option<Capture>, String> {
+    let path = dir(app)?.join(file_name(at, game.as_ref().map(|g| g.0.as_str()), ext));
+    if path.exists() { return Ok(None); }
+    store(app, bytes, ext, game, at).map(Some)
 }
 
 // ——— Capture de l'écran (Windows GDI) ———
@@ -266,29 +275,7 @@ pub fn start(app: AppHandle) {
 }
 
 
-/// Raccourci de capture : l'overlay est déjà ouvert → il se ferme ; sinon l'image du jeu est figée puis l'overlay s'ouvre.
-/// Raccourci activé dans Paramètres › Système (la combinaison elle-même : `shortcut.rs`).
-pub(crate) fn hotkey_enabled() -> bool {
-    HOTKEY.load(Ordering::Relaxed)
-}
-
-pub(crate) fn on_hotkey(app: &AppHandle) {
-    if app.get_webview_window(LABEL).is_some_and(|w| w.is_visible().unwrap_or(false)) {
-        hide(app);
-        return;
-    }
-    // iClips activé : son panneau remplace l'overlay de capture (l'image est figée à l'ouverture)
-    if crate::plugins::panel::takes_capture(app) {
-        crate::plugins::panel::toggle(app);
-        return;
-    }
-    let game = GAME.lock().ok().and_then(|g| g.clone());
-    let shot = grab_screen().and_then(|(w, h, rgb)| encode_png(w, h, &rgb).ok());
-    if let Ok(mut p) = PENDING.lock() { *p = shot.map(|png| Shot { png, game, at: now() }); }
-    show(app);
-}
-
-/// Android : pas d'overlay de capture (une seule fenêtre).
+/// Android : pas d'overlay (une seule fenêtre).
 #[cfg(mobile)]
 fn window(_: &AppHandle) -> Option<tauri::WebviewWindow> {
     None
@@ -297,8 +284,13 @@ fn window(_: &AppHandle) -> Option<tauri::WebviewWindow> {
 #[cfg(desktop)]
 fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     if let Some(w) = app.get_webview_window(LABEL) { return Some(w); }
+    // Linux : titre propre à l'overlay, pour le marquer sous gamescope (`ingame::mark_gamescope_overlay`)
+    #[cfg(target_os = "linux")]
+    let title = crate::ingame::OVERLAY_TITLE;
+    #[cfg(not(target_os = "linux"))]
+    let title = "iBox";
     WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
-        .title("iBox")
+        .title(title)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -309,6 +301,8 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         // page rechargée (processus WebView relancé…) : plus prête tant qu'elle ne l'a pas redit
         .on_page_load(|_, p| if matches!(p.event(), tauri::webview::PageLoadEvent::Started) { READY.store(false, Ordering::Relaxed) })
         .build()
+        // hors des clips : « Garder un clip » ne doit pas finir sur le menu par-dessus le jeu en pause
+        .inspect(crate::music::backdrop::exclude_from_capture)
         .map_err(|e| eprintln!("iBox : overlay indisponible : {e}"))
         .ok()
 }
@@ -334,7 +328,7 @@ fn show(app: &AppHandle) {
             std::thread::spawn(move || {
                 std::thread::sleep(READY_WAIT);
                 if WANTED.swap(false, Ordering::Relaxed) {
-                    crate::crash::record("overlay de capture : page pas prête après 6 s, fenêtre laissée masquée");
+                    crate::crash::record("overlay en jeu : page pas prête après 6 s, fenêtre laissée masquée");
                     if let Ok(mut p) = PENDING.lock() { *p = None; }
                 }
             });
@@ -358,7 +352,7 @@ fn present(app: &AppHandle, w: &tauri::WebviewWindow) {
     std::thread::spawn(move || {
         std::thread::sleep(DRAWN_WAIT);
         if OPENED.load(Ordering::Relaxed) == open && DRAWN.load(Ordering::Relaxed) != open {
-            crate::crash::record("overlay de capture : page muette après l'ouverture, fenêtre retirée");
+            crate::crash::record("overlay en jeu : page muette après l'ouverture, fenêtre retirée");
             if let Ok(mut p) = PENDING.lock() { *p = None; }
             hide(&watch);
         }
@@ -366,6 +360,9 @@ fn present(app: &AppHandle, w: &tauri::WebviewWindow) {
     let _ = w.show();
     let _ = w.set_always_on_top(true);
     let _ = w.set_focus();
+    // Mode Jeu : gamescope ne dessine par-dessus le jeu qu'une fenêtre marquée comme overlay
+    #[cfg(target_os = "linux")]
+    crate::ingame::mark_gamescope_overlay();
     // appui lu sur l'état des touches (jeu qui coupe `WM_HOTKEY`) : Windows n'accorde
     // pas le premier plan d'office, on le prend comme le panneau musique
     #[cfg(windows)]
@@ -399,7 +396,32 @@ pub async fn overlay_shown(app: AppHandle) {
     }
 }
 
+// ——— Menu en jeu (`ingame.rs`) : même fenêtre, autre page ———
+
+/// L'overlay (menu en jeu) est affiché.
+pub(crate) fn overlay_visible(app: &AppHandle) -> bool {
+    app.get_webview_window(LABEL).is_some_and(|w| w.is_visible().unwrap_or(false))
+}
+
+/// Image du jeu figée à l'ouverture du menu en jeu : fond du menu et « Garder la capture ».
+pub(crate) fn freeze_for_menu(app: &AppHandle) {
+    let _ = app;
+    let game = GAME.lock().ok().and_then(|g| g.clone());
+    let shot = grab_screen().and_then(|(w, h, rgb)| encode_png(w, h, &rgb).ok());
+    if let Ok(mut p) = PENDING.lock() { *p = shot.map(|png| Shot { png, game, at: now() }); }
+}
+
+pub(crate) fn show_overlay(app: &AppHandle) {
+    show(app);
+}
+
+pub(crate) fn hide_overlay(app: &AppHandle) {
+    hide(app);
+}
+
 fn hide(app: &AppHandle) {
+    // un jeu mis en pause par le menu en jeu reprend, quelle que soit la raison de la fermeture
+    crate::ingame::overlay_hidden(app);
     OPENED.fetch_add(1, Ordering::Relaxed);
     let app = app.clone();
     std::thread::spawn(move || {
@@ -416,11 +438,14 @@ fn hide(app: &AppHandle) {
 // ——— Commandes ———
 
 #[tauri::command]
-pub fn overlay_state() -> Value {
+pub fn overlay_state(app: AppHandle) -> Value {
+    // menu en jeu (bouton Guide) : la page montre le menu, avec la partie en cours
+    let ingame = if crate::ingame::menu_open() { crate::ingame::state_json(&app) } else { Value::Null };
     let pending = PENDING.lock().ok();
     let shot = pending.as_ref().and_then(|p| p.as_ref());
     let game = shot.and_then(|s| s.game.clone()).or_else(|| GAME.lock().ok().and_then(|g| g.clone()));
     json!({
+        "ingame": ingame,
         "game": game.as_ref().map(|g| &g.0), "platformId": game.as_ref().map(|g| &g.1),
         "hasShot": shot.is_some(), "clipSeconds": crate::clips::available_seconds(), "clipMax": crate::clips::settings().seconds, "clips": CLIPS.load(Ordering::Relaxed),
     })
@@ -433,7 +458,7 @@ pub fn overlay_preview() -> Result<tauri::ipc::Response, String> {
     p.as_ref().map(|s| tauri::ipc::Response::new(s.png.clone())).ok_or_else(|| "Aucune image.".into())
 }
 
-/// Garde l'image figée à l'appui sur le raccourci de capture.
+/// Garde l'image figée à l'ouverture du menu en jeu (« Garder une capture »).
 #[tauri::command]
 pub async fn overlay_save_shot(app: AppHandle) -> Result<Capture, String> {
     let shot = PENDING.lock().map_err(|_| "Indisponible.")?.take().ok_or("Aucune image à garder.")?;
@@ -446,7 +471,7 @@ pub async fn overlay_save_clip(app: AppHandle) -> Result<Capture, String> {
     save_clip(app).await
 }
 
-/// Garde les dernières secondes de jeu (overlay de capture, panneau d'iClips).
+/// Garde les dernières secondes de jeu (menu en jeu, panneau d'un plugin).
 pub async fn save_clip(app: AppHandle) -> Result<Capture, String> {
     save_clip_as(app, None).await
 }
@@ -496,20 +521,11 @@ pub async fn overlay_close(app: AppHandle) {
     hide(&app);
 }
 
-/// Ouvre la Communauté dans iBox depuis l'overlay.
 #[tauri::command]
-pub async fn overlay_open_community(app: AppHandle) {
-    hide(&app);
-    crate::shell::show_main(&app);
-    let _ = app.emit_to("main", "open-community", ());
-}
-
-#[tauri::command]
-pub fn capture_settings(clips: bool, hotkey: bool, clip: Option<crate::clips::ClipSettings>, output_device: Option<String>, mic_device: Option<String>) {
+pub fn capture_settings(clips: bool, clip: Option<crate::clips::ClipSettings>, output_device: Option<String>, mic_device: Option<String>) {
     CLIPS.store(clips, Ordering::Relaxed);
     if let Some(c) = clip { crate::clips::configure(c); }
     crate::clips::set_devices(output_device, mic_device);
-    HOTKEY.store(hotkey, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -733,8 +749,8 @@ pub fn capture_state(app: &AppHandle) -> Value {
         // appareils de son : choisis (null : celui par défaut) et branchés
         "outputDevice": crate::clips::devices().0, "micDevice": crate::clips::devices().1,
         "outputs": crate::remote_play::audio::endpoints(false), "inputs": crate::remote_play::audio::endpoints(true),
-        // raccourci de l'overlay d'iBox : il ouvre le panneau d'iClips
-        "overlayKeys": if HOTKEY.load(Ordering::Relaxed) { crate::shortcut::capture_keys() } else { None },
+        // ancien raccourci de l'overlay de capture, qui ouvrait le panneau d'iClips : retiré
+        "overlayKeys": Value::Null,
     })
 }
 
@@ -896,6 +912,10 @@ pub async fn community_share(app: AppHandle, name: String, caption: Option<Strin
     if capture.kind != "screenshot" {
         return Err(bad("Les clips ne se partagent pas dans la Communauté pour le moment : seules les images sont acceptées."));
     }
+    // JPEG (capture du système sur Android) : l'outil de publication la repasse en PNG
+    if name.ends_with(".jpeg") {
+        return Err(bad("Ouvrez cette capture avec « Dessiner dessus » pour la publier."));
+    }
     let bytes = read_bytes(&app, &name).map_err(|e| bad(&e))?;
     let post = Post { game: capture.game, platform: capture.platform_id, caption, mentions, thumb: None };
     tauri::async_runtime::spawn_blocking(move || upload_screenshot(bytes, post, None)).await.map_err(|_| bad("Partage interrompu."))?
@@ -1033,12 +1053,33 @@ struct LayoutPost {
     preview: usize,
     layout: usize,
     thumb: usize,
+    /// images à joindre (collections et cases Décoration, fond, étagères) : iBox les lit sur le disque
+    #[serde(default)]
+    files: Option<LayoutFiles>,
+}
+
+#[derive(serde::Deserialize)]
+struct LayoutFiles {
+    art: Vec<crate::home_share::ArtSource>,
+    #[serde(default)]
+    wallpaper: bool,
+    #[serde(default)]
+    shelf: bool,
+    /// images de cases Jeu, à la fin du corps après la miniature, dans cet ordre
+    #[serde(default)]
+    tiles: Vec<LayoutTile>,
+}
+
+#[derive(serde::Deserialize)]
+struct LayoutTile {
+    id: String,
+    size: usize,
 }
 
 /// Accueil partagé dans le mur : aperçu, description (`home.json` allégé) et miniature à la suite
 /// dans le corps, leurs tailles et le titre en JSON (ASCII) dans l'en-tête `x-post`.
 #[tauri::command]
-pub async fn community_share_layout(request: tauri::ipc::Request<'_>) -> Result<Value, crate::inetbox::Error> {
+pub async fn community_share_layout(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Value, crate::inetbox::Error> {
     let bad = |m: &str| crate::inetbox::Error::new("INVALID_INPUT", m);
     let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err(bad("Accueil manquant.")) };
     let post: LayoutPost = request.headers().get("x-post").and_then(|v| v.to_str().ok())
@@ -1047,16 +1088,32 @@ pub async fn community_share_layout(request: tauri::ipc::Request<'_>) -> Result<
     if title.is_empty() { return Err(bad("Donnez un nom à votre accueil.")); }
     // mêmes contrôles que le serveur : deux JPEG et une description de 256 Ko au plus
     let jpeg = |b: &[u8]| b.len() >= 16 && b.starts_with(&[0xff, 0xd8, 0xff]);
-    if post.preview + post.layout + post.thumb != body.len() || post.layout > 256 * 1024 || post.preview > 400 * 1024 || post.thumb > 256 * 1024 {
+    let tiles: usize = post.files.as_ref().map_or(0, |f| f.tiles.iter().map(|t| t.size).sum());
+    if post.preview + post.layout + post.thumb + tiles != body.len() || post.layout > 256 * 1024 || post.preview > 400 * 1024 || post.thumb > 256 * 1024 {
         return Err(bad("Accueil trop lourd pour être partagé."));
     }
     let (preview, rest) = body.split_at(post.preview);
-    let thumb = &rest[post.layout..];
+    let thumb = &rest[post.layout..post.layout + post.thumb];
     if !jpeg(preview) || !jpeg(thumb) { return Err(bad("Aperçu invalide.")); }
-    let meta = vec![("title", title.chars().take(60).collect::<String>()), ("games", post.games.min(5000).to_string()),
+    let mut meta = vec![("title", title.chars().take(60).collect::<String>()), ("games", post.games.min(5000).to_string()),
         ("preview", post.preview.to_string()), ("layout", post.layout.to_string()), ("thumb", post.thumb.to_string())];
-    let body = body.to_vec();
-    tauri::async_runtime::spawn_blocking(move || crate::inetbox::upload_layout(&meta, body)).await.map_err(|_| bad("Partage interrompu."))?
+    let base = body.len() - tiles;
+    let mut body = body.to_vec();
+    let tile_bytes = body.split_off(base);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut at = 0;
+        let tiles: Vec<(String, &[u8])> = post.files.as_ref().map_or_else(Vec::new, |f| f.tiles.iter().map(|t| {
+            let part = &tile_bytes[at..at + t.size];
+            at += t.size;
+            (t.id.clone(), part)
+        }).collect());
+        // images illisibles : l'accueil part sans elles, comme avant
+        if let Some(files) = post.files.as_ref().and_then(|f| crate::home_share::wall_files(&app, &f.art, f.wallpaper, f.shelf, &tiles).ok().flatten()) {
+            meta.push(("files", files.len().to_string()));
+            body.extend_from_slice(&files);
+        }
+        crate::inetbox::upload_layout(&meta, body)
+    }).await.map_err(|_| bad("Partage interrompu."))?
 }
 
 /// Description d'un accueil partagé dans le mur (JSON), pour l'essayer ou compter ses jeux.
@@ -1143,6 +1200,8 @@ mod tests {
         assert_eq!(file_name(1700000000000, Some("Zelda: Link's Awakening DX"), "png"), "1700000000000-zelda-link-s-awakening-dx.png");
         assert_eq!(file_name(1, None, "gif"), "1-ibox.gif");
         assert!(valid_name("1700000000000-zelda.png"));
+        assert!(valid_name("1700000000000-zelda.jpeg"));
+        assert!(!valid_name("1700000000000-zelda.jpg"));
         assert!(!valid_name("../x.png"));
         assert!(!valid_name("a.json"));
         assert!(!valid_name("a.b.png"));

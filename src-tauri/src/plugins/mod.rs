@@ -91,11 +91,20 @@ fn load_manifest(dir: &std::path::Path) -> Option<Manifest> {
     Manifest::parse(&std::fs::read(dir.join("manifest.json")).ok()?).ok()
 }
 
+/// Plugins mis de côté : iBox ne les active pas et ne les montre pas (ni installés, ni au
+/// catalogue). Leurs fichiers et leur registre restent sur le disque : les retirer d'ici
+/// suffit à les retrouver. iClips : débranché le 09/12/2026, à finir plus tard.
+const SET_ASIDE: &[&str] = &["iclips"];
+
+pub fn set_aside(id: &str) -> bool {
+    SET_ASIDE.contains(&id)
+}
+
 /// Relit le registre et les manifestes des plugins activés.
 fn reload<R: Runtime>(app: &AppHandle<R>) -> HashMap<String, Arc<Active>> {
     let mut map = HashMap::new();
     if let Some(root) = root(app) {
-        for (id, p) in Registry::load(&root).enabled() {
+        for (id, p) in Registry::load(&root).enabled().filter(|(id, _)| !set_aside(id)) {
             let dir = install::version_dir(&root, id, &p.version);
             match load_manifest(&dir) {
                 Some(m) if &m.id == id && m.version == p.version => {
@@ -330,7 +339,7 @@ fn list_view(app: &AppHandle, entries: &[catalog::Entry], catalog_error: Option<
     let revoked = cached_revoked();
     let reg = root.as_deref().map(Registry::load).unwrap_or_default();
     let mut out: Vec<PluginView> = Vec::new();
-    for (id, p) in &reg.plugins {
+    for (id, p) in reg.plugins.iter().filter(|(id, _)| !set_aside(id)) {
         let dir = root.as_ref().map(|r| install::version_dir(r, id, &p.version));
         let m = dir.as_deref().and_then(load_manifest);
         let entry = entries.iter().find(|e| &e.id == id);
@@ -350,7 +359,7 @@ fn list_view(app: &AppHandle, entries: &[catalog::Entry], catalog_error: Option<
             screen: m.screen.as_ref().map(|s| s.title.clone().unwrap_or_else(|| m.name.clone())),
         });
     }
-    for e in entries.iter().filter(|e| !reg.plugins.contains_key(&e.id)) {
+    for e in entries.iter().filter(|e| !reg.plugins.contains_key(&e.id) && !set_aside(&e.id)) {
         out.push(PluginView {
             id: e.id.clone(),
             name: e.name.clone(),
@@ -406,7 +415,7 @@ pub async fn plugins_list(app: AppHandle, refresh: Option<bool>) -> Result<Plugi
 pub async fn plugins_install(app: AppHandle, id: String, accepted: Option<Vec<String>>) -> Result<PluginList, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _busy = BUSY.lock().map_err(|_| "Installation déjà en cours.")?;
-        let entry = cached_catalog().into_iter().find(|e| e.id == id).ok_or("Plugin absent du catalogue.")?;
+        let entry = cached_catalog().into_iter().find(|e| e.id == id && !set_aside(&e.id)).ok_or("Plugin absent du catalogue.")?;
         let root = root(&app).ok_or("Dossier des plugins indisponible.")?;
         let before = Registry::load(&root).plugins.get(&entry.id).cloned();
         if let Some(b) = &before {

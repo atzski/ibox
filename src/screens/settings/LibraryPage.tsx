@@ -4,6 +4,7 @@ import { Button, Segmented } from "@/components/ui/Button";
 import { sound } from "@/services/sound";
 import { FoldersPanel } from "@/components/library/FoldersPanel";
 import { MetadataPanel } from "@/components/library/MetadataPanel";
+import { ScreenScraperService } from "@/components/manual/ManualSettings";
 import { EmulatorsPanel } from "@/components/library/EmulatorsPanel";
 import { IidbPanel } from "@/components/assets/IidbPanel";
 import { ConsolesPanel } from "@/components/extras/ConsolesPanel";
@@ -21,6 +22,7 @@ import { savesApi, type SaveSettings, type SyncStatus } from "@/services/extras"
 import { Group, RoundButton, Row, Toggle } from "./ui";
 import { GoogleDriveRow } from "./GoogleDrive";
 import { humanError } from "@/services/humanError";
+import { androidApi } from "@/services/android";
 
 // ——— Jeux › Sources de jeux ———
 
@@ -112,6 +114,7 @@ export function ConsolesPage() {
  * que dans le panneau « Sauvegardes » des fiches. Absent hors de l'application (aperçu web).
  */
 export function SavesGroup() {
+  const android = usePlatform((p) => !!p.android);
   const [settings, setSettings] = useState<SaveSettings | null>(null);
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -152,6 +155,12 @@ export function SavesGroup() {
     );
   };
   const choose = async () => {
+    // Android : sélecteur d'iBox (un chemin de fichiers, pas une adresse content://)
+    if (android) {
+      const dir = await androidApi.pickPlainFolder("Dossier de synchronisation", settings.syncDir ?? null);
+      if (dir) change({ ...settings, syncDir: dir });
+      return;
+    }
     const { open } = await import("@tauri-apps/plugin-dialog");
     const dir = await open({ directory: true, multiple: false, title: "Dossier de synchronisation" });
     if (typeof dir === "string") change({ ...settings, syncDir: dir });
@@ -342,6 +351,9 @@ export function ImagesPage() {
         <div className="border-none">
           <MetadataPanel />
         </div>
+      </Group>
+      <Group title="Compte ScreenScraper" icon="key" note="Facultatif. Un compte gratuit sur screenscraper.fr vous donne votre propre quota : tranches, dos et manuels arrivent plus vite et plus sûrement quand le service est chargé.">
+        <ScreenScraperService Row={Row} />
       </Group>
       <Group title="Illustrations des consoles" icon="database">
         <div className="border-none">

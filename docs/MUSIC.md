@@ -57,7 +57,7 @@ Maquette interactive de l'overlay : artifact « Music in the Box » (privé).
 
 ### Raccourcis (`hotkeys.rs`)
 
-- **Clavier** : on sort la boucle `RegisterHotKey` de `capture.rs` pour en faire un registre commun (fait : `shortcut.rs`, Alt+X pour la capture et Alt+C pour la musique), au lieu d'un fil par fonctionnalité.
+- **Clavier** : on sort la boucle `RegisterHotKey` de `capture.rs` pour en faire un registre commun (fait : `shortcut.rs`, Alt+X pour le menu en jeu et Alt+C pour la musique), au lieu d'un fil par fonctionnalité.
 - **Manette** : il faut une lecture native par XInput, toutes les 16 ms environ.
   - La Gamepad API de Chromium ne voit rien quand la fenêtre est cachée ou n'a pas le focus.
   - Elle n'expose pas non plus le bouton Guide, que seul `XInputGetStateEx` (ordinal 100 de `xinput1_4.dll`) permet de lire.

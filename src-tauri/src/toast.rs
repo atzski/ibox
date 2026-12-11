@@ -98,6 +98,11 @@ pub fn push(app: &AppHandle, payload: Value) {
     // `always` (posé seulement par iBox, jamais par une commande) : témoin du micro des clips
     // automatiques et clip gardé sans iBox devant, montrés même en « Ne pas déranger »
     let always = payload["always"].as_bool() == Some(true);
+    // toute nouvelle est aussi gardée dans le centre de notifications de la fenêtre principale
+    // (sauf celles qui en viennent, `toast_notice`) : elle s'y rouvre ou s'y efface plus tard
+    if payload["fromCenter"].as_bool() != Some(true) {
+        let _ = app.emit_to("main", "toast-log", &payload);
+    }
     if !always && !allowed(kind, ENABLED.load(Ordering::Relaxed), FRIENDS.load(Ordering::Relaxed)) { return; }
     // Android : iBox derrière un émulateur, la nouvelle devient aussi une notification Android
     crate::android_ingame::on_toast(app, &payload);
@@ -143,6 +148,7 @@ pub async fn toast_notice(app: AppHandle, title: String, body: Option<String>, i
     let clip = |s: String, n: usize| s.chars().take(n).collect::<String>();
     push(&app, serde_json::json!({
         "kind": "notice",
+        "fromCenter": true,
         "friendId": "",
         "name": clip(title, 90),
         "body": body.map(|b| clip(b, 180)),

@@ -3,6 +3,7 @@
 
 pub mod archive;
 pub mod catalog;
+pub mod cores;
 pub mod commands;
 pub mod download;
 pub mod flatpak;

@@ -30,57 +30,64 @@ export const AVATAR_PRESETS: { id: string; icon: IconName; from: string; to: str
 /**
  * Photo de profil. Sans choix : l'initiale du nom sur un dégradé pastel.
  */
-export function Avatar({ size = 40, choice, name, className = "" }: { size?: number; choice?: AvatarChoice | null; name?: string; className?: string }) {
+/**
+ * `fluid` : la taille suit la taille du texte (`size` px à 14 px de base, en rem) ; pour la barre du
+ * haut, dont tout le reste rapetisse avec l'écran (docs/design/optimisation-espace.md).
+ */
+export function Avatar({ size = 40, choice, name, className = "", fluid = false }: { size?: number; choice?: AvatarChoice | null; name?: string; className?: string; fluid?: boolean }) {
   const stored = useSettings((s) => s.profileAvatar);
   const profileName = useSettings((s) => s.profileName);
   const c = choice === undefined ? stored : choice;
   const label = (name ?? profileName).trim() || "Joueur";
-  const box: CSSProperties = { width: size, height: size };
+  const u: Len = (k = 1) => (fluid ? `${Math.round(((size * k) / 14) * 1000) / 1000}rem` : size * k);
+  const box: CSSProperties = { width: u(), height: u() };
   const ring = `relative shrink-0 overflow-hidden rounded-full shadow-xs ring-2 ring-white/80 ${className}`;
 
-  if (c?.type === "riot-champion") return <RemoteAvatar key={riotChampionImage(c)} src={riotChampionImage(c)} label={label} box={box} ring={ring} size={size} />;
-  if (c?.type === "riot") return <RemoteAvatar key={riotImage(c)} src={riotImage(c)} label={label} box={box} ring={ring} size={size} />;
+  if (c?.type === "riot-champion") return <RemoteAvatar key={riotChampionImage(c)} src={riotChampionImage(c)} label={label} box={box} ring={ring} u={u} />;
+  if (c?.type === "riot") return <RemoteAvatar key={riotImage(c)} src={riotImage(c)} label={label} box={box} ring={ring} u={u} />;
   if (c?.type === "image") {
     return <img src={c.dataUrl} alt="" draggable={false} className={`${ring} object-cover`} style={box} />;
   }
-  if (c?.type === "game") return <GameAvatar gameId={c.gameId} box={box} ring={ring} fallback={label} />;
-  if (c?.type === "platform") return <PlatformAvatar platformId={c.platformId} box={box} ring={ring} fallback={label} />;
+  if (c?.type === "game") return <GameAvatar gameId={c.gameId} box={box} ring={ring} fallback={label} u={u} />;
+  if (c?.type === "platform") return <PlatformAvatar platformId={c.platformId} box={box} ring={ring} fallback={label} u={u} />;
   const preset = c?.type === "preset" ? AVATAR_PRESETS.find((p) => p.id === c.id) : undefined;
   if (preset) {
     return (
       <span className={`${ring} grid place-items-center text-white`} style={{ ...box, background: `linear-gradient(140deg, ${preset.from}, ${preset.to})` }}>
-        <Icon name={preset.icon} size={`${size * 0.5}px`} />
+        <Icon name={preset.icon} size={fluid ? String(u(0.5)) : `${size * 0.5}px`} />
       </span>
     );
   }
-  return <Initial label={label} box={box} ring={ring} size={size} />;
+  return <Initial label={label} box={box} ring={ring} u={u} />;
 }
 
-function RemoteAvatar({ src, label, box, ring, size }: { src?: string; label: string; box: CSSProperties; ring: string; size: number }) {
+type Len = (k?: number) => number | string;
+
+function RemoteAvatar({ src, label, box, ring, u }: { src?: string; label: string; box: CSSProperties; ring: string; u: Len }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const retry = () => setFailed(false);
     window.addEventListener("online", retry);
     return () => window.removeEventListener("online", retry);
   }, []);
-  if (!src || failed) return <Initial label={label} box={box} ring={ring} size={size} />;
+  if (!src || failed) return <Initial label={label} box={box} ring={ring} u={u} />;
   return <img src={src} alt="" loading="lazy" decoding="async" draggable={false} className={`${ring} object-cover`} style={box} onError={() => setFailed(true)} />;
 }
 
-function Initial({ label, box, ring, size }: { label: string; box: CSSProperties; ring: string; size: number }) {
+function Initial({ label, box, ring, u }: { label: string; box: CSSProperties; ring: string; u: Len }) {
   return (
     <span
       className={`${ring} grid place-items-center bg-[linear-gradient(135deg,var(--ibox-peach),var(--ibox-lavender))] font-display font-semibold text-on-accent`}
-      style={{ ...box, fontSize: size * 0.44 }}
+      style={{ ...box, fontSize: u(0.44) }}
     >
       {label.slice(0, 1).toUpperCase()}
     </span>
   );
 }
 
-function GameAvatar({ gameId, box, ring, fallback }: { gameId: string; box: CSSProperties; ring: string; fallback: string }) {
+function GameAvatar({ gameId, box, ring, fallback, u }: { gameId: string; box: CSSProperties; ring: string; fallback: string; u: Len }) {
   const game = useLibrary((s) => s.games.find((g) => g.id === gameId));
-  if (!game) return <Initial label={fallback} box={box} ring={ring} size={Number(box.width)} />;
+  if (!game) return <Initial label={fallback} box={box} ring={ring} u={u} />;
   return (
     <span className={ring} style={box}>
       {/* jaquette centrée dans le cercle (le haut, souvent le plus parlant) */}
@@ -91,8 +98,8 @@ function GameAvatar({ gameId, box, ring, fallback }: { gameId: string; box: CSSP
   );
 }
 
-function PlatformAvatar({ platformId, box, ring, fallback }: { platformId: string; box: CSSProperties; ring: string; fallback: string }) {
+function PlatformAvatar({ platformId, box, ring, fallback, u }: { platformId: string; box: CSSProperties; ring: string; fallback: string; u: Len }) {
   const icon = usePlatformArt(platformId, "platform_icon");
-  if (!icon) return <Initial label={fallback} box={box} ring={ring} size={Number(box.width)} />;
+  if (!icon) return <Initial label={fallback} box={box} ring={ring} u={u} />;
   return <span className={`${ring} grid place-items-center bg-white`} style={box}><img src={icon} alt="" draggable={false} className="h-[78%] w-[78%] object-contain" /></span>;
 }

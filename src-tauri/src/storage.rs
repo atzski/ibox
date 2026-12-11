@@ -47,7 +47,7 @@ pub fn manuals_dir(data: &Path) -> PathBuf {
     root(data).join(MANUALS)
 }
 
-fn save_config(data: &Path, root: Option<&Path>) -> io::Result<()> {
+pub(crate) fn save_config(data: &Path, root: Option<&Path>) -> io::Result<()> {
     let path = data.join(CONFIG);
     let Some(root) = root else {
         return match fs::remove_file(&path) {

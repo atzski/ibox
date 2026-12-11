@@ -439,10 +439,20 @@ pub fn diagnostic_save(app: AppHandle, text: String) -> Result<String, String> {
     if text.len() > 2 * 1024 * 1024 {
         return Err("Rapport trop volumineux.".into());
     }
+    let stamp = crate::library::now_iso().replace([':', '-'], "").replace('T', "-").chars().take(15).collect::<String>();
+    let name = format!("ibox-diagnostic-{stamp}.txt");
+    // Android : pas d'explorateur à ouvrir ; le dossier public « Download » se retrouve avec le
+    // gestionnaire de fichiers et en USB (docs/ANDROID.md §38). Repli : dossier de l'application.
+    #[cfg(target_os = "android")]
+    {
+        let download = std::path::PathBuf::from("/storage/emulated/0/Download").join(&name);
+        if std::fs::write(&download, &text).is_ok() {
+            return Ok(download.display().to_string());
+        }
+    }
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("diagnostics");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let stamp = crate::library::now_iso().replace([':', '-'], "").replace('T', "-").chars().take(15).collect::<String>();
-    let path = dir.join(format!("ibox-diagnostic-{stamp}.txt"));
+    let path = dir.join(name);
     std::fs::write(&path, text).map_err(|e| e.to_string())?;
     // chemin construit par iBox (jamais un nom venant de l'extérieur), passé comme un seul argument
     let _ = reveal(&path);

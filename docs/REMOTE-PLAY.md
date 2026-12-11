@@ -113,7 +113,7 @@ Windows 10 build 20348+, à vérifier sur 19041) pour « le jeu seulement ». Op
 |---|---|---|
 | ViGEmBus | signé, très répandu, BSD-3, **fin de vie annoncée (2023)** | utilisé **seulement s'il est déjà installé** ; iBox n'installe jamais de pilote (client : §9) |
 | Pilote VHF maison | signature EV + WHQL coûteuse | écarté à court terme |
-| Entrée native des émulateurs | sans pilote, au cas par cas | à étudier (RetroArch) |
+| Entrée native des émulateurs | sans pilote, au cas par cas | RetroArch : Network RetroPad (§17) |
 
 Risque principal du projet : sans pilote de manette virtuelle maintenu, le mode Local Multiplayer
 dépend de ViGEmBus. Le diagnostic le signale honnêtement.
@@ -545,7 +545,7 @@ après coup) ; `online::api` (identifiants, messages fixes, HTTPS, formes JSON d
 
 **Essais réels du 16/11/2026** (ce PC, RTX 5080) :
 - `cargo test --lib stun_real -- --ignored` : 2/2 serveurs STUN publics répondent en IPv4 et en IPv6.
-- `GET https://inetbox-server.onrender.com/health` : `version 0.11.0`, `remote-play-signaling` présent.
+- `GET <iNetbox>/health` (adresse dans inetbox.txt) : `version 0.11.0`, `remote-play-signaling` présent.
 - `online::e2e_tests` (serveur iNetbox **local** PGlite, deux comptes temporaires supprimés à la fin,
   hôte complet `Network::Internet` face à un invité str0m qui a fait sa propre collecte STUN) :
   refus par défaut (`REQUESTS_REFUSED`), invitation reçue, jeton à usage unique, offre et réponse
@@ -817,3 +817,155 @@ dans Chromium : 280 images sur 280, décodage médian 0,4 ms, dessin 0,1 ms, auc
 **À éprouver à deux PC** : session par Internet en invité natif (latence de bout en bout comparée
 à l'invité WebView par le forçage ci-dessus), et un PC avec une règle de blocage réelle.
 
+
+## 17. Network RetroPad : manettes des invités dans RetroArch sans ViGEmBus (07/12/2026)
+
+Point 6 de la phase 2. Quand le jeu a été lancé par iBox dans RetroArch, la manette de chaque
+invité devient le **joueur 2, 3… de RetroArch** par son pilote d'entrée réseau (Network RetroPad),
+en UDP sur la boucle locale ; ViGEmBus reste la voie des jeux PC et le repli. La manette locale de
+l'hôte reste le joueur 1. Rien à télécharger, aucun droit d'administrateur, modèle de droits
+inchangé (la permission Gamepad reste exigée par `permissions.rs`).
+
+**Protocole** (vérifié dans les sources de RetroArch 1.21.0, 1.22.2 et master, `input/input_driver.h`
+et `input_driver.c` ; GPL : protocole seul, aucun code repris). Un datagramme de 20 octets par
+commande : `port`, `device`, `index`, `id` (int32) puis `state` (uint16) et 2 octets de bourrage,
+dans l'ordre des octets de l'émetteur. `device` 1 = bouton RetroPad (`id` 0–15, `state` 0/1) ;
+`device` 5 = stick (`index` 0 gauche / 1 droit, `id` 0 X / 1 Y, valeur signée, **Y positif vers le
+bas**). Le joueur N écoute `network_remote_base_port + N − 1` (55400 par défaut) si
+`network_remote_enable` et `network_remote_enable_user_pN` sont vrais ; le champ `port` est ignoré.
+Pas de gâchette analogique (LT/RT → L2/R2 au seuil XInput 30) ni de vibration.
+
+**Rythme.** RetroArch 1.22 lit **un seul** datagramme par joueur et par image (master en lit jusqu'à
+64) : envoyer plus vite que le jeu ne tourne ferait grossir sa file et le retard sans fin. `Pacer`
+(`input/retropad.rs`) n'envoie que ce qui a changé, une commande à la fois : rafale de 3 puis une
+toutes les 21 ms (≈ 48/s, sous 50 et 60 images/s), boutons d'abord puis l'axe le plus éloigné ; une
+commande tenue est renvoyée toutes les 250 ms (perte, remise à zéro). Limite : deux sticks bougés
+ensemble se partagent ce débit (≈ 12 mises à jour par axe et par seconde), comme avec le cœur
+Remote RetroPad officiel.
+
+**Lancement** (`launcher/commands.rs`, `remote_play/retropad.rs`). Si Remote Play est activé dans
+iBox et l'émulateur est RetroArch, `--appendconfig=%TEMP%\ibox-remote-play\ibox-network-retropad.cfg`
+ouvre les joueurs 2 à 6 (base 55400). Pas fait si les arguments contiennent déjà `-c`, `--config`
+ou `--appendconfig`. RetroArch **réécrit les réglages d'un appendconfig dans `retroarch.cfg`** à la
+fermeture (et à « Enregistrer la configuration ») : iBox relève avant la partie les lignes des clés
+`network_remote_*` concernées et les remet ensuite (clé absente avant → retirée), sans toucher aux
+autres réglages que RetroArch a écrits. `config_save_on_exit = "false"` a été écarté : il aurait
+perdu tout réglage changé pendant la partie.
+
+**Voie choisie** (`input/pads.rs`, `RoutePads`). Au premier état de la manette d'un invité :
+Network RetroPad si un jeu lancé par iBox dans RetroArch tourne (`retropad::take_seat`, premier
+joueur libre de 2 à 6, rendu en fin de session après relâchement de tout), sinon ViGEmBus
+(`RetryPads`). Retour à ViGEmBus si le jeu se ferme ou si RetroArch refuse les envois pendant 5 s.
+Tant que ViGEmBus n'a jamais servi (pilote absent), un jeu RetroArch lancé en cours de session
+reprend la manette ; une fois une manette ViGEmBus branchée, plus de changement. Le bandeau de
+l'hôte ne propose plus le pilote pendant un jeu RetroArch et affiche « Manette dans RetroArch » ;
+le rapport d'essai écrit `Guest controller driver: Network RetroPad (RetroArch, player 2)` ou
+`ViGEmBus (…)`.
+
+**Limites connues.** Jeu lancé hors d'iBox, ou avant l'activation de Remote Play : ViGEmBus.
+RetroArch écoute sur toutes les interfaces (pas seulement la boucle locale) : le pare-feu Windows
+peut le signaler une fois ; « Annuler » n'empêche rien en local. Pendant la partie, un appareil du
+réseau local qui connaît le protocole pourrait envoyer des commandes aux joueurs 2 à 6 (« First
+Sender Only » n'existe que dans master). `input_max_users` réglé sous 6 par l'utilisateur : les
+invités au-delà n'ont pas de joueur. Sous Windows, RetroArch 1.22 remet un joueur à zéro quand la
+lecture échoue avec un `errno` autre que `EAGAIN`/`ENOENT` (Winsock ne le règle pas) ; le
+rafraîchissement des commandes tenues limite l'effet, sans le supprimer si cela arrivait à chaque
+image.
+
+**Essais** : `cargo test --lib retropad route_pads` (conversion, paquets, rythme, clés remises,
+joueurs, faux RetroArch sur la boucle locale). **Non éprouvé** : vrai RetroArch, vraie session à
+deux PC.
+
+## 18. Remote Play en réseau local : « Sur ce réseau » (10/12/2026)
+
+Décision de atzski du 10/12 : jouer en Remote Play entre deux appareils du même réseau (PC hôte
+vers la Thor, un Steam Deck ou un autre PC), **sans compte iNetbox ni Internet**, au plus court.
+L'hôte reste Windows (pas d'hôte sur console) ; l'invité tourne sous Windows, Linux et Android.
+
+### 18.1 Briques reprises de « Depuis mon PC »
+
+Même brique que l'appairage local de « Depuis mon PC » (`docs/PC-STREAM.md` §9, `mypc/wire.rs`) :
+trames bornées, poignée de main où chacun signe le nonce de l'autre, canal signé (session, sens,
+numéro : intégrité et anti-rejeu), code à 6 chiffres avec engagement préalable, lien de l'appareil
+(`mypc::guest::Link`). Ce qui change :
+
+| | Depuis mon PC | Sur ce réseau |
+|---|---|---|
+| Qui | ses propres appareils | n'importe quel appareil du réseau |
+| Ports | UDP 47630, TCP 47631 | UDP **47632**, TCP **47633** (autre signature de question `IBOXRP1?`) |
+| Quand ça écoute | réglage « Jouer depuis mes autres appareils » | seulement pendant que la partie est **ouverte au réseau** |
+| Accord | appairage retenu, une fois | **à chaque entrée** : code comparé + acceptation devant le PC, rien n'est retenu |
+| Droits | Contrôle complet (`PersonalAccess`) | ceux choisis à l'ouverture : Spectateur, Joueur, Collaborateur (confirmé). Contrôle complet refusé |
+| Session | une seule | premier invité ou invité supplémentaire de la partie (6 joueurs avec l'hôte), à côté des amis iNetbox |
+
+Pourquoi pas mDNS : même raison que `PC-STREAM.md` §4.2 (5353 déjà pris par Windows et Chromium,
+question/réponse sur un port à nous plus simple et identique sur Deck et Android). La question part
+en diffusion générale **et** dirigée sur le /24 (certains Wi-Fi filtrent 255.255.255.255) ; l'ajout
+par adresse IP reste possible (`192.168.1.20`, port 47633 par défaut).
+
+### 18.2 Déroulé
+
+1. **Hôte** : fiche du jeu › Remote Play › carte « Sur ce réseau » › Ouvrir › droits et source
+   (même formulaire que pour un ami) › « Ouvrir à ce réseau ». `remote_play_lan_open` démarre la
+   découverte et le service. Utilisable sans compte iNetbox (la liste des amis demande, elle, la
+   connexion). Remote Play doit être activé.
+2. **Appareil** : Paramètres › Remote Play › « Sur ce réseau » : parties trouvées (nom du PC, jeu en
+   cours, places libres), relancées toutes les 4 s. « Rejoindre » (manette) ou « Regarder ».
+3. Connexion signée, puis `Join { watch, commit }` → `PairNonce` → `PairReveal` : le code
+   s'affiche **des deux côtés**. iBox du PC passe devant (comme l'appairage de « Depuis mon PC »).
+4. L'appareil confirme « Le code est le même » (`PairConfirm`) **et** la personne devant le PC
+   accepte. Un code différent, un refus, 2 minutes sans réponse ou la fermeture de la partie au
+   réseau annulent ; 5 s d'attente après un échec ; une demande à la fois.
+5. `PairResult { ok }` puis session : `claim_lan_guest` donne la première place libre (premier
+   invité, ou invité supplémentaire si des amis jouent déjà), `Host::start` en **`Network::Lan`**
+   (aucun STUN, aucune adresse publique, débit de départ 15 Mbit/s, plafond 30 Mbit/s ou le réglage
+   de débit), `Offer` → réponse de la vue d'invité → `Answer` → `Started`. Image, son et manette
+   restent chiffrés par DTLS-SRTP.
+6. Fin : l'appareil quitte (`Stop`), le PC termine, l'arrêt d'urgence, ou la connexion tombe →
+   `Ended`. « Terminer » et l'arrêt d'urgence ferment aussi la partie au réseau ; désactiver Remote
+   Play arrête tout. « Fermer » sur la carte n'arrête que les nouvelles entrées.
+
+### 18.3 Fichiers
+
+| Partie | Fichier |
+|---|---|
+| Découverte (sans E/S) | `src-tauri/src/remote_play/lan/wire.rs` |
+| Service de l'hôte : découverte, demande, code, accord, session | `remote_play/lan/host.rs` (Windows) |
+| État, commandes `remote_play_lan_*`, lien de l'appareil | `remote_play/lan/mod.rs` |
+| Place dans la partie (premier invité ou supplémentaire), arrêt, fermeture au réseau | `online::claim_lan_guest`, `attach_lan_host`, `release_lan_guest`, `lan_room` |
+| Message `Join`, lien à message d'erreur paramétrable | `mypc/wire.rs`, `mypc/guest.rs` (`Link::connect_with`) |
+| Service, état et évènements de l'interface | `src/services/remotePlayLan.ts` |
+| Carte « Sur ce réseau », parties trouvées, demande devant le PC, code de l'appareil, vue de jeu | `src/components/remoteplay/RemotePlayLan.tsx` |
+| Formulaire d'ouverture (droits, source) | `InviteForm` (`lan`), `RemotePlayGameDialog` |
+| Vue d'invité : fin annoncée par le PC, pas de discussion iNetbox | `GuestView` (`backend.kind === "lan"`), `guestLive.ts` |
+
+### 18.4 Modèle de menaces
+
+- Personne n'entre sans accord : la partie n'écoute qu'ouverte, chaque entrée demande l'accord
+  devant le PC **et** le code comparé. Un intermédiaire sur le Wi-Fi qui relaierait la demande a une
+  chance sur un million de produire le même code (engagement avant le nonce du PC).
+- La découverte annonce le nom du PC et le titre du jeu à tout le réseau local, rien d'autre (ni
+  compte, ni adresse matérielle). Le service refuse tout autre message que `Join`.
+- Le Contrôle complet reste réservé à « Depuis mon PC ». Le Collaborateur demande la même
+  confirmation qu'entre amis.
+- Pas de liste de blocage par compte (il n'y a pas de compte) : c'est l'accord devant le PC qui fait
+  foi. Indicateur, raccourci d'arrêt d'urgence et verrouillage de Windows inchangés.
+
+### 18.5 Essais
+
+`cargo test --lib remote_play::lan` : question distincte de « Depuis mon PC », réponse nettoyée et
+bornée, réponses refusées, échange complet avec un PC simulé (demande de spectateur, même code des
+deux côtés, accord, offre, réponse, fin annoncée), refus devant le PC, adresses saisies.
+`RemotePlayLan.test.ts` : carte de l'hôte, code de l'appareil.
+
+**Non éprouvé** (un seul PC) : découverte réelle sur Wi-Fi, pare-feu Windows au premier lancement
+(réseau privé), latence face à l'invitation entre amis sur le même réseau, Thor et Steam Deck. À
+relever :
+1. PC : ouvrir la partie ; accepter l'invite du pare-feu Windows (réseau privé).
+2. Thor, Deck ou autre PC : la partie apparaît en moins de 4 s ; sinon, adresse IP affichée sur la
+   carte du PC.
+3. Même code des deux côtés ; essayer aussi « Il est différent » et « Refuser ».
+4. Joueur : manette reçue (P2) ; Regarder : aucune commande. Latence de l'image en haut de la vue.
+5. Un ami iNetbox et un appareil du réseau dans la même partie.
+6. Fermer la carte pendant une session : la session continue, plus de nouvelle entrée ; Terminer :
+   tout s'arrête.

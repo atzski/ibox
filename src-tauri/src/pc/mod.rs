@@ -13,6 +13,7 @@ pub mod lutris;
 pub mod running;
 pub mod steam;
 pub mod steam_shortcut;
+pub mod apps;
 mod shortcuts;
 mod xbox;
 pub mod vdf;
@@ -57,26 +58,8 @@ pub fn add_manual(conn: &mut Connection, exe_path: &str, title: &str) -> Result<
         return Err(LibraryError::EmptyTitle);
     }
     let p = Path::new(exe_path);
-    // Windows : programme (.exe) ou fichier de commandes (.bat, .cmd) qui lance le jeu ;
-    // Linux : tout fichier exécutable (AppImage rendue exécutable au besoin, script, programme),
-    // la même règle que pour le lancement (`launcher::repo::validate_exe`)
-    let runnable = if cfg!(unix) {
-        p.is_file() && crate::launcher::repo::validate_exe(exe_path).is_ok()
-    } else {
-        p.extension().and_then(|e| e.to_str())
-            .is_some_and(|e| ["exe", "bat", "cmd"].iter().any(|ok| e.eq_ignore_ascii_case(ok)))
-    };
-    if !runnable && p.is_file() && cfg!(unix) {
-        return Err(invalid("Choisissez un programme exécutable : AppImage, script ou programme Linux."));
-    }
-    if !runnable && !cfg!(unix) {
-        return Err(invalid("Choisissez un programme (.exe) ou un fichier de commandes (.bat, .cmd)."));
-    }
-    let meta = std::fs::metadata(p).map_err(|_| invalid(format!("Fichier introuvable : {exe_path}")))?;
-    if !meta.is_file() {
-        return Err(invalid(format!("Fichier introuvable : {exe_path}")));
-    }
-    let key = exe_path.replace('/', "\\").to_lowercase();
+    let meta = runnable_file(exe_path)?;
+    let key = manual_key(exe_path);
     let exists: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM pc_installs WHERE source = 'manual' AND lower(replace(external_id, '/', '\\')) = ?1)",
         [&key],
@@ -106,6 +89,74 @@ pub fn add_manual(conn: &mut Connection, exe_path: &str, title: &str) -> Result<
     )?;
     tx.commit()?;
     Ok(game_id)
+}
+
+fn manual_key(exe_path: &str) -> String {
+    exe_path.replace('/', "\\").to_lowercase()
+}
+
+/// Vérifie qu'un fichier choisi à la main peut lancer un jeu ; rend ses métadonnées.
+fn runnable_file(exe_path: &str) -> Result<std::fs::Metadata> {
+    let p = Path::new(exe_path);
+    // Windows : programme (.exe) ou fichier de commandes (.bat, .cmd) qui lance le jeu ;
+    // Linux : tout fichier exécutable (AppImage rendue exécutable au besoin, script, programme),
+    // la même règle que pour le lancement (`launcher::repo::validate_exe`)
+    let runnable = if cfg!(unix) {
+        p.is_file() && crate::launcher::repo::validate_exe(exe_path).is_ok()
+    } else {
+        p.extension().and_then(|e| e.to_str())
+            .is_some_and(|e| ["exe", "bat", "cmd"].iter().any(|ok| e.eq_ignore_ascii_case(ok)))
+    };
+    if !runnable && p.is_file() && cfg!(unix) {
+        return Err(invalid("Choisissez un programme exécutable : AppImage, script ou programme Linux."));
+    }
+    if !runnable && !cfg!(unix) {
+        return Err(invalid("Choisissez un programme (.exe) ou un fichier de commandes (.bat, .cmd)."));
+    }
+    let meta = std::fs::metadata(p).map_err(|_| invalid(format!("Fichier introuvable : {exe_path}")))?;
+    if !meta.is_file() {
+        return Err(invalid(format!("Fichier introuvable : {exe_path}")));
+    }
+    Ok(meta)
+}
+
+/// Remplace l'exécutable d'un jeu ajouté à la main (mise à jour qui change de dossier
+/// ou de nom de fichier) : la fiche, son temps de jeu et ses réglages restent.
+pub fn change_exe(conn: &mut Connection, install_id: i64, exe_path: &str) -> Result<()> {
+    let meta = runnable_file(exe_path)?;
+    let tx = conn.transaction()?;
+    let (game_id, old): (i64, String) = tx.query_row(
+        "SELECT game_id, external_id FROM pc_installs WHERE id = ?1 AND source = 'manual'",
+        [install_id], |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional()?.ok_or(invalid("Seuls les jeux ajoutés à la main peuvent changer d'exécutable."))?;
+    let key = manual_key(exe_path);
+    let taken: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pc_installs WHERE source = 'manual' AND id <> ?2
+                         AND lower(replace(external_id, '/', '\\')) = ?1)",
+        params![key, install_id], |r| r.get(0),
+    )?;
+    if taken {
+        return Err(invalid("Cet exécutable est déjà dans votre bibliothèque PC."));
+    }
+    let now = now_iso();
+    let dir = Path::new(exe_path).parent().map(|d| d.to_string_lossy().to_string());
+    tx.execute(
+        "UPDATE pc_installs SET external_id = ?2, launch_target = ?2, install_dir = ?3, installed = 1, last_seen_at = ?4
+         WHERE id = ?1",
+        params![install_id, exe_path, dir, now],
+    )?;
+    let moved = tx.execute(
+        "UPDATE game_files SET path = ?3, size = ?4, last_seen_at = ?5 WHERE game_id = ?1 AND path = ?2 COLLATE NOCASE",
+        params![game_id, old, exe_path, meta.len() as i64, now],
+    ).map_err(|_| invalid("Ce fichier fait déjà partie de votre collection."))?;
+    if moved == 0 {
+        tx.execute(
+            "INSERT INTO game_files (game_id, folder_id, path, size, last_seen_at) VALUES (?1, NULL, ?2, ?3, ?4)",
+            params![game_id, exe_path, meta.len() as i64, now],
+        ).map_err(|_| invalid("Ce fichier fait déjà partie de votre collection."))?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 pub fn installs(conn: &Connection, game_id: i64) -> Result<Vec<PcInstall>> {
@@ -880,6 +931,11 @@ pub mod commands {
         state.with(|c| split_install(c, install_id, &title))
     }
 
+    #[tauri::command]
+    pub fn pc_change_exe(state: State<LibraryState>, install_id: i64, exe_path: String) -> Res<()> {
+        state.with(|c| change_exe(c, install_id, &exe_path))
+    }
+
     /// Android : aucune boutique PC sur l'appareil. Sans cette version vide, la lecture des
     /// raccourcis Windows échouait à chaque démarrage (« Dossier Windows introuvable »).
     #[cfg(target_os = "android")]
@@ -1127,6 +1183,38 @@ mod tests {
         assert!(remove_install(&mut conn, inst).unwrap());
         assert!(Path::new(&path).is_file());
         assert!(repo::list_games(&conn).unwrap().iter().all(|g| g.id != id));
+    }
+
+    #[test]
+    fn changer_l_executable_garde_la_fiche_et_le_temps() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut conn = db::open_in_memory().unwrap();
+        let old = exe(tmp.path(), "Jeu v1.0/jeu.exe");
+        let id = add_manual(&mut conn, &old, "Jeu").unwrap();
+        conn.execute("INSERT INTO play_sessions (game_id, started_at, ended_at, seconds) VALUES (?1, 'a', 'b', 3600)", [id]).unwrap();
+        let inst = installs(&conn, id).unwrap()[0].id;
+
+        let new = exe(tmp.path(), "Jeu v1.2/jeu-1.2.exe");
+        change_exe(&mut conn, inst, &new).unwrap();
+        assert_eq!(launch_target(&conn, id).unwrap().exe, new);
+        let i = &installs(&conn, id).unwrap()[0];
+        assert_eq!(i.id, inst);
+        assert_eq!(i.install_dir.as_deref(), Path::new(&new).parent().map(|d| d.to_string_lossy().to_string()).as_deref());
+        let secs: i64 = conn.query_row("SELECT sum(seconds) FROM play_sessions WHERE game_id = ?1", [id], |r| r.get(0)).unwrap();
+        assert_eq!(secs, 3600);
+        let files: Vec<String> = conn.prepare("SELECT path FROM game_files WHERE game_id = ?1").unwrap()
+            .query_map([id], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+        assert_eq!(files, vec![new.clone()]);
+
+        // l'ancien chemin redevient libre ; un exécutable déjà pris par un autre jeu est refusé
+        let other = add_manual(&mut conn, &old, "Autre").unwrap();
+        let other_inst = installs(&conn, other).unwrap()[0].id;
+        assert!(change_exe(&mut conn, other_inst, &new).is_err());
+        // même fichier : accepté sans rien casser ; un document : refusé
+        change_exe(&mut conn, inst, &new).unwrap();
+        let notes = tmp.path().join("notes.txt");
+        std::fs::write(&notes, b"x").unwrap();
+        assert!(change_exe(&mut conn, inst, &notes.to_string_lossy()).is_err());
     }
 
     #[test]

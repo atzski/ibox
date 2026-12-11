@@ -95,15 +95,19 @@ pub fn title_variants(title: &str, game_platform: &str, format: &str) -> Vec<Str
 //// Rang d'une proposition pour un format (plus petit = plus adaptée) :
 /// 1. image iiDB de cette console ; 2. image officielle Steam (format PC) ;
 /// 3. vraie boîte de cette console (libretro, LaunchBox, GameTDB) ; 4. boîte reconstituée ;
-/// 5. création de fan au format de la boîte ; 6. grilles Steam et SteamGridDB (format PC) ;
-/// 7. vraie boîte du même jeu sur une autre console ; 8. images iiDB des autres consoles.
+/// 5. création de fan au format de la boîte ;
+/// 6. logo ou fond iiDB d'une autre console ou sans console (juste sous les jaquettes, règle 1.0.65) ;
+/// 7. grilles Steam et SteamGridDB (format PC) ; 8. vraie boîte du même jeu sur une autre console ;
+/// 9. jaquettes iiDB des autres consoles. Les jaquettes de la fiche gardent toujours la tête.
 pub fn tier(format: &str, c: &Candidate) -> u8 {
     let mine = c.console.as_deref() == Some(format);
     match c.provider {
-        "iidb" => if mine { 1 } else { 8 },
-        "steam" => if pc_like(format) { 2 } else { 6 },
-        "steamgriddb" => 6,
-        _ if !mine => 7,
+        "iidb" if mine => 1,
+        "iidb" if matches!(c.kind, MediaKind::Logo | MediaKind::Hero) => 6,
+        "iidb" => 9,
+        "steam" => if pc_like(format) { 2 } else { 7 },
+        "steamgriddb" => 7,
+        _ if !mine => 8,
         _ => match c.variant {
             None => 3,
             Some(super::launchbox::RECONSTRUCTED) => 4,
@@ -276,5 +280,21 @@ mod tests {
         assert_eq!(urls, ["steam", "boite-pc", "grille"]);
         // même jeu habillé au format DS : l'image Steam n'est plus qu'une grille parmi d'autres
         assert!(tier("ds", &items[1]) > tier("ds", &cand("launchbox", "ds", Some("ds"))));
+    }
+
+    /// Fiche de jeu : les jaquettes d'abord, puis logos et fonds iiDB, puis le reste ;
+    /// jaquette iiDB d'une autre console en dernier.
+    #[test]
+    fn jaquettes_puis_iidb_puis_le_reste() {
+        let mut logo = cand("iidb", "logo", None);
+        logo.kind = MediaKind::Logo;
+        let mut fond = cand("iidb", "fond", Some("ps2"));
+        fond.kind = MediaKind::Hero;
+        let boite = cand("libretro", "boite", Some("gamecube"));
+        let fan = Candidate { variant: Some(crate::metadata::launchbox::FANART), ..cand("launchbox", "fan", Some("gamecube")) };
+        let items = vec![cand("steamgriddb", "grille", Some("pc")), logo.clone(), fond.clone(), fan, boite, cand("iidb", "iidb-gc", Some("gamecube"))];
+        let urls: Vec<String> = arrange("gamecube", None, items).into_iter().map(|c| c.url).collect();
+        assert_eq!(urls, ["iidb-gc", "boite", "fan", "logo", "fond", "grille"]);
+        assert_eq!(tier("gamecube", &cand("iidb", "boite-ps2", Some("ps2"))), 9);
     }
 }

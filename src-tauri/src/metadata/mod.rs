@@ -22,6 +22,7 @@ pub mod libretro_thumbs;
 pub mod matching;
 pub mod media;
 pub mod steam_art;
+pub mod screenscraper;
 pub mod steamgriddb;
 mod text;
 

@@ -66,3 +66,24 @@ Rien de ce qui précède n'a pu être essayé avec une vraie manette ni avec les
 5. Cemu : `controller0.xml` accepté par Cemu (s'il est refusé, Cemu l'ignore : supprimer le fichier).
 6. Lignes « Automatique » : confirmer, au moins pour mGBA, Mesen, Flycast, xemu, shadPS4, Stella, SameBoy, BigPEmu, MAME, RMG.
 7. Plein écran : BigPEmu, SharpEmu, XSEmu, VIctory, Foxhound.
+
+## Menu en jeu (bouton Guide)
+
+Code : `src-tauri/src/ingame/` (`hid.rs` pour les manettes non XInput). Un appui bref, seul, sur le bouton central ouvre le menu d'iBox pendant une partie lancée avec un émulateur ; au clavier, Alt+X par défaut (Réglages › Système › Menu en jeu et clips, `ingameKeys`). C'est le seul overlay en jeu d'iBox : l'ancien overlay de capture (Alt+X à tout moment, jeux PC compris) est retiré depuis le 09/12/2026. Jamais sur un jeu PC (un anti-triche n'aimerait pas être gelé). Le menu garde une capture (image figée à l'ouverture) ou un clip des dernières secondes avant la pause (fenêtre exclue des captures).
+
+« Retour sur iBox » (reprise rapide) : le menu se ferme sans reprendre le jeu, qui reste gelé (`PARKED`) pendant qu'on est dans iBox ; une carte « En pause : <jeu> » s'affiche en bas (`ParkedGame.tsx`). Home, Guide ou PS (ou Alt+X) dans iBox remet le jeu devant, la carte permet aussi Reprendre ou Quitter. Les boutons du menu n'ont plus de phrase sous leur nom (demande de atzski, 09/12/2026).
+
+« Quitter le jeu » sans question : avant le lancement, iBox coupe la confirmation de fermeture de l'émulateur (`quiet_exit.rs` : Azahar `confirmClose`, Eden `confirmStop=2`, Dolphin `ConfirmStop`, PCSX2 `ConfirmShutdown`, DuckStation `ConfirmPowerOff` ; copie `.ibox-avant-fermeture`). Réglage de l'émulateur, valable aussi hors d'iBox.
+
+Plein écran exclusif : un jeu qui tient l'écran (`SHQueryUserNotificationState` = 3) cachait le menu, montré et au premier plan pourtant (seul le son d'ouverture s'entendait, Azahar le 09/12/2026). Le jeu n'est donc gelé qu'après l'ouverture : il a 150 ms à 1,2 s pour rendre l'écran, sinon il est réduit (comme Alt+Tab) puis gelé ; il revient en grand à la reprise (`sys::leave_exclusive`, `sys::focus`).
+
+| Manette | Lue par | Bouton du menu | Remarques |
+|---|---|---|---|
+| Xbox et compatibles XInput, manettes virtuelles de Steam Input ou DS4Windows | `XInputGetStateEx` | Guide | 4 manettes au plus |
+| DualShock 4, DualSense (USB, Bluetooth) | Raw Input, rapports décodés | PS | rapports simples et complets (ouverts par SDL ou Steam) |
+| Manette Pro Switch, Joy-Con | Raw Input, rapports décodés | Home | Bluetooth ; en USB, la manette n'envoie rien tant qu'un logiciel (Steam, SDL) ne l'a pas réveillée |
+| Autres manettes HID (8BitDo en D-input…) | Raw Input, analyse HID de Windows | bouton 13 s'il existe | les quatre premiers boutons valident, pas de bouton retour |
+
+Lecture partagée : l'émulateur garde la manette. Les boutons partent vers le menu par position avec la famille de la manette : l'interface valide avec le bon bouton (A Nintendo à droite) et montre les bons glyphes. Le panneau « Commandes » montre les boutons de la console par position (`src/domain/consoleControls.ts`), disposition par défaut des émulateurs.
+
+Rien de cela n'a été essayé avec une vraie manette (tests automatiques seulement : `cargo test --lib ingame`). À vérifier : Guide sur Xbox, PS sur DualSense en USB puis Bluetooth avec PCSX2 ouvert, Home sur manette Pro, une manette 8BitDo en D-input. Dolphin : Home de la Wiimote est aussi sur Guide, un appui ouvre les deux.

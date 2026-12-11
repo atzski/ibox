@@ -1,0 +1,53 @@
+{
+  "id": "5b0f3c1e-8a6d-4c2b-9f1e-2d3c4b5a6f70",
+  "rev": 7,
+  "hostId": "0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a",
+  "game": { "platformId": "snes", "title": "Super Bomberman" },
+  "visibility": "friends",
+  "name": null,
+  "maxPlayers": 4,
+  "capacity": 4,
+  "state": "playing",
+  "createdAt": 1765140000000,
+  "members": [
+    {
+      "accountId": "0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a",
+      "name": "Léa",
+      "joinedAt": 1765140000000,
+      "role": "play",
+      "phase": "playing",
+      "problem": null,
+      "connected": true,
+      "manifest": {
+        "v": 1, "os": "windows", "retroarch": "1.22.2",
+        "core": { "file": "snes9x_libretro", "name": "Snes9x", "version": "1.62.3", "installed": true },
+        "game": { "found": true, "fingerprint": { "crc": "1A2B3C4D", "size": 1048576, "data": null, "patch": null } },
+        "status": "ready", "problems": []
+      }
+    },
+    {
+      "accountId": "3f2e1d0c-9b8a-4766-a554-433221100fed",
+      "name": "Tom",
+      "joinedAt": 1765140030000,
+      "role": "play",
+      "phase": "failed",
+      "problem": "HOST_UNREACHABLE",
+      "connected": false,
+      "manifest": {
+        "v": 1, "os": "linux", "retroarch": "1.22.2",
+        "core": { "file": "snes9x_libretro", "name": "Snes9x", "version": "1.62.3", "installed": true },
+        "game": { "found": true, "fingerprint": { "crc": "1A2B3C4D", "size": 1048576, "data": null, "patch": null } },
+        "status": "ready", "problems": []
+      }
+    }
+  ],
+  "ticket": {
+    "deviceId": "7c6b5a49-3827-4615-a4b3-c2d1e0f9a8b7",
+    "body": "{\"v\":1,\"kind\":\"ibox-netplay-ticket\"}",
+    "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  "chat": [
+    { "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "accountId": "0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a", "name": "Léa", "at": 1765140060000, "text": "On lance ?", "quick": null },
+    { "id": "8b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e", "accountId": "3f2e1d0c-9b8a-4766-a554-433221100fed", "name": "Tom", "at": 1765140065000, "text": null, "quick": "ready" }
+  ]
+}

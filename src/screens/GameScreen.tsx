@@ -1,8 +1,12 @@
 import { byteUnits, uiLocale } from "@/i18n";
+import { openOptions } from "@/input/options";
+import { favoriteOption } from "@/components/game/gameOptions";
 import { saved } from "@/services/saved";
 import "./gameTools.css";
+import "./sheetB.css";
+import { firstSentences } from "@/domain/sentences";
 import { interfaceAsleep } from "@/services/attention";
-import { SPRING } from "@/motion/tokens";
+import { SPRING, TWEEN } from "@/motion/tokens";
 import { Achievements } from "@/components/game/Achievements";
 import { JinglePicker } from "@/components/game/JinglePicker";
 import { GameAddons } from "@/components/game/GameAddons";
@@ -15,7 +19,7 @@ import { playJingle, stopJingle } from "@/services/jingles";
 import { FriendsWithGame } from "@/components/social/FriendViews";
 import { createContext, forwardRef, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { CoverFlight } from "@/components/game/CoverFlight";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { setGameHidden, useGame, useIsFavorite, useLibrary } from "@/services/library";
 import { stageAmbientGame, useIsDark, useScreenChrome, useReducedMotion } from "@/app/shellState";
 import { trimStyle, useImageInfo } from "@/art/imageTone";
@@ -24,6 +28,7 @@ import { requirePlatform } from "@/domain/platforms";
 import { caseFor, mediaLabel } from "@/three/cases/caseSpecs";
 import { InspectController, type CaseView, type ShownSide } from "@/three/inspectController";
 import { InspectViewer, use3D } from "@/three/lazy";
+import { fingerInput } from "@/input/finger";
 import { useGamepad } from "@/input/gamepad";
 import { FactStrip, PcGameSheet } from "./PcGameSheet";
 import { AndroidAppSheet } from "./AndroidAppSheet";
@@ -41,6 +46,8 @@ import { MediaModal } from "@/components/library/MediaModal";
 import { SavesPanel } from "@/components/extras/SavesPanel";
 import { PlayControls } from "@/components/library/PlayControls";
 import { GameSmartConfig } from "@/components/smartconfig/GameSmartConfig";
+import { DualPlayMark, DualScreenKey } from "@/components/library/DualScreenKey";
+import { ScreenLayoutKey } from "@/components/library/ScreenLayoutPrompt";
 import { useGameManual } from "@/components/manual/useGameManual";
 import { formatPlayTime } from "@/services/launcher";
 import { relativeDay } from "@/domain/text";
@@ -49,11 +56,12 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 import { EmptyState } from "@/components/ui/Section";
 import { sound } from "@/services/sound";
 import { useBack } from "@/input/useInput";
-import { usePlatform } from "@/services/platform";
 import { useCapability } from "@/services/capabilities";
 import { useSettings } from "@/services/settings";
-import type { Game } from "@/domain/types";
+import type { Game, Platform } from "@/domain/types";
 import { humanError } from "@/services/humanError";
+import { pushKeyToBottom, useSplitActive } from "@/services/secondScreen";
+import { SHEET_UP, SPLIT_MENU, useSplit } from "@/app/split";
 
 export function GameScreen({ gameId, siblings }: { gameId: string; siblings?: string[] }) {
   const game = useGame(gameId);
@@ -76,8 +84,9 @@ function GameSheet({ game }: { game: Game }) {
   const spec = caseFor(platform);
   const media = mediaLabel(spec);
   const padActive = useGamepad((g) => g.active);
-  // Android, écran étroit : la barre des faces passe en icônes seules (styles/android.css pour la grille)
-  const compactDock = usePlatform((p) => p.android === true) && window.innerWidth < 1000;
+  // pas de barre des faces sous le boîtier, qui prend la place (`useBareCase`)
+  const bare = useBareCase();
+  const compactDock = bare && window.innerWidth < 1000;
   // jaquette à plat (sans 3D) sur cet écran étroit : la pastille des succès, en entier, couvrait
   // son bandeau du haut ; elle n'y garde que son anneau (libellé au focus)
   const threeD = use3D();
@@ -86,11 +95,24 @@ function GameSheet({ game }: { game: Game }) {
   const reduced = useReducedMotion();
   const dark = useIsDark();
   const favorite = useIsFavorite(game);
+  // infos du fichier : sous la fiche et dans « Plus » (§43.31)
+  const fileRows: [string, string | undefined][] = [
+    ["Développeur", game.developer],
+    ["Identifiant", game.serial],
+    ["Région", game.region],
+    ["Taille", game.fileSize !== undefined ? formatSize(game.fileSize) : undefined],
+    ["Disques", (game.discCount ?? 0) > 1 ? String(game.discCount) : undefined],
+    ["Reconnu par", game.idMethod ? ID_METHODS[game.idMethod] : undefined],
+  ];
   const toggleFavorite = useLibrary((s) => s.toggleFavorite);
   // zone des touches en verre clair (touche en haut du panneau, ou Paramètres › Apparence)
   const clearSheet = useSettings((s) => s.clearSheet === true);
-
-  const controller = useMemo(() => new InspectController(), []);
+  // deux écrans, accueil en bas (§43.13) : ici le fond, le logo, le boîtier, Jouer et Favori ; le
+  // reste de la fiche est sur l'écran du bas (`components/second/BottomSheet.tsx`)
+  const split = useSplitActive();
+  const splitRef = useRef(split);
+  splitRef.current = split;
+  const controller = useMemo(() => new InspectController(split ? SPLIT_ZOOM : bare ? BARE_ZOOM : 1), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState(false);
   // zone du boîtier : la jaquette cliquée y vole à l'ouverture de la fiche
   const caseZone = useRef<HTMLElement>(null);
@@ -130,10 +152,18 @@ function GameSheet({ game }: { game: Game }) {
 
   const backLabel = discOut ? media.putBack : open ? "Fermer" : "Retour";
   useScreenChrome({
-    title: game.title,
+    // sur Android le titre n'est que dans le panneau : la barre garde le retour seul
+    title: bare ? "" : game.title,
     platform,
     tint: [mixHex(accent, "#ffffff", 0.35), mixHex(soft, "#ffffff", 0.2)],
-    hints: onViewer
+    hints: onViewer && bare
+      ? [
+          { keys: ["Entrée"], label: bareStepLabel(open, discOut, media) },
+          { keys: ["F"], label: "Options" },
+          { keys: ["Q", "E"], label: "Jeu préc. / suiv." },
+          { keys: ["Échap"], label: backLabel },
+        ]
+      : onViewer
       ? [
           { keys: ["←", "→"], label: "Pivoter" },
           { keys: ["Entrée"], label: open ? "Fermer" : "Ouvrir" },
@@ -189,9 +219,42 @@ function GameSheet({ game }: { game: Game }) {
     setView(v);
   };
 
+  // Android, sans barre des faces : un toucher (ou A) fait avancer le boîtier — ouvrir, sortir le
+  // disque, le ranger en refermant —, Y le retourne puis le recentre
+  const step = () => {
+    if (!open) toggleOpen();
+    else if (!discOut) toggleDisc();
+    else {
+      setDiscOut(false);
+      setOpen(false);
+      sound.play("mediaIn");
+      window.setTimeout(() => sound.play(closeCue), 220);
+    }
+  };
+  const flip = () => {
+    if (!open && view === "front") return show("back");
+    if (open) {
+      setDiscOut(false);
+      setOpen(false);
+      sound.play(closeCue);
+    }
+    controller.reset();
+    setView("front");
+  };  // Y sur le boîtier : ses options, comme partout (retourner, favori), docs/design/touches-manette.md
+  const caseOptions = () => {
+    if (!game) return;
+    openOptions(document.activeElement instanceof HTMLElement ? document.activeElement : null, game.title, [
+      { id: "flip", label: bareFlipLabel(open, view), icon: "flip", run: flip },
+      favoriteOption(game),
+    ]);
+  };
+
+
   // « Retour » range d'abord le disque, puis referme la boîte, puis quitte l'écran
   // (enregistré une fois : une fenêtre ouverte depuis la fiche garde son Retour)
   useBack(() => {
+    // fiche du bas avec une fenêtre ouverte (SmartConfig, Plus…) : B la referme, en bas
+    if (splitRef.current && remoteSheetBack()) return "quiet";
     if (discOut) {
       setDiscOut(false);
       sound.play("mediaIn");
@@ -203,6 +266,7 @@ function GameSheet({ game }: { game: Game }) {
       return "quiet";
     }
     // on referme la fiche du jeu
+    if (splitRef.current) return leaveSplitSheet();
     if (!useNav.getState().back()) return false;
     sound.play("sheetClose");
     return "quiet";
@@ -213,6 +277,47 @@ function GameSheet({ game }: { game: Game }) {
     const id = window.setInterval(() => interfaceAsleep() || setView(controller.currentView()), 250);
     return () => window.clearInterval(id);
   }, [controller]);
+
+  const viewer = (
+    <InspectViewer
+      game={game}
+      spec={spec}
+      controller={controller}
+      open={open}
+      discOut={discOut}
+      reduced={reduced}
+      tint={accent}
+      dark={dark}
+      onToggleOpen={toggleOpen}
+      manualOut={manual.reading}
+      onOpenManual={manual.open}
+      onTap={bare ? step : undefined}
+      onFlip={bare ? caseOptions : undefined}
+    />
+  );
+  const beforeLaunch = () => {
+    // le boîtier se referme pendant l'animation de lancement
+    setDiscOut(false);
+    setOpen(false);
+    controller.setView("front");
+    setView("front");
+  };
+
+  if (split) {
+    return (
+      <SplitSheet
+        game={game}
+        platform={platform}
+        caseZone={caseZone}
+        viewer={viewer}
+        play={<><DualPlayMark game={version} /><PlayControls game={version} beforeLaunch={beforeLaunch} /></>}
+        favorite={favorite}
+        onFavorite={() => void toggleFavorite(game)}
+      >
+        {manual.view}
+      </SplitSheet>
+    );
+  }
 
   return (
     <div className="ibox-game relative grid h-full grid-cols-[minmax(24rem,31rem)_minmax(0,1fr)] gap-8 px-[3rem] pb-4" style={themeVars(platform)}>
@@ -230,7 +335,6 @@ function GameSheet({ game }: { game: Game }) {
             {platform.name}
             {game.isDemo && <span className="font-semibold">· démo</span>}
           </span>
-          <ClearSheetKey />
         </div>
 
         {game.missing && <MissingNotice game={game} />}
@@ -253,12 +357,42 @@ function GameSheet({ game }: { game: Game }) {
           </Notice>
         )}
 
-        {/* même ordre que la fiche PC : titre, amis, puis les repères du jeu */}
-        <GameTitle game={game} />
-        <FriendsWithGame title={game.title} platformId={game.platformId} />
+        {/* fiche organisée comme celle du bas de la Thor (§43.31, variante B) : titre, Jouer, actions en
+            cartes, outils en pilules, repères en un panneau, description, infos */}
+        <div className="ibox-sheet-b mt-1">
+        <div>
+          <GameTitle game={game} />
+          <FriendsWithGame title={game.title} platformId={game.platformId} />
+        </div>
+        {/* la version lancée (régions, révisions), SmartConfig et les 2 écrans : des cartes égales */}
+        <div className="ibx2-sheet-main">
+          {familyOf(game).length > 1 && (
+            <VersionKey label={`Version : ${versionLabel(version)}`}>
+              <VersionPicker game={game} value={version} onChange={(v) => setVersionId(v.id)} />
+            </VersionKey>
+          )}
+          {version.dbId !== undefined && <GameSmartConfig game={{ dbId: version.dbId, title: version.title, platformName: platform.name }} />}
+          <DualScreenKey game={version} />
+        </div>
+        {/* outils du jeu : mêmes touches et même ordre que la fiche PC, en pilules */}
+        <div className="ibx2-sheet-keys">
+          {version.dbId !== undefined && <ScreenLayoutKey gameId={version.dbId} title={version.title} platformId={version.platformId} />}
+          {game.dbId !== undefined && (
+            <SheetTools
+              game={game}
+              onUninstall={!version.missing && version.dbId !== undefined ? () => setUninstalling(true) : undefined}
+              versions={game.variants?.length ? game.variants.length + 1 : undefined}
+              onSaves={() => setSaving(true)}
+              onImages={() => setEditingMedia(true)}
+              onVersions={() => setVersioning(true)}
+              onEdit={() => setCorrecting(true)}
+              details={<FileDetails bare rows={fileRows} file={game.filePath} />}
+            />
+          )}
+        </div>
         <FactStrip
           facts={[
-            { icon: "clock", label: "Temps de jeu", value: (game.playSeconds ?? 0) > 0 ? formatPlayTime(game.playSeconds!) : game.dbId !== undefined ? "Pas encore joué" : undefined },
+            { icon: "clock", label: "Temps de jeu", value: (game.playSeconds ?? 0) > 0 ? formatPlayTime(game.playSeconds!) : game.dbId !== undefined && !game.lastPlayedAt ? "Pas encore joué" : undefined },
             { icon: "play", label: "Dernière partie", value: game.lastPlayedAt ? relativeDay(game.lastPlayedAt) : undefined },
           ]}
           // le détail des parties lancées depuis iBox, au bout des repères
@@ -266,19 +400,12 @@ function GameSheet({ game }: { game: Game }) {
         />
         {/* mises à jour et DLC Wii U / Switch rattachés au jeu, à installer dans l'émulateur */}
         <GameAddons game={game} />
-
-        {/* actions : même rangées que la fiche PC (pastilles, Jouer, outils), rien ne se déplie */}
-        <div className="mt-auto pt-5">
-          {/* la version lancée (régions, révisions) et SmartConfig : des pastilles qui ouvrent une petite fenêtre */}
-          <div className="mb-3 flex flex-wrap items-center gap-2 empty:hidden">
-            {familyOf(game).length > 1 && (
-              <VersionKey label={`Version : ${versionLabel(version)}`}>
-                <VersionPicker game={game} value={version} onChange={(v) => setVersionId(v.id)} />
-              </VersionKey>
-            )}
-            {version.dbId !== undefined && <GameSmartConfig game={{ dbId: version.dbId, title: version.title, platformName: platform.name }} />}
-          </div>
-          {/* Jouer, et le favori toujours juste à côté (même place que sur la fiche PC) */}
+        {/* trois phrases au plus, comme la fiche du bas (§43.17) */}
+        {game.description && <p data-no-i18n className="ibox-sheet-text">{firstSentences(game.description, 3)}</p>}
+        <FileDetails rows={fileRows} />
+        </div>
+        {/* Jouer et le favori à leur place, en bas de la colonne ; collés au pied quand elle défile (§43.32) */}
+        <div className="ibox-sheet-foot">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <PlayControls
@@ -294,33 +421,8 @@ function GameSheet({ game }: { game: Game }) {
             </div>
             <FavoriteKey favorite={favorite} onToggle={() => void toggleFavorite(game)} />
           </div>
-          {/* outils du jeu : mêmes touches et même ordre que la fiche PC */}
-          {game.dbId !== undefined && (
-            <SheetTools
-              game={game}
-              onUninstall={!version.missing && version.dbId !== undefined ? () => setUninstalling(true) : undefined}
-              versions={game.variants?.length ? game.variants.length + 1 : undefined}
-              onSaves={() => setSaving(true)}
-              onImages={() => setEditingMedia(true)}
-              onVersions={() => setVersioning(true)}
-              onEdit={() => setCorrecting(true)}
-              details={
-            <FileDetails
-              bare
-              rows={[
-                ["Développeur", game.developer],
-                ["Identifiant", game.serial],
-                ["Région", game.region],
-                ["Taille", game.fileSize !== undefined ? formatSize(game.fileSize) : undefined],
-                ["Disques", (game.discCount ?? 0) > 1 ? String(game.discCount) : undefined],
-                ["Reconnu par", game.idMethod ? ID_METHODS[game.idMethod] : undefined],
-              ]}
-              file={game.filePath}
-            />
-              }
-            />
-          )}
         </div>
+
         {correcting && <CorrectionModal game={game} onClose={() => setCorrecting(false)} />}
         {editingMedia && <MediaModal game={game} onClose={() => setEditingMedia(false)} />}
         {saving && game.dbId !== undefined && <SavesPanel gameId={game.dbId} title={game.title} onClose={() => setSaving(false)} />}
@@ -352,14 +454,20 @@ function GameSheet({ game }: { game: Game }) {
               onToggleOpen={toggleOpen}
               manualOut={manual.reading}
               onOpenManual={manual.open}
+              onTap={bare ? step : undefined}
+              onFlip={bare ? caseOptions : undefined}
             />
             <div className="absolute top-4 left-5 z-20">
               <Achievements key={game.id} game={game} compact ringOnly={ringOnly} />
             </div>
             {/* colonne étroite : l'aide au geste, accessoire, laisse la place à la pastille des succès */}
+            {bare && <BareCaseHint />}
+            {!bare && (
             <div className={`${HINT_PILL} top-5 right-6 @max-[36rem]:hidden`}>
               <Icon name="reset" size="1em" /> {padActive ? "Stick droit pour tourner · gâchettes pour zoomer" : keyboard ? "Glisser pour tourner · molette pour zoomer" : "Glisser pour tourner"}
             </div>
+            )}
+            {!bare && (
             <Dock>
               <DockButton compact={compactDock} icon={open ? "close" : "open"} label={open ? "Fermer" : "Ouvrir"} active={open} onClick={toggleOpen} primary />
               <DockDivider />
@@ -379,9 +487,188 @@ function GameSheet({ game }: { game: Game }) {
                 }}
               />
             </Dock>
+            )}
         </>
       </motion.section>
     </div>
+  );
+}
+
+/**
+ * Fiche sans barre des faces sous le boîtier (Android, demande de atzski du 10/12/2026 : « ça prend
+ * de la place pour rien ») : le boîtier prend la place, et ses gestes passent sur lui — toucher ou A
+ * pour avancer (ouvrir, sortir le disque, ranger), Y pour retourner puis recentrer, glisser ou stick
+ * droit pour tourner, gâchettes pour zoomer, toucher le livret pour le manuel.
+ */
+/** Touches que la croix rejoue sur la fiche du bas (§43.13). */
+/**
+ * Haut d'une fiche partagée entre les deux écrans (§43.13, consoles ; §43.19, PC et applications
+ * Android) : rien à faire défiler, le boîtier prend la place ; le logo (ou le titre) en haut à
+ * gauche, Jouer et Favori dessous, puis le passage vers la fiche du bas.
+ */
+export function SplitSheet({ game, platform, caseZone, viewer, play, favorite, onFavorite, children }: {
+  game: Game;
+  platform: Platform;
+  caseZone: RefObject<HTMLElement | null>;
+  viewer: ReactNode;
+  play: ReactNode;
+  favorite: boolean;
+  onFavorite: () => void;
+  children?: ReactNode;
+}) {
+  const logo = useMediaUrl(game, "logo");
+  const logoInfo = useImageInfo(logo);
+  return (
+    <div className="ibox-game relative flex h-full flex-col px-[3rem] pb-2" style={themeVars(platform)}>
+      <CoverFlight gameId={game.id} target={caseZone} />
+      <motion.section
+        ref={caseZone as RefObject<HTMLElement>}
+        initial={{ opacity: 0, scale: 0.97 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={SPRING.gentle}
+        className="@container relative min-h-0 flex-1 overflow-hidden rounded-xl"
+      >
+        {viewer}
+        <div className="pointer-events-none absolute top-1 left-0 z-20 max-w-[40%]">
+          {logo ? (
+            <img
+              src={logo}
+              alt={game.title}
+              draggable={false}
+              style={trimStyle(logoInfo)}
+              className={`block max-h-[6rem] max-w-full object-contain object-left ${logoInfo.tone === "light" ? "drop-shadow-[0_3px_12px_rgba(20,28,45,0.55)]" : "drop-shadow-[0_6px_16px_rgba(20,30,50,0.2)]"}`}
+            />
+          ) : (
+            <h1 data-no-i18n className="font-game line-clamp-2 text-[2.2rem] leading-[1.05] text-ink [filter:drop-shadow(0_3px_10px_rgba(0,0,0,0.45))]">{game.title}</h1>
+          )}
+        </div>
+      </motion.section>
+      <div className="relative z-10 flex items-start justify-center gap-3 pt-2">
+        <div className="relative w-[min(24rem,56%)] min-w-0">{play}</div>
+        <FavoriteKey favorite={favorite} onToggle={onFavorite} />
+      </div>
+      <SheetBridge />
+      {children}
+    </div>
+  );
+}
+
+/** Fiche partagée : une fenêtre ouverte en bas (SmartConfig, Plus…) se referme d'abord, en bas. */
+export function remoteSheetBack(): boolean {
+  const { remote } = useSplit.getState();
+  if (!remote.open && !remote.editing) return false;
+  pushKeyToBottom("Escape");
+  return true;
+}
+
+/** Fiche partagée refermée : retour à l'accueil, la croix au menu de l'écran du bas (§43.13). */
+export function leaveSplitSheet(): boolean | "quiet" {
+  if (!useNav.getState().back()) return false;
+  sound.play("sheetClose");
+  useSplit.setState({ focus: "menu", sheetBottom: false });
+  window.setTimeout(() => window.dispatchEvent(new CustomEvent(SPLIT_MENU)), 60);
+  return "quiet";
+}
+
+const SHEET_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", "PageUp", "PageDown", "Home", "End"]);
+
+/**
+ * Passage vers la fiche du bas (deux écrans, §43.13) : un fil sous Jouer et Favori. Bas depuis
+ * eux y amène la croix, qui pilote alors la fiche du bas (touches rejouées là-bas) ; haut depuis le
+ * haut de la fiche du bas la ramène sur Jouer (`SHEET_UP`).
+ */
+function SheetBridge() {
+  useEffect(() => {
+    const up = () => {
+      const play = Array.from(document.querySelectorAll<HTMLButtonElement>(".ibox-game button[data-autofocus]")).find((b) => !b.disabled);
+      (play ?? document.querySelector<HTMLElement>(".ibox-game button:not(:disabled)"))?.focus({ preventScroll: true });
+    };
+    window.addEventListener(SHEET_UP, up);
+    return () => {
+      window.removeEventListener(SHEET_UP, up);
+      useSplit.setState({ sheetBottom: false });
+    };
+  }, []);
+  return (
+    <div
+      tabIndex={-1}
+      data-focusable
+      data-nav-capture="xy"
+      aria-label="Fiche du jeu, écran du bas"
+      onFocus={() => useSplit.setState({ sheetBottom: true })}
+      onBlur={() => useSplit.setState({ sheetBottom: false })}
+      onKeyDown={(e) => {
+        if (!SHEET_KEYS.has(e.key)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        // (`focus` n'arrive pas toujours, fenêtre en arrière-plan : la touche suffit)
+        if (!useSplit.getState().sheetBottom) useSplit.setState({ sheetBottom: true });
+        pushKeyToBottom(e.key);
+      }}
+      className="h-1.5 w-full shrink-0 outline-none"
+    />
+  );
+}
+
+/**
+ * Fiche sans barre des faces sous le boîtier : toutes les versions depuis le 11/12/2026 (Android,
+ * Windows, Steam Deck alignés, §45.12). Gardé comme hook : la fiche PC et celle des applications
+ * Android s'en servent, et un retour à une version avec barre n'aurait qu'ici à changer.
+ */
+export function useBareCase(): boolean {
+  return true;
+}
+/** Zoom de repos du boîtier sans barre : environ 1,4 fois plus grand dans la même zone. */
+export const BARE_ZOOM = 0.86;
+/** Deux écrans (§43.13) : le boîtier seul sur l'écran du haut, en grand. */
+export const SPLIT_ZOOM = 0.66;
+export function bareStepLabel(open: boolean, discOut: boolean, media: { noun: string }): string {
+  return !open ? "Ouvrir" : !discOut ? media.noun : "Refermer";
+}
+export function bareFlipLabel(open: boolean, view: ShownSide): string {
+  return !open && view === "front" ? "Dos" : "Recentrer";
+}
+
+/** Fiches déjà ouvertes avec l'aide aux gestes, cette session : elle n'apparaît que les premières fois. */
+let bareHintsShown = 0;
+
+/**
+ * Aide aux gestes sous le boîtier sans barre (la manette a la barre d'aide) : au doigt ou à la souris,
+ * quelques secondes, aux premières fiches de la session ; partie dès qu'on touche le boîtier ou
+ * qu'une touche (clavier, manette) reprend la main. Souris : clic pour avancer, glisser pour voir le
+ * dos et la tranche, molette pour zoomer.
+ */
+export function BareCaseHint() {
+  const padActive = useGamepad((g) => g.active);
+  const [finger] = useState(fingerInput);
+  const [show, setShow] = useState(() => bareHintsShown < 3);
+  useEffect(() => {
+    if (!show) return;
+    bareHintsShown++;
+    const t = window.setTimeout(() => setShow(false), 4200);
+    const gone = () => setShow(false);
+    window.addEventListener("pointerdown", gone, { once: true });
+    window.addEventListener("keydown", gone, { once: true });
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("pointerdown", gone);
+      window.removeEventListener("keydown", gone);
+    };
+  }, [show]);
+  return (
+    <AnimatePresence>
+      {show && !padActive && (
+        <motion.div
+          key="aide"
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0, transition: { ...SPRING.smooth, delay: 0.6 } }}
+          exit={{ opacity: 0, transition: TWEEN.exit }}
+          className={`${HINT_PILL} bottom-2.5 left-1/2 -translate-x-1/2`}
+        >
+          <Icon name="reset" size="1em" /> {finger ? "Touchez pour ouvrir · glissez pour tourner" : "Cliquez pour ouvrir · glissez pour tourner · molette pour zoomer"}
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -390,7 +677,7 @@ function GameSheet({ game }: { game: Game }) {
  * retrouve dans vos dossiers) ou supprimé (elle le retire). On peut aussi le
  * retirer ici, par exemple disque débranché — la base seulement, aucun fichier n'est touché.
  */
-function MissingNotice({ game }: { game: Game }) {
+export function MissingNotice({ game }: { game: Game }) {
   const removeMissingGame = useLibrary((s) => s.removeMissingGame);
   const startScan = useLibrary((s) => s.startScan);
   const scanning = useLibrary((s) => s.scan.running);
@@ -450,28 +737,21 @@ export const HINT_PILL = "ibox-glass ibox-glass-dense pointer-events-none absolu
 
 /**
  * Panneau transparent : la zone des touches de la fiche passe en verre clair, l'illustration du
- * jeu se voit au travers. Petite touche ronde en haut du panneau ; le choix est gardé (réglage
+ * jeu se voit au travers. Rangé dans le menu « Plus » de la fiche ; le choix est gardé (réglage
  * `clearSheet`, aussi dans Paramètres › Apparence › Fond d'écran).
  */
-export function ClearSheetKey() {
+export function useClearSheetTool(): ToolSpec {
   const on = useSettings((s) => s.clearSheet === true);
   const set = useSettings((s) => s.set);
-  const label = on ? "Panneau opaque" : "Panneau transparent";
-  return (
-    <button
-      data-focusable
-      aria-pressed={on}
-      aria-label={label}
-      title={label}
-      onClick={() => {
-        sound.play("toggle");
-        set("clearSheet", !on);
-      }}
-      className="ibox-focusable ibox-key grid size-9 shrink-0 place-items-center rounded-full! [--ring-radius:999px]"
-    >
-      <Icon name="image" size="1.05em" />
-    </button>
-  );
+  return {
+    hue: "purple",
+    icon: "image",
+    label: on ? "Panneau opaque" : "Panneau transparent",
+    onClick: () => {
+      sound.play("toggle");
+      set("clearSheet", !on);
+    },
+  };
 }
 
 /** Studio du jeu (développeur · éditeur), sous le titre ; rien s'il est inconnu. */
@@ -542,7 +822,7 @@ export function GameTitle({ game }: { game: Game }) {
   );
 }
 
-const ID_METHODS: Record<NonNullable<Game["idMethod"]>, string> = {
+export const ID_METHODS: Record<NonNullable<Game["idMethod"]>, string> = {
   header: "En-tête du fichier",
   folder: "Dossier",
   filename: "Nom et extension",
@@ -576,11 +856,10 @@ export function Notice({ icon, tone, children }: { icon: IconName; tone: "warn" 
 }
 
 /**
- * Outils d'une fiche de jeu, console ou PC : une seule rangée de touches rondes, mêmes outils et
- * même ordre partout (une teinte douce chacun, gameTools.css), puis à part « Masquer » et
- * « Désinstaller ». Au survol (ou à la sélection au clavier ou à la manette), une bulle dit le
- * nom et ce que fait la touche. Rien ne se déplie dans le panneau : « Détails » et la
- * confirmation de « Masquer » s'ouvrent dans une petite fenêtre contre leur touche.
+ * Outils d'une fiche de jeu, console ou PC : deux touches seulement sous « Jouer ». « Images »
+ * reste à portée (on habille son jeu d'un geste) ; « Plus » ouvre une petite fenêtre animée qui
+ * regroupe tout le reste en grandes touches (Jingle, Sauvegardes, Versions, Modifier, Détails,
+ * Masquer, Désinstaller). Jingle, Détails et Masquer s'ouvrent dans la même fenêtre, avec un retour.
  */
 export function SheetTools({ game, versions, details, onSaves, onImages, onVersions, onEdit, onUninstall }: {
   game: Game;
@@ -595,33 +874,74 @@ export function SheetTools({ game, versions, details, onSaves, onImages, onVersi
   /** Absent : le jeu ne peut pas être désinstallé d'ici. */
   onUninstall?: () => void;
 }) {
-  const [showDetails, setShowDetails] = useState(false);
-  const detailsKey = useRef<HTMLButtonElement>(null);
-  const [showJingle, setShowJingle] = useState(false);
-  const jingleKey = useRef<HTMLButtonElement>(null);
+  const moreKey = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"tools" | "jingle" | "details" | "hide">("tools");
+  const clearSheet = useClearSheetTool();
   if (game.dbId === undefined) return null;
+  const close = () => { setOpen(false); setView("tools"); };
+  const run = (action: () => void) => () => { close(); action(); };
+  const many = versions && versions > 1 ? versions : undefined;
+  const tools: ToolSpec[] = [
+    ...(isTauri() ? [{ hue: "blue", icon: "sound", label: "Jingle", onClick: () => setView("jingle") } as ToolSpec] : []),
+    { hue: "teal", icon: "disc", label: "Sauvegardes", onClick: run(onSaves) },
+    { hue: "orange", icon: "copy", label: "Versions", badge: many, onClick: run(onVersions) },
+    { hue: "pink", icon: "gear", label: "Modifier", onClick: run(onEdit) },
+    { hue: "green", icon: "database", label: "Détails", onClick: () => setView("details") },
+    { ...clearSheet, onClick: run(clearSheet.onClick) },
+    { icon: "lock", label: "Masquer", onClick: () => setView("hide") },
+    ...(onUninstall ? [{ icon: "trash", label: "Désinstaller", danger: true, onClick: run(onUninstall) } as ToolSpec] : []),
+  ];
+  const title = view === "jingle" ? "Jingle" : view === "details" ? "Détails" : view === "hide" ? "Masquer ce jeu ?" : "Outils";
   return (
     <div className="ibox-game-tools mt-3 flex flex-wrap items-center gap-1.5">
-      {isTauri() && <ToolKey hue="blue" icon="sound" label="Jingle" tip="La musique jouée à l'ouverture de la fiche" anchor={jingleKey} expanded={showJingle} onClick={() => setShowJingle(true)} />}
-      {showJingle && (
-        <Popover anchor={jingleKey} title="Jingle du jeu" onClose={() => setShowJingle(false)}>
-          <JinglePicker dbId={game.dbId} title={game.title} />
+      <ToolKey hue="purple" icon="front" label="Images" onClick={onImages} />
+      <ToolKey ref={moreKey} hue="blue" icon="apps" label="Plus" badge={many} anchor={moreKey} expanded={open} onClick={() => setOpen(true)} />
+      {open && (
+        <Popover anchor={moreKey} title={title} width={view === "tools" ? "22rem" : "26rem"} onClose={close}>
+          {view === "tools" && <ToolGrid tools={tools} />}
+          {view !== "tools" && (
+            <div className="flex flex-col gap-3">
+              {view === "jingle" && <JinglePicker dbId={game.dbId} title={game.title} />}
+              {view === "details" && details}
+              {view === "hide" && <HidePanel game={game} onCancel={() => setView("tools")} />}
+              {view !== "hide" && (
+                <div><Button size="md" icon="back" cue="back" onClick={() => setView("tools")}>Retour</Button></div>
+              )}
+            </div>
+          )}
         </Popover>
       )}
-      <ToolKey hue="teal" icon="disc" label="Sauvegardes" tip="Copies et restauration des sauvegardes" onClick={onSaves} />
-      <ToolKey hue="purple" icon="front" label="Images" tip="Jaquette, logo, fond et autres images" onClick={onImages} />
-      <ToolKey hue="orange" icon="copy" label={versions && versions > 1 ? `Versions (${versions})` : "Versions"} tip="Regrouper ou séparer les versions du jeu" badge={versions && versions > 1 ? versions : undefined} onClick={onVersions} />
-      <ToolKey hue="pink" icon="gear" label="Modifier" tip="Corriger le titre et les informations du jeu" onClick={onEdit} />
-      <ToolKey hue="green" icon="database" label="Détails" tip="Fichier, taille et identification" anchor={detailsKey} expanded={showDetails} onClick={() => setShowDetails(true)} />
-      {showDetails && (
-        <Popover anchor={detailsKey} title="Détails du fichier" onClose={() => setShowDetails(false)}>
-          {details}
-        </Popover>
-      )}
-      {/* à part, au bout de la rangée : masquer, et l'action destructive en rouge, loin de « Jouer » */}
-      <span aria-hidden className="mx-1 ml-auto h-7 w-px bg-ink/10" />
-      <HideKey game={game} />
-      {onUninstall && <ToolKey icon="trash" label="Désinstaller" tip="Retirer le jeu de cet ordinateur" danger onClick={onUninstall} />}
+    </div>
+  );
+}
+
+export interface ToolSpec { hue?: string; icon: IconName; label: string; badge?: number; danger?: boolean; onClick: () => void }
+
+/** Grandes touches de la fenêtre « Plus » : elles apparaissent l'une après l'autre. */
+function ToolGrid({ tools }: { tools: ToolSpec[] }) {
+  const reduced = useReducedMotion();
+  return (
+    <div className="ibox-game-tools-grid grid grid-cols-3 gap-2 pt-1">
+      {tools.map((t, i) => (
+        <motion.button
+          key={t.label}
+          type="button"
+          data-focusable
+          data-hue={t.hue}
+          onClick={() => { sound.play("select"); t.onClick(); }}
+          initial={reduced ? false : { opacity: 0, scale: 0.85, y: 6 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ ...SPRING.snappy, delay: reduced ? 0 : 0.02 + i * 0.03 }}
+          className={`ibox-focusable relative flex aspect-[1/0.9] flex-col items-center justify-center gap-1.5 rounded-2xl text-[0.8rem] font-extrabold [--ring-radius:1rem] ${t.danger ? "text-peach-deep" : "text-ink"}`}
+        >
+          <span className="grid size-10 place-items-center rounded-full"><Icon name={t.icon} size="1.25em" /></span>
+          <span>{t.label}</span>
+          {t.badge !== undefined && (
+            <span data-no-i18n aria-hidden className="absolute top-1.5 right-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-[var(--hue,var(--accent-key))] px-1 text-[0.62rem] font-extrabold text-white">{t.badge}</span>
+          )}
+        </motion.button>
+      ))}
     </div>
   );
 }
@@ -631,15 +951,14 @@ const ToolKey = forwardRef<HTMLButtonElement, {
   hue?: string;
   icon: IconName;
   label: string;
-  tip: string;
   onClick: () => void;
   anchor?: RefObject<HTMLButtonElement | null>;
   expanded?: boolean;
   danger?: boolean;
   badge?: number;
-}>(function ToolKey({ hue, icon, label, tip, onClick, anchor, expanded, danger, badge }, outer) {
-  // deux textes séparés (chacun traduit) : le nom, puis ce que fait la touche
-  const { ref, bind, hide, bubble } = useIconTip<HTMLButtonElement>(<><span>{label}</span><span> · </span><span>{tip}</span></>);
+}>(function ToolKey({ hue, icon, label, onClick, anchor, expanded, danger, badge }, outer) {
+  // au survol, le nom seul
+  const { ref, bind, hide, bubble } = useIconTip<HTMLButtonElement>(<span>{label}</span>);
   return (
     <Button
       ref={(el) => {
@@ -720,10 +1039,9 @@ export function VersionKey({ label, dots, children }: { label: string; dots?: st
  * temps de jeu, images) ; une actualisation ne le fait pas revenir. Réaffichage dans
  * Paramètres › Jeux › Bibliothèque › Jeux masqués. Confirmation dans une petite fenêtre.
  */
-function HideKey({ game }: { game: Game }) {
+/** Confirmation de « Masquer », dans la fenêtre « Plus ». */
+function HidePanel({ game, onCancel }: { game: Game; onCancel: () => void }) {
   const back = useNav((s) => s.back);
-  const key = useRef<HTMLButtonElement>(null);
-  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hide = async () => {
@@ -741,23 +1059,14 @@ function HideKey({ game }: { game: Game }) {
   };
   return (
     <>
-      <ToolKey ref={key} icon="lock" label="Masquer" tip="Retirer le jeu de la bibliothèque sans le supprimer" anchor={key} expanded={asking} onClick={() => setAsking(true)} />
-      {asking && (
-        <Popover anchor={key} title="Masquer ce jeu ?" width="22rem" onClose={() => { setAsking(false); setError(null); }}>
-          <p className="text-[0.86rem] font-semibold text-ink-soft">
-            Le jeu quitte la bibliothèque sans être supprimé ; réaffichez-le dans Paramètres › Jeux › Bibliothèque.
-          </p>
-          {error && <p role="alert" className="mt-2 text-[0.8rem] font-bold text-peach-deep">{error}</p>}
-          <div className="mt-3 flex gap-2 [&>button]:!h-10 [&>button]:!px-4">
-            <Button variant="primary" icon="lock" disabled={busy} onClick={() => void hide()}>
-              Masquer
-            </Button>
-            <Button cue="back" disabled={busy} onClick={() => setAsking(false)}>
-              Annuler
-            </Button>
-          </div>
-        </Popover>
-      )}
+      <p className="text-[0.86rem] font-semibold text-ink-soft">
+        Le jeu quitte la bibliothèque sans être supprimé ; réaffichez-le dans Paramètres › Jeux › Bibliothèque.
+      </p>
+      {error && <p role="alert" className="text-[0.8rem] font-bold text-peach-deep">{error}</p>}
+      <div className="flex gap-2 [&>button]:!h-10 [&>button]:!px-4">
+        <Button variant="primary" icon="lock" disabled={busy} onClick={() => void hide()}>Masquer</Button>
+        <Button cue="back" disabled={busy} onClick={onCancel}>Annuler</Button>
+      </div>
     </>
   );
 }

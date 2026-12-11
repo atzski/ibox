@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "verified": "2026-12-10",
+  "rule": "Source officielle (dépôt GitHub du projet), licence déclarée, release téléchargeable, dépôt actif et non archivé, 50 étoiles ou écosystème Eden Duo. Aucun jeu, clé, firmware ni mise à jour de jeu.",
+  "companions": {
+    "project": "Compagnons Eden Duo",
+    "author": "igawa6 et contributeurs",
+    "repo": "igawa6/eden-duo-companions",
+    "license": "GPL-3.0",
+    "emulator": "EDEN-DUO",
+    "package": "dev.igawa6.edenduo",
+    "emulatorRepo": "igawa6/eden-duo",
+    "emulatorLicense": "GPL-3.0"
+  },
+  "native": [
+    {
+      "platform": "ds",
+      "project": "WatermelonDS",
+      "author": "SapphireRhodonite",
+      "repo": "SapphireRhodonite/WatermelonDS",
+      "license": "GPL-3.0",
+      "android": "WATERMELONDS",
+      "pc": "melonds"
+    },
+    {
+      "platform": "3ds",
+      "project": "Azahar",
+      "author": "équipe Azahar",
+      "repo": "azahar-emu/azahar",
+      "license": "GPL-2.0",
+      "android": "AZAHAR",
+      "pc": "azahar"
+    },
+    {
+      "platform": "wiiu",
+      "project": "Cemu DualScreen",
+      "author": "SapphireRhodonite",
+      "repo": "SapphireRhodonite/Cemu",
+      "license": "MPL-2.0",
+      "android": "CEMU",
+      "pc": "cemu"
+    }
+  ]
+}

@@ -20,6 +20,7 @@ import { useSoftenedImage } from "@/art/soften";
 import { backdropLevel, backdropOpacity } from "@/theme/backdropMix";
 import { usePackImage } from "@/services/themePack";
 import { useAppTheme } from "@/theme/useAppTheme";
+import { useScreenBackground } from "@/services/screenBackground";
 
 /**
  * Arrière-plan vivant : fond crème, halos pastel qui dérivent lentement et
@@ -60,12 +61,18 @@ export function Backdrop({ home = false }: { home?: boolean }) {
   const platform = useShell((s) => s.ambientPlatform);
   const tint = useShell((s) => s.ambientTint);
   const game = useShell((s) => s.ambientGame);
+  // deux écrans (docs/ANDROID.md §43) : chaque écran montre le fond choisi pour lui (ou pour les
+  // deux), le même rendu en haut et en bas ; plus de jeu tiré tout seul en fond de l'accueil
+  const { side, background: homeSetting, own } = useScreenBackground();
+  const twoScreenHome = home && side !== null;
   const stage = useShell((s) => s.ambientStage);
   const dark = useIsDark();
   // fond immobile si les animations sont réduites ou si l'utilisateur le préfère
   // (deux lignes : un hook derrière `||` n'est plus appelé quand le mouvement réduit s'allume, et React plante)
   const animated = useSettings((s) => s.animatedBackground !== false);
   const reduced = useReducedMotion() || !animated;
+  // accueil, une collection choisie : son image de fond passe devant le fond de l'accueil (§43.24)
+  const collectionArt = useShell((s) => (home ? s.ambientArt : null));
   // La nuit, les halos se font plus discrets pour garder un fond reposant
   const k = dark ? 0.45 : 1;
 
@@ -86,7 +93,6 @@ export function Backdrop({ home = false }: { home?: boolean }) {
 
   const globalStyle = useSettings((s) => s.backgroundStyle ?? "ambient");
   const globalImage = useSettings((s) => s.customBackground);
-  const homeSetting = useSettings((s) => s.homeBackground);
   // « au hasard » (ou jamais choisi) : le jeu tiré s'affiche dans la case « Ma collection » ;
   // le fond de l'écran garde alors l'ambiance habituelle
   // vague dynamique du thème PS3 : dessinée par `XmbBackdrop`, sans effet dans les autres thèmes
@@ -103,6 +109,7 @@ export function Backdrop({ home = false }: { home?: boolean }) {
   const wallpaper = useWallpaperUrl(
     bgStyle === "image" && custom?.type === "file" ? custom.stamp : null,
     onHome ? "home_wallpaper_read" : "wallpaper_read",
+    onHome && own && side ? side : undefined,
   );
   const fixedImage = bgStyle === "image" ? (wallpaper ?? customPlatformHero) : null;
   // thème PS3 : la croix et les fiches partagent la même image (`xmbLayer`), posée une seule fois : ouvrir
@@ -111,7 +118,7 @@ export function Backdrop({ home = false }: { home?: boolean }) {
   const sheetId = useNav((s) => { const r = s.stack[s.stack.length - 1]; return r?.name === "game" ? r.gameId : null; });
   const onSheet = xmb && !home && sheetId !== null && bgStyle === "ambient";
   const sheetGame = xmbGame?.id === sheetId ? xmbGame : stage && game?.id === sheetId ? game : null;
-  const shownGame = bgStyle === "calm" || ((onSheet || (xmb && home)) && bgStyle === "ambient") ? null : bgStyle === "image" ? customGame : game;
+  const shownGame = bgStyle === "calm" || ((onSheet || (xmb && home) || twoScreenHome) && bgStyle === "ambient") ? null : bgStyle === "image" ? customGame : game;
   const layer = useBackdropLayer(shownGame);
   // croix : lu une fois le défilement posé (tenir la direction n'en charge pas un par ligne)
   const xmbLayer = useBackdropLayer(xmb && home ? xmbGame : onSheet ? sheetGame : null, home ? 240 : SETTLE_MS);
@@ -168,12 +175,14 @@ export function Backdrop({ home = false }: { home?: boolean }) {
       {packBackground && <img src={packBackground} alt="" draggable={false} className="absolute inset-0 size-full object-cover" />}
 
       <AnimatePresence initial={false}>
-        {preset && <PresetBackdrop key={`preset|${preset.id}`} preset={preset} reduced={reduced} dark={dark} level={level} slow={xmb} />}
+        {preset && !collectionArt && <PresetBackdrop key={`preset|${preset.id}`} preset={preset} reduced={reduced} dark={dark} level={level} slow={xmb} />}
       </AnimatePresence>
 
       <div ref={parallax} className="absolute -inset-[3%] transition-transform duration-[1200ms] ease-[cubic-bezier(0.22,1,0.36,1)]">
         <AnimatePresence initial={false}>
-          {preset ? null : fixedImage ? (
+          {collectionArt ? (
+            <GameBackdrop slow={xmb} key={`c|${collectionArt}`} src={collectionArt} hero stage={false} dark={dark} reduced={reduced} soft={home} level={level} blurPx={onHome ? homeBlur : undefined} />
+          ) : preset ? null : fixedImage ? (
             <GameBackdrop slow={xmb} key={`p|${fixedImage}`} src={fixedImage} hero stage={stage || onHome} dark={dark} reduced={reduced} vivid={onHome} soft={home} level={level} blurPx={onHome ? homeBlur : undefined} />
           ) : (
             shownGame && layer && <GameBackdrop slow={xmb} ambient={bgStyle !== "image"} key={layer.key} src={layer.src} hero={layer.hero} stage={stage} dark={dark} reduced={reduced} soft={home} level={level} blurPx={onHome && layer.hero ? homeBlur : undefined} />

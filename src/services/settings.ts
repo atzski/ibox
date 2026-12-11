@@ -34,6 +34,9 @@ export type ThemePreference = "system" | "light" | "dark";
 /** Netteté de l'image de fond de l'accueil, du plus flou au plus net. */
 export type HomeBlur = "veryBlurred" | "blurred" | "soft" | "light" | "sharp";
 
+/** Un des deux écrans d'une console à deux écrans (AYN Thor). */
+export type ScreenSide = "top" | "bottom";
+
 export type HomeBackground =
   /** Un de vos jeux tiré au hasard à chaque retour sur l'accueil (comportement par défaut). */
   | { type: "random" }
@@ -86,8 +89,10 @@ export interface SettingsState {
   lastSeenVersion?: string;
   /** Notifications d'activité des amis (connexion, jeu lancé). */
   friendAlerts?: boolean;
-  /** Notifications de téléchargement (jaquettes, illustrations, jingles). */
+  /** Ancien interrupteur des notifications de téléchargement : remplacé par `noticeDisplay.tasks`. */
   downloadPopups?: boolean;
+  /** Affichage de chaque famille de notifications : à l'écran, centre seulement, ou coupée (`services/notifications`). */
+  noticeDisplay?: Partial<Record<import("./notifications").NoticeCategory, import("./notifications").NoticeDisplay>>;
   doNotDisturb?: boolean;
   raUsername?: string;
   /** Jingles des jeux (iiDB) acceptés et joués sur les fiches. */
@@ -128,6 +133,11 @@ export interface SettingsState {
   fullscreen: boolean;
   motion: MotionPreference;
   launchAnimation: boolean;
+  /**
+   * Écran de lancement du jeu (illustration, logo, console) à la place de l'animation du boîtier,
+   * sans attente ajoutée (docs/ANDROID.md §27). Absent : activé sur Android seulement.
+   */
+  launchSplash?: boolean;
   preferredRegion: Region;
   libraryView: LibraryView;
   /** Recul de la grille de jaquettes : 0 (affichage d'origine) à 4 (des centaines de jeux à l'écran). */
@@ -172,6 +182,11 @@ export interface SettingsState {
   clearSheet?: boolean;
   /** Fond de l'accueil seulement : motif iBox, illustration d'un jeu ou d'une console, image téléchargée ou du PC. */
   homeBackground?: HomeBackground | null;
+  /**
+   * Deux écrans (AYN Thor, docs/ANDROID.md §43) : le fond d'un seul écran, choisi « comme Wallpaper
+   * Engine ». Écran absent : il suit `homeBackground` (les deux écrans) ; `null` : l'ambiance iBox.
+   */
+  homeBackgroundScreens?: Partial<Record<ScreenSide, HomeBackground | null>>;
   /** Dossier où sont exportés les accueils partagés (`services/homeShareIO.ts`) ; absent : `Documents/iBox/Home`. */
   homeShareFolder?: string;
   /** Profil d'accueil à l'écran (fichier gardé par iBox, `services/homeProfiles.ts`) ; absent : aucun. */
@@ -182,6 +197,8 @@ export interface SettingsState {
   homeBackgroundBlur?: HomeBlur;
   /** Case « Ma collection » : vitrine 3D (boîtiers qui tournent) ou étagères de jaquettes qui défilent. Absent = vitrine. */
   collectionStyle?: "vitrine" | "shelves";
+  /** Fond des cases de l'onglet Consoles (`components/consoles/tileLook.ts`) ; absent : automatique. */
+  consoleTiles?: import("@/components/consoles/tileLook").ConsoleTileLook;
   /** Image derrière les étagères de la case Ma collection ; absent = un de vos jeux, au hasard. */
   collectionBackground?: CollectionBackground;
   customBackground: { type: "platform"; platformId: string } | { type: "game"; gameId: string } | { type: "file"; stamp: number } | null;
@@ -194,7 +211,7 @@ export interface SettingsState {
   /** Consoles masquées de la bibliothèque (« pc » masque tous les jeux PC) ; absent = toutes affichées. */
   hiddenPlatforms?: string[];
   /** Sources de métadonnées activées (les clés API sont dans le coffre Windows). */
-  metadataProviders: Record<"libretro" | "steamgriddb" | "gametdb" | "libretro-db" | "launchbox", boolean>;
+  metadataProviders: Partial<Record<"libretro" | "steamgriddb" | "gametdb" | "libretro-db" | "launchbox" | "screenscraper", boolean>>;
   /** Récupérer jaquettes et infos des nouveaux jeux après chaque actualisation. */
   autoFetchMetadata: boolean;
   /** Sources des manuels de jeu (absentes = actives). */
@@ -208,7 +225,7 @@ export interface SettingsState {
   pcBands?: Record<string, import("@/domain/pcBand").PcBand>;
   /** Jeux de la Famille Steam (avec la clé API Web Steam). */
   steamFamily: boolean;
-  /** Overlay en jeu : mémoire des dernières secondes pour les clips. */
+  /** Menu en jeu : mémoire des dernières secondes pour « Garder un clip ». */
   captureClips?: boolean;
   /** Panneau des performances (images par seconde, processeur, GPU, mémoire, Remote Play). */
   perfOverlay?: boolean;
@@ -235,33 +252,46 @@ export interface SettingsState {
   clipSystemVolume?: number;
   clipMicVolume?: number;
   clipTracks?: boolean;
-  /** Clips : mémoire tenue aussi hors des parties (bureau). */
+  /** Clips : mémoire tenue aussi hors des parties (bureau). Inutilisé depuis le retrait de l'overlay de capture (le menu en jeu ne s'ouvre qu'en partie). */
   clipEverywhere?: boolean;
   /** Clips : sortie écoutée et micro choisis (identifiants de Windows) ; absents : par défaut. */
   clipOutputDevice?: string | null;
   clipMicDevice?: string | null;
-  /** Overlay en jeu : raccourci activé (combinaison : `captureKeys`). */
-  captureHotkey?: boolean;
-  /** Combinaison de l'overlay de capture (défaut « Alt+X »). */
-  captureKeys?: string;
+  /** Combinaison du menu en jeu au clavier (défaut « Alt+X ») ; coupée avec le menu en jeu (`ingameMenu`). */
+  ingameKeys?: string;
   /** Music in the Box : combinaison du panneau (défaut « Alt+C »). */
   musicKeys?: string;
   /** Music in the Box : position du mini-lecteur, de 0 à 1 dans l'écran (défaut : bord droit, milieu). */
   musicPosition?: { x: number; y: number };
   /** Music in the Box : le lecteur reste affiché pendant le jeu (sinon il se ferme dès qu’on clique ailleurs). */
   musicStayOpen?: boolean;
+  /** Music in the Box sur Android : éteint par l'utilisateur (Paramètres › Plugins, docs/ANDROID.md §38). */
+  musicAndroidOff?: boolean;
   /** Music in the Box : mode réduit (une barre fine : pochette, titre, précédent / pause / suivant). */
   musicCompact?: boolean;
   /** Music in the Box : écran où la carte a été posée (nom Windows) ; absent : l’écran principal. */
   musicMonitor?: string;
-  /** Bouton de validation de la manette : auto (selon la famille), en bas, à droite. */
-  gamepadConfirm: "auto" | "south" | "east";
+  /**
+   * Bouton de validation de la manette : auto (le bouton marqué A), inversé (le bouton marqué B), ou
+   * une position imposée (anciens réglages « en bas », « à droite »).
+   */
+  gamepadConfirm: "auto" | "swap" | "south" | "east";
+  /**
+   * Manette intégrée d'une console Android (docs/design/touches-manette.md §3.1) : son firmware envoie le
+   * code A depuis le bouton marqué A (« label », défaut) ou depuis le bouton du bas (« position », réglage
+   * « Xbox » d'AYN ou de Retroid sur des boutons imprimés à la Nintendo). Fixé par « Appuyez sur A ».
+   */
+  padCodes?: "label" | "position";
   /** iBox SmartConfig (valeurs absentes : défauts de `services/smartconfig`). */
   smartConfig?: Partial<SmartConfigPrefs>;
   /** Second écran des consoles Android (valeurs absentes : défauts de `components/second/model`). */
   secondScreen?: Partial<SecondScreenPrefs>;
   /** Android : ce qui est notifié pendant une partie (défauts : `services/androidNotify`). */
   androidIngame?: Partial<IngamePrefs>;
+  /** Assistant Android : consoles cochées (dossiers de Roms, émulateurs proposés). */
+  setupConsoles?: string[];
+  /** Assistant Android : dossier où l'arborescence d'iBox a été créée (Roms, BIOS, Media, Saves). */
+  setupRoot?: string;
   /** Recommandation d'émulateur par jeu : « Ne plus proposer » (clé du jeu → identifiant de la
    *  recommandation écartée). Durable, une nouvelle recommandation différente reste proposée. */
   recommendDismissed?: Record<string, string>;
@@ -269,6 +299,10 @@ export interface SettingsState {
   recommendSeen?: string[];
   /** Consoles (PS5, Xbox Series) dont l'avertissement du premier lancement a été accepté. */
   nextgenWarned?: string[];
+  /** Disposition des deux écrans choisie par jeu DS ou 3DS (identifiant du jeu → `domain/dualScreen.ts`). */
+  screenLayouts?: Record<string, string>;
+  /** Menu en jeu au bouton Guide d'une manette Xbox (par défaut : activé). */
+  ingameMenu?: boolean;
   /** Android : carte d'explication des notifications déjà montrée (une seule fois). */
   notifyAsked?: boolean;
 
@@ -319,6 +353,22 @@ if (typeof localStorage !== "undefined" && !localStorage.getItem("ibox.settings"
   }
 }
 
+/**
+ * v9 : deux écrans, le menu d'iBox passe en bas (décision du 09/12/2026, docs/ANDROID.md §21). La
+ * fiche du jeu était le réglage par défaut avant que ce menu existe : elle le cède une fois.
+ */
+export function secondMenuToNav(o: Record<string, unknown>): void {
+  const second = o.secondScreen as { menu?: string } | undefined;
+  if (second?.menu === "game") o.secondScreen = { ...second, menu: "nav" };
+}
+
+/** v8 : l'overlay de capture est retiré ; sa combinaison ouvre maintenant le menu en jeu. */
+export function overlayToIngame(o: Record<string, unknown>): void {
+  if (typeof o.captureKeys === "string" && o.ingameKeys === undefined) o.ingameKeys = o.captureKeys;
+  delete o.captureKeys;
+  delete o.captureHotkey;
+}
+
 export const useSettings = create<SettingsState>()(
   persist(
     (set) => ({
@@ -354,7 +404,7 @@ export const useSettings = create<SettingsState>()(
       librarySort: "alpha",
       favorites: ["demo-lumen-grove", "demo-starfall-bakery"],
       showDemoGames: false,
-      metadataProviders: { libretro: true, steamgriddb: true, gametdb: true, "libretro-db": true, launchbox: true },
+      metadataProviders: { libretro: true, steamgriddb: true, gametdb: true, "libretro-db": true, launchbox: true, screenscraper: true },
       autoFetchMetadata: true,
       gamepadConfirm: "auto",
       pcConnectors: { steam: true },
@@ -370,7 +420,7 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: "ibox.settings",
-      version: 7,
+      version: 9,
       migrate: (persisted) => {
         const saved = persisted as Partial<SettingsState> & { igdbAvatars?: boolean; homeRecent?: boolean; homeFavorites?: boolean };
         // v3 : sections de l'accueil ordonnées (reprend les anciens interrupteurs)
@@ -409,6 +459,12 @@ export const useSettings = create<SettingsState>()(
         // v7 : refonte des Paramètres (mode TV, taille des jaquettes, anciens interrupteurs de l'accueil)
         retireSettingsV7(saved as Record<string, unknown>);
         for (const p of saved.profiles ?? []) if (p.prefs) retireSettingsV7(p.prefs as Record<string, unknown>);
+        // v8 : un seul overlay en jeu, le menu en jeu ; le raccourci de l'overlay de capture devient le sien
+        overlayToIngame(saved as Record<string, unknown>);
+        for (const p of saved.profiles ?? []) if (p.prefs) overlayToIngame(p.prefs as Record<string, unknown>);
+        // v9 : deux écrans, menu en bas (une fois, à la place de l'ancienne fiche par défaut)
+        secondMenuToNav(saved as Record<string, unknown>);
+        for (const p of saved.profiles ?? []) if (p.prefs) secondMenuToNav(p.prefs as Record<string, unknown>);
         const { igdbAvatars: _removed, ...profile } = saved;
         const retired = (avatar: unknown) => (avatar as { type?: string } | null)?.type === "igdb";
         if (retired(profile.profileAvatar)) profile.profileAvatar = null;

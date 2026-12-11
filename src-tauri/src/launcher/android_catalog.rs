@@ -56,7 +56,7 @@ pub const INFOS: &[Info] = &[
         needs_bios: &["ps2-bios"],
         ..info("NETHERSX2")
     },
-    Info { note: Some("Importez un BIOS PlayStation 2 au premier démarrage."), needs_bios: &["ps2-bios"], ..info("ARMSX2") },
+    Info { github: Some("ARMSX2/ARMSX2"), note: Some("Importez un BIOS PlayStation 2 au premier démarrage."), needs_bios: &["ps2-bios"], ..info("ARMSX2") },
     Info {
         play: Some("org.azahar_emu.azahar"),
         github: Some("azahar-emu/azahar"),
@@ -75,11 +75,40 @@ pub const INFOS: &[Info] = &[
         note: Some("Fonctionne sans BIOS ; le BIOS de la Dreamcast est conseillé pour certains jeux."),
         ..info("FLYCAST")
     },
+    Info {
+        github: Some("SapphireRhodonite/WatermelonDS"),
+        note: Some("Fork de melonDS pour les consoles à deux écrans : dans ses réglages, Vidéo › Dual Screen Presets (AYN Thor : Internal Top, External Bottom)."),
+        ..info("WATERMELONDS")
+    },
+    Info { github: Some("SSimco/Cemu"), note: Some("Cemu demande un dossier de jeux et les clés de la Wii U (keys.txt) au premier démarrage."), ..info("CEMU") },
+    Info {
+        github: Some("igawa6/eden-duo"),
+        note: Some("Eden Duo (Android 13 ou plus) demande ses clés (prod.keys) et le micrologiciel de la Switch au premier démarrage. Écran du bas : Réglages › Graphismes › Dual screen."),
+        ..info("EDEN-DUO")
+    },
     Info { play: Some("io.recompiled.redream"), site: Some("https://redream.io/download"), ..info("REDREAM") },
     Info { play: Some("com.dsemu.drastic"), ..info("DRASTIC") },
     Info { play: Some("org.mupen64plusae.v3.fzurita"), ..info("M64PLUS-FZ") },
     Info { github: Some("mupen64plus-ae/mupen64plus-ae"), ..info("MUPEN64PLUS-AE") },
     Info { play: Some("com.epsxe.ePSXe"), ..info("EPSXE") },
+    // ajoutés le 10/12/2026 (consoles qui n'avaient rien sur Android) : dépôts officiels vérifiés
+    Info { site: Some("https://git.eden-emu.dev/eden-emu/eden/releases"), ..info("EDEN") },
+    Info {
+        github: Some("Vita3K/Vita3K-Android"),
+        note: Some("Vita3K demande le micrologiciel de la PS Vita (PSVUPDAT.PUP) au premier démarrage, puis les jeux s'installent dans l'émulateur (.vpk ou .pkg)."),
+        ..info("VITA3K")
+    },
+    Info { github: Some("seleuco/MAME4droid-2024"), site: Some("https://www.mamedev.org/"), ..info("MAME4DROID") },
+    Info { github: Some("izzy2lost/Super3"), ..info("SUPER3") },
+    Info {
+        github: Some("coffincolors/winlator"),
+        note: Some("Winlator lance un jeu PC par un raccourci : créez un conteneur, puis un raccourci par jeu dans l'application."),
+        ..info("WINLATOR-CMOD")
+    },
+    Info { github: Some("coffincolors/winlator"), ..info("WINLATOR-GLIBC") },
+    Info { github: Some("utkarshdalal/GameNative"), ..info("GAMENATIVE") },
+    Info { github: Some("Producdevity/gamehub-lite"), ..info("GAMEHUB-LITE") },
+    Info { github: Some("aenu1/aps3e"), ..info("APS3E") },
 ];
 
 pub fn info_of(key: &str) -> Option<&'static Info> {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/services/sound", () => ({ sound: { play: () => undefined } }));
 
 const { input } = await import("./InputController");
+const options = await import("./options");
 
 // racine principale seule à l'écran (pas de DOM sous Node : juste ce que lit `isMainRoot`)
 const main = { hasAttribute: (name: string) => name === "data-nav-main" };
@@ -69,5 +70,61 @@ describe("pile des onglets (LB / RB)", () => {
     input.dispatch("tabPrev");
     offNew();
     expect(calls).toEqual(["nouveau"]);
+  });
+});
+
+describe("Y : options de l'écran (docs/design/touches-manette.md)", () => {
+  it("ouvre le menu avec les options de l'écran quand l'élément choisi ne l'a pas pris", () => {
+    vi.stubGlobal("HTMLElement", class {});
+    const off = options.registerScreenOptions(() => [{ id: "view", label: "Voir en grille", run: () => undefined }]);
+    expect(input.dispatch("options")).toBe(true);
+    expect(options.useOptions.getState().open?.items.map((o) => o.id)).toEqual(["view"]);
+    off();
+    options.closeOptions();
+  });
+
+  it("sans option : la touche est prise (butée), aucun menu", () => {
+    vi.stubGlobal("HTMLElement", class {});
+    expect(input.dispatch("options")).toBe(true);
+    expect(options.useOptions.getState().open).toBeNull();
+  });
+});
+
+describe("Accueil (B maintenu, bouton central)", () => {
+  it("revient à l'onglet Accueil quand on est déjà sur l'écran d'accueil", async () => {
+    const { useHomeTab } = await import("@/app/homeTab");
+    useHomeTab.setState({ tab: "community", customizing: false });
+    expect(input.dispatch("home")).toBe(true);
+    expect(useHomeTab.getState().tab).toBe("home");
+  });
+
+  it("ferme l'écran ouvert et rend l'onglet Accueil", async () => {
+    const { useHomeTab } = await import("@/app/homeTab");
+    const { useNav } = await import("@/app/navigation");
+    useHomeTab.setState({ tab: "consoles" });
+    useNav.setState({ stack: [{ name: "home" }, { name: "library", platformId: "all" }] });
+    input.dispatch("home");
+    expect(useNav.getState().stack).toEqual([{ name: "home" }]);
+    expect(useHomeTab.getState().tab).toBe("home");
+  });
+});
+
+describe("Amis et Notifications (Select / Start maintenus, F2 / F3)", () => {
+  it("demande le panneau à la barre ; sans barre, la touche est prise (butée)", async () => {
+    const bar = await import("./barPanels");
+    const asked: string[] = [];
+    const target = new EventTarget();
+    vi.stubGlobal("window", target);
+    target.addEventListener("ibox:bar-panel", (e) => {
+      asked.push((e as CustomEvent<{ panel: string; main: boolean }>).detail.panel);
+      e.preventDefault();
+    });
+    expect(input.dispatch("friends")).toBe(true);
+    expect(input.dispatch("notifications")).toBe(true);
+    expect(asked).toEqual(["friends", "notifications"]);
+    // sans écouteur : personne ne répond
+    vi.stubGlobal("window", new EventTarget());
+    expect(bar.requestBarPanel("friends", true)).toBe(false);
+    expect(input.dispatch("friends")).toBe(true);
   });
 });

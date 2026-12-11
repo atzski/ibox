@@ -68,10 +68,27 @@ function webviewFallbacks(): Plugin {
   };
 }
 
+/**
+ * Version d'essai Android sur PC (`VITE_IBOX_ESSAI=1`, scripts/essai-android.ps1) : les appels
+ * au cœur passent par `src/essai/core.ts`, qui simule l'écran du bas et les événements du plugin
+ * Android. Sans la variable, rien ne change.
+ */
+function essaiCore(): Plugin {
+  const shim = fileURLToPath(new URL("./src/essai/core.ts", import.meta.url));
+  return {
+    name: "ibox-essai-core",
+    enforce: "pre",
+    resolveId(source, importer) {
+      if (source !== "@tauri-apps/api/core" || !importer || importer.replace(/\\/g, "/").endsWith("src/essai/core.ts")) return null;
+      return shim;
+    },
+  };
+}
+
 // Configuration Vite pensée pour Tauri : port fixe, pas d'effacement de console,
 // et le dossier src-tauri ignoré par le watcher.
 export default defineConfig({
-  plugins: [react(), tailwindcss(), pdfjsAssets(), webviewFallbacks()],
+  plugins: [react(), tailwindcss(), pdfjsAssets(), webviewFallbacks(), ...(process.env.VITE_IBOX_ESSAI === "1" ? [essaiCore()] : [])],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

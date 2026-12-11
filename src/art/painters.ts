@@ -4,6 +4,7 @@ import { bandLabels, mediaMention, pcStores } from "@/domain/pcBand";
 import { caseFor } from "@/three/cases/caseSpecs";
 import { MOTIFS } from "./motifs";
 import type { ArtAssets, Palette } from "./assets";
+import { spineNeedsRotation, findSpine, trimMargins, FULL_CROP, type Crop, type Pixels } from "./scanCut";
 import { alpha, fitTitle, hashString, luminance, mixHex, mulberry32, shade, vGradient, wrapText, type Ctx } from "./paint";
 
 /**
@@ -116,18 +117,70 @@ export function makeCanvas(w: number, h: number): [PaintCanvas, Ctx] {
 }
 
 type Source = CanvasImageSource & { width: number; height: number };
+/** Zone d'une image en fractions : [x0, x1], ou [x0, x1, y0, y1] (marges du scan retirées). */
+type Region = [number, number] | [number, number, number, number];
 
-/** Dessine `src` (ou une zone de `src`) en remplissant le cadre, recadré au besoin. */
-function drawCover(ctx: Ctx, src: Source, x: number, y: number, w: number, h: number, region?: [number, number], focusY = 0.5) {
-  const [fx0, fx1] = region ?? [0, 1];
+/** Dessine `src` (ou une zone de `src`) en remplissant le cadre, recadré au besoin (jamais déformé). */
+function drawCover(ctx: Ctx, src: Source, x: number, y: number, w: number, h: number, region?: Region, focusY = 0.5) {
+  const [fx0, fx1, fy0 = 0, fy1 = 1] = region ?? [0, 1];
   const sw0 = src.width * (fx1 - fx0);
-  const sh0 = src.height;
+  const sh0 = src.height * (fy1 - fy0);
   const scale = Math.max(w / sw0, h / sh0);
   const sw = w / scale;
   const sh = h / scale;
   const sx = src.width * fx0 + (sw0 - sw) / 2;
-  const sy = (sh0 - sh) * focusY;
+  const sy = src.height * fy0 + (sh0 - sh) * focusY;
   ctx.drawImage(src, sx, sy, sw, sh, x, y, w, h);
+}
+
+// ——— Découpe guidée par l'image (art/scanCut) ———
+
+/** Pixels réduits d'une image (≤ 480 px de large), lus une fois par image ; null si illisible. */
+const pixelCache = new WeakMap<object, Pixels | null>();
+function pixelsOf(src: Source): Pixels | null {
+  if (pixelCache.has(src)) return pixelCache.get(src)!;
+  let px: Pixels | null = null;
+  try {
+    const k = Math.min(1, 480 / Math.max(1, src.width));
+    const w = Math.max(1, Math.round(src.width * k));
+    const h = Math.max(1, Math.round(src.height * k));
+    const c: PaintCanvas = typeof document !== "undefined" ? Object.assign(document.createElement("canvas"), { width: w, height: h }) : new OffscreenCanvas(w, h);
+    const ctx = c.getContext("2d", { willReadFrequently: true }) as Ctx | null;
+    if (ctx) {
+      ctx.drawImage(src, 0, 0, w, h);
+      px = ctx.getImageData(0, 0, w, h);
+    }
+  } catch {
+    px = null; // image d'une autre origine, canevas indisponible : découpe fixe
+  }
+  pixelCache.set(src, px);
+  return px;
+}
+
+/** Marges de numérisation d'une image seule (face, dos, tranche), en fractions. */
+function marginsOf(src: Source): Crop {
+  const px = pixelsOf(src);
+  return px ? trimMargins(px) : FULL_CROP;
+}
+const regionOf = (c: Crop, x0 = c.x0, x1 = c.x1): Region => [x0, x1, c.y0, c.y1];
+
+/**
+ * Découpe d'un scan complet (dos | tranche | face) : marges retirées, bords de la tranche cherchés
+ * dans l'image autour de la position attendue ; à défaut, proportions du boîtier (`fullScanSplit`).
+ */
+const scanCache = new WeakMap<object, { back: Region; spine: Region; front: Region }>();
+export function scanLayout(platformId: string, full: Source): { back: Region; spine: Region; front: Region } {
+  const hit = scanCache.get(full);
+  if (hit) return hit;
+  const px = pixelsOf(full);
+  const crop = px ? trimMargins(px) : FULL_CROP;
+  const expected = fullScanSplit(platformId, { width: full.width * (crop.x1 - crop.x0), height: full.height * (crop.y1 - crop.y0) });
+  const cut = px
+    ? findSpine(px, expected, crop)
+    : { backEnd: crop.x0 + expected.backEnd * (crop.x1 - crop.x0), frontStart: crop.x0 + expected.frontStart * (crop.x1 - crop.x0) };
+  const out = { back: regionOf(crop, crop.x0, cut.backEnd), spine: regionOf(crop, cut.backEnd, cut.frontStart), front: regionOf(crop, cut.frontStart, crop.x1) };
+  scanCache.set(full, out);
+  return out;
 }
 
 /**
@@ -136,10 +189,10 @@ function drawCover(ctx: Ctx, src: Source, x: number, y: number, w: number, h: nu
  * presque carré) : l'image entière est posée au centre, sur un fond fait
  * d'elle-même, agrandie et floutée. Formats proches : simple remplissage.
  */
-function drawFit(ctx: Ctx, src: Source, x: number, y: number, w: number, h: number, region?: [number, number], tolerance = 0.12) {
-  const [fx0, fx1] = region ?? [0, 1];
+function drawFit(ctx: Ctx, src: Source, x: number, y: number, w: number, h: number, region?: Region, tolerance = 0.12) {
+  const [fx0, fx1, fy0 = 0, fy1 = 1] = region ?? [0, 1];
   const sw0 = src.width * (fx1 - fx0);
-  const sh0 = src.height;
+  const sh0 = src.height * (fy1 - fy0);
   const mismatch = Math.abs(Math.log(sw0 / sh0 / (w / h)));
   if (mismatch <= tolerance) {
     drawCover(ctx, src, x, y, w, h, region);
@@ -162,7 +215,7 @@ function drawFit(ctx: Ctx, src: Source, x: number, y: number, w: number, h: numb
   const dy = y + (h - dh) / 2;
   ctx.shadowColor = "rgba(0,0,0,0.35)";
   ctx.shadowBlur = Math.round(Math.max(w, h) * 0.02);
-  ctx.drawImage(src, src.width * fx0, 0, sw0, sh0, dx, dy, dw, dh);
+  ctx.drawImage(src, src.width * fx0, src.height * fy0, sw0, sh0, dx, dy, dw, dh);
   ctx.restore();
 }
 
@@ -190,8 +243,8 @@ function scene(game: Game, a: ArtAssets, w: number = ART_SIZE.front.w, h: number
   const [canvas, ctx] = makeCanvas(w, h);
   // `fill` : la jaquette remplit toute la face, quitte à rogner un peu (boîtier PC : une jaquette
   // Steam 2:3 sous le bandeau DVD-ROM laissait sinon deux bandes floutées sur les côtés)
-  if (a.front) drawFit(ctx, a.front, 0, 0, w, h, undefined, fill ? 0.45 : 0.12);
-  else if (a.full) drawCover(ctx, a.full, 0, 0, w, h, [fullScanSplit(game.platformId, a.full).frontStart, 1]);
+  if (a.front) drawFit(ctx, a.front, 0, 0, w, h, regionOf(marginsOf(a.front)), fill ? 0.45 : 0.12);
+  else if (a.full) drawCover(ctx, a.full, 0, 0, w, h, scanLayout(game.platformId, a.full).front);
   else MOTIFS[game.art.motif](ctx, w, h, a.palette, mulberry32(hashString(game.id)));
   sceneCache.set(key, canvas);
   return canvas;
@@ -508,11 +561,11 @@ function paintBack(game: Game, a: ArtAssets, dims: { w: number; h: number } = AR
   const { w, h } = dims;
   const [c, ctx] = makeCanvas(w, h);
   if (a.back) {
-    drawFit(ctx, a.back, 0, 0, w, h);
+    drawFit(ctx, a.back, 0, 0, w, h, regionOf(marginsOf(a.back)));
     return c;
   }
   if (a.full) {
-    drawCover(ctx, a.full, 0, 0, w, h, [0, fullScanSplit(game.platformId, a.full).backEnd]);
+    drawCover(ctx, a.full, 0, 0, w, h, scanLayout(game.platformId, a.full).back);
     return c;
   }
   if ((game.platformId === "pc" || game.platformId === "android") && w <= h) return paintPcBack(game, a, w, h);
@@ -630,12 +683,21 @@ function paintSpine(game: Game, a: ArtAssets, dims: { w: number; h: number } = A
   const { w, h } = dims;
   const [c, ctx] = makeCanvas(w, h);
   if (a.spine) {
-    drawCover(ctx, a.spine, 0, 0, w, h);
+    const region = regionOf(marginsOf(a.spine));
+    const sw = a.spine.width * (region[1] - region[0]);
+    const sh = a.spine.height * (region[3]! - region[2]!);
+    if (spineNeedsRotation(sw, sh) && w < h) {
+      // tranche fournie couchée : un quart de tour (lecture de haut en bas), puis recadrée
+      ctx.save();
+      ctx.translate(w, 0);
+      ctx.rotate(Math.PI / 2);
+      drawCover(ctx, a.spine, 0, 0, h, w, region);
+      ctx.restore();
+    } else drawCover(ctx, a.spine, 0, 0, w, h, region);
     return c;
   }
   if (a.full) {
-    const cut = fullScanSplit(game.platformId, a.full);
-    drawCover(ctx, a.full, 0, 0, w, h, [cut.backEnd, cut.frontStart]);
+    drawCover(ctx, a.full, 0, 0, w, h, scanLayout(game.platformId, a.full).spine);
     return c;
   }
 
@@ -732,9 +794,9 @@ function paintSpine(game: Game, a: ArtAssets, dims: { w: number; h: number } = A
 // ——— Étiquette de cartouche / carte de jeu ———
 
 /** Vraie jaquette avant (image seule ou partie avant d'un scan complet), si elle existe. */
-function realFront(game: Game, a: ArtAssets): { src: Source; region?: [number, number] } | null {
-  if (a.front) return { src: a.front };
-  if (a.full) return { src: a.full, region: [fullScanSplit(game.platformId, a.full).frontStart, 1] };
+function realFront(game: Game, a: ArtAssets): { src: Source; region?: Region } | null {
+  if (a.front) return { src: a.front, region: regionOf(marginsOf(a.front)) };
+  if (a.full) return { src: a.full, region: scanLayout(game.platformId, a.full).front };
   return null;
 }
 

@@ -24,12 +24,17 @@ const PAD_OF: Record<string, PadKey> = {
   Fin: "r3",
   F1: "start",
   "/": "select",
+  // Select et Start maintenus : Amis et Notifications de la barre du haut
+  F2: "select",
+  F3: "start",
   // recul de la grille de jaquettes : stick droit vers la gauche ou la droite
   "−": "rsH",
   "+": "rsH",
 };
 
 const ARROWS = ["↑", "↓", "←", "→"];
+/** Touches dont le bouton se maintient à la manette (« maintenu » suit son dessin). */
+export const HELD_KEYS = new Set(["F2", "F3"]);
 
 /** Aide affichée tant qu'une fenêtre est ouverte par-dessus l'écran : ce qui y vaut toujours. */
 export const OVERLAY_HINTS: Hint[] = [
@@ -50,11 +55,31 @@ export function padKeysOf(keys: string[]): PadKey[] {
   return out;
 }
 
+/** Ce que A et B font partout : à la manette, la règle, pas une information (touches-manette.md §3.2). */
+const OBVIOUS: Record<string, readonly string[]> = {
+  Entrée: ["Valider", "Ouvrir", "Choisir", "Découvrir"],
+  "Échap": ["Retour", "Fermer"],
+};
+/** Indications d'écran à la manette, au plus. */
+export const MAX_PAD_HINTS = 3;
+
+/**
+ * Aide à la manette : sans les flèches (la croix va de soi), sans A « Valider » ni B « Retour », sans
+ * les touches réservées au clavier, trois indications au plus.
+ */
+export function padHints(raw: Hint[]): Hint[] {
+  return raw
+    .filter((h) => !h.keys.every((k) => ARROWS.includes(k)))
+    .filter((h) => !(h.keys.length === 1 && OBVIOUS[h.keys[0]]?.includes(h.label)))
+    .filter((h) => padKeysOf(h.keys).length > 0)
+    .slice(0, MAX_PAD_HINTS);
+}
+
 /**
  * Barre d'indications de commandes (en bas à droite), comme sur une console.
  * Les touches du clavier sont remplacées par les vrais boutons de la manette
  * (couleurs et symboles de sa famille) dès qu'elle est utilisée, et reviennent
- * au premier mouvement de souris. À la manette, Start (menu rapide) est rappelé.
+ * au premier mouvement de souris. À la manette, seulement ce qui n'est pas évident (`padHints`).
  */
 export function HintBar() {
   const raw = useShell((s) => s.hints);
@@ -89,8 +114,8 @@ export function HintBar() {
   // Android : la fenêtre de recherche, plus petite que l'écran, a sa propre aide ; celle de la
   // page restait visible dessous, avec d'autres commandes (D17)
   if (!keyboard && searching) return <footer aria-hidden className="h-[3.25rem] shrink-0" />;
-  // à la manette, une commande réservée au clavier (touche R…) n'a pas de bouton : on ne l'annonce pas
-  const hints: Hint[] = overlay ? OVERLAY_HINTS : active ? [{ keys: ["F1"], label: "Menu" }, ...raw.filter((h) => padKeysOf(h.keys).length > 0)] : raw;
+  // à la manette : une fenêtre par-dessus n'a que A et B, rien à rappeler ; un écran, ses touches propres
+  const hints: Hint[] = active ? (overlay ? [] : padHints(raw)) : overlay ? OVERLAY_HINTS : raw;
   return (
     <footer className="pointer-events-none relative z-20 flex h-[3.25rem] shrink-0 items-center justify-end gap-6 px-[3rem]">
       <AnimatePresence mode="popLayout" initial={false}>
@@ -117,6 +142,7 @@ export function HintBar() {
                     {k}
                   </kbd>
                 ))}
+            {active && h.keys.some((k) => HELD_KEYS.has(k)) && <span className="text-[0.7rem] font-extrabold text-ink-soft">maintenu</span>}
             {/* halo du fond : lisible sur l'illustration d'une fiche comme sur le crème */}
             <span className="text-ink [text-shadow:0_0_6px_var(--glass-halo),0_0_14px_var(--glass-halo)]">{h.label}</span>
           </motion.div>

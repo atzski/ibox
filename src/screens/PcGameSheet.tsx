@@ -1,6 +1,10 @@
 import { SPRING } from "@/motion/tokens";
+import { openOptions } from "@/input/options";
+import { favoriteOption } from "@/components/game/gameOptions";
 import { interfaceAsleep } from "@/services/attention";
 import { Achievements } from "@/components/game/Achievements";
+import { firstSentences } from "@/domain/sentences";
+import "./sheetB.css";
 import { PlayJournalFact } from "@/components/game/PlayJournal";
 import { SavesPanel } from "@/components/extras/SavesPanel";
 import { playJingle, stopJingle } from "@/services/jingles";
@@ -33,7 +37,8 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
-import { ClearSheetKey, CorrectionModal, Dock, DockButton, DockDivider, FavoriteKey, FileDetails, GameTitle, HINT_PILL, Notice, SHEET_SURFACE, SheetTools, VersionKey, formatSize } from "./GameScreen";
+import { useSplitActive } from "@/services/secondScreen";
+import { BARE_ZOOM, SPLIT_ZOOM, SplitSheet, leaveSplitSheet, remoteSheetBack, BareCaseHint, bareStepLabel, useBareCase, CorrectionModal, Dock, DockButton, DockDivider, FavoriteKey, FileDetails, GameTitle, HINT_PILL, Notice, SHEET_SURFACE, SheetTools, VersionKey, formatSize } from "./GameScreen";
 import { useSettings } from "@/services/settings";
 import { humanError } from "@/services/humanError";
 
@@ -64,6 +69,12 @@ export function PcGameSheet({ game }: { game: Game }) {
   const clearSheet = useSettings((s) => s.clearSheet === true);
   const installs = pcInstallsOf(game);
   const canUninstall = installs.some((i) => i.installed || i.source === "manual");
+  // infos du fichier : sous la fiche et dans « Plus » (§43.31)
+  const fileRows: [string, string | undefined][] = [
+    ["Développeur", game.developer],
+    ["Éditeur", game.publisher],
+    ["Taille", game.fileSize !== undefined && game.fileSize > 0 ? formatSize(game.fileSize) : undefined],
+  ];
   const installed = isInstalled(game);
 
   // Le fond du jeu (bannière SteamGridDB ou jaquette floutée) s'affiche net derrière la fiche
@@ -71,10 +82,15 @@ export function PcGameSheet({ game }: { game: Game }) {
 
   // boîtier 3D : ouvert, disque sorti
   const spec = caseFor("pc");
-  const controller = useMemo(() => new InspectController(), []);
+  const bare = useBareCase();
+  // deux écrans, accueil en bas (§43.19) : ici le fond, le logo, le boîtier, Jouer et Favori ; le
+  // reste sur l'écran du bas (`components/second/BottomSheet.tsx`), comme les consoles
+  const split = useSplitActive();
+  const controller = useMemo(() => new InspectController(split ? SPLIT_ZOOM : bare ? BARE_ZOOM : 1), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState(false);
   const [discOut, setDiscOut] = useState(false);
   const [onViewer, setOnViewer] = useState(false);
+  useSplitSheetBack(split, open, discOut, setOpen, setDiscOut);
   useEffect(() => {
     const sync = () => setOnViewer(!!(document.activeElement as HTMLElement | null)?.closest("[data-viewer]"));
     sync();
@@ -84,10 +100,17 @@ export function PcGameSheet({ game }: { game: Game }) {
   const backLabel = discOut ? mediaLabel(spec).putBack : open ? "Fermer" : "Retour";
 
   useScreenChrome({
-    title: game.title,
+    title: bare ? "" : game.title,
     platform,
     tint: [mixHex(accent, "#ffffff", 0.35), mixHex(soft, "#ffffff", 0.2)],
-    hints: onViewer
+    hints: onViewer && bare
+      ? [
+          { keys: ["Entrée"], label: bareStepLabel(open, discOut, mediaLabel(spec)) },
+          { keys: ["F"], label: "Options" },
+          { keys: ["Q", "E"], label: "Jeu préc. / suiv." },
+          { keys: ["Échap"], label: backLabel },
+        ]
+      : onViewer
       ? [
           { keys: ["←", "→"], label: "Pivoter" },
           { keys: ["Entrée"], label: open ? "Fermer" : "Ouvrir" },
@@ -108,6 +131,26 @@ export function PcGameSheet({ game }: { game: Game }) {
     transition: { ...SPRING.smooth, delay: reduced ? 0 : delay },
   });
 
+  const closeCase = () => {
+    // le boîtier se referme pendant le lancement, comme pour les consoles
+    setDiscOut(false);
+    setOpen(false);
+    controller.setView("front");
+  };
+  if (split) {
+    return (
+      <SplitSheet
+        game={game}
+        platform={platform}
+        caseZone={caseZone}
+        viewer={<PcCase plain game={game} spec={spec} controller={controller} open={open} setOpen={setOpen} discOut={discOut} setDiscOut={setDiscOut} accent={accent} reduced={reduced} />}
+        play={<PlayControls game={game} beforeLaunch={closeCase} />}
+        favorite={favorite}
+        onFavorite={() => void toggleFavorite(game)}
+      />
+    );
+  }
+
   return (
     // même disposition que la fiche d'un jeu de console : le panneau à gauche, le boîtier à droite
     <div className="ibox-game relative grid h-full grid-cols-[minmax(24rem,31rem)_minmax(0,1fr)] gap-8 px-[3rem] pb-4" style={themeVars(platform)}>
@@ -127,7 +170,6 @@ export function PcGameSheet({ game }: { game: Game }) {
             <span className={installed ? "text-ink" : undefined}>{installed ? "Installé" : "Non installé"}</span>
             {game.isDemo && <span className="font-semibold">· démo</span>}
           </span>
-          <ClearSheetKey />
         </div>
 
         {game.missing && (
@@ -136,9 +178,43 @@ export function PcGameSheet({ game }: { game: Game }) {
           </Notice>
         )}
 
-        <motion.div {...enter(0.1)}>
-          <GameTitle game={game} />
-          <FriendsWithGame title={game.title} platformId={game.platformId} />
+        {/* fiche organisée comme celle du bas de la Thor (§43.31, variante B) : titre, Jouer, actions en
+            cartes, outils en pilules, repères en un panneau, description, infos */}
+        <motion.div {...enter(0.1)} className="ibox-sheet-b mt-1">
+          <div>
+            <GameTitle game={game} />
+            <FriendsWithGame title={game.title} platformId={game.platformId} />
+          </div>
+          {/* les versions (Steam, GOG, ajout manuel…) : une carte, comme le choix de version des consoles */}
+          <div className="ibx2-sheet-main">
+            {installs.length > 0 && (
+              <VersionKey
+                label={installs.length > 1
+                  ? `Disponible sur ${installs.map((i) => sourceInfo(badgeSource(i)).name).join(" · ")}`
+                  : `Version : ${sourceInfo(badgeSource(installs[0])).name}`}
+                dots={installs.map((i) => sourceInfo(badgeSource(i)).color)}
+              >
+                <div className="flex flex-col divide-y divide-[var(--ibox-line)]">
+                  {installs.map((inst) => (
+                    <InstallRow key={inst.id} game={game} inst={inst} several={installs.length > 1} />
+                  ))}
+                </div>
+              </VersionKey>
+            )}
+          </div>
+          <div className="ibx2-sheet-keys">
+            {game.dbId !== undefined && (
+              <SheetTools
+                game={game}
+                onUninstall={canUninstall ? () => setUninstalling(true) : undefined}
+                onSaves={() => setSaving(true)}
+                onImages={() => setEditingMedia(true)}
+                onVersions={() => setMerging(true)}
+                onEdit={() => setCorrecting(true)}
+                details={<FileDetails bare rows={fileRows} file={game.filePath || undefined} />}
+              />
+            )}
+          </div>
           <FactStrip
             facts={[
               { icon: "clock", label: "Temps de jeu", value: playtimeLabel(game) },
@@ -147,64 +223,27 @@ export function PcGameSheet({ game }: { game: Game }) {
             // le détail des parties lancées depuis iBox, au bout des repères
             extra={<PlayJournalFact game={game} />}
           />
+          {/* trois phrases au plus, comme la fiche du bas (§43.17) */}
+          {game.description && <p data-no-i18n className="ibox-sheet-text">{firstSentences(game.description, 3)}</p>}
+          <FileDetails rows={fileRows} />
         </motion.div>
-
-        {/* actions : jouer d'abord, le reste en petit (mêmes rangées que la fiche console) */}
-        <motion.div {...enter(0.2)} className="mt-auto pt-5">
-          {/* les versions (Steam, GOG, ajout manuel…) : même pastille et même place que le choix de version des consoles */}
-          {installs.length > 0 && (
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-            <VersionKey
-              label={installs.length > 1
-                ? `Disponible sur ${installs.map((i) => sourceInfo(badgeSource(i)).name).join(" · ")}`
-                : `Version : ${sourceInfo(badgeSource(installs[0])).name}`}
-              dots={installs.map((i) => sourceInfo(badgeSource(i)).color)}
-            >
-              <div className="flex flex-col divide-y divide-[var(--ibox-line)]">
-                {installs.map((inst) => (
-                  <InstallRow key={inst.id} game={game} inst={inst} several={installs.length > 1} />
-                ))}
+        {/* Jouer et le favori à leur place, en bas de la colonne ; collés au pied quand elle défile (§43.32) */}
+        <div className="ibox-sheet-foot">
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <PlayControls
+                  game={game}
+                  beforeLaunch={() => {
+                    // le boîtier se referme pendant le lancement, comme pour les consoles
+                    setDiscOut(false);
+                    setOpen(false);
+                    controller.setView("front");
+                  }}
+                />
               </div>
-            </VersionKey>
+              <FavoriteKey favorite={favorite} onToggle={() => void toggleFavorite(game)} />
             </div>
-          )}
-          {/* Jouer, et le favori toujours juste à côté (même place que sur la fiche console) */}
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <PlayControls
-                game={game}
-                beforeLaunch={() => {
-                  // le boîtier se referme pendant le lancement, comme pour les consoles
-                  setDiscOut(false);
-                  setOpen(false);
-                  controller.setView("front");
-                }}
-              />
-            </div>
-            <FavoriteKey favorite={favorite} onToggle={() => void toggleFavorite(game)} />
-          </div>
-          {game.dbId !== undefined && (
-            <SheetTools
-              game={game}
-              onUninstall={canUninstall ? () => setUninstalling(true) : undefined}
-              onSaves={() => setSaving(true)}
-              onImages={() => setEditingMedia(true)}
-              onVersions={() => setMerging(true)}
-              onEdit={() => setCorrecting(true)}
-              details={
-            <FileDetails
-              bare
-              rows={[
-                ["Développeur", game.developer],
-                ["Éditeur", game.publisher],
-                ["Taille", game.fileSize !== undefined && game.fileSize > 0 ? formatSize(game.fileSize) : undefined],
-              ]}
-              file={game.filePath || undefined}
-            />
-              }
-            />
-          )}
-        </motion.div>
+        </div>
       </motion.aside>
 
       {/* ——— Boîtier DVD PC en 3D, les succès posés dessus comme pour les consoles ——— */}
@@ -232,7 +271,28 @@ export function PcGameSheet({ game }: { game: Game }) {
   );
 }
 
-function MergeVersions({ game, onClose }: { game: Game; onClose: () => void }) {
+/**
+ * Retour d'une fiche PC ou Android partagée (§43.19) : la fenêtre du bas, puis le disque, puis le
+ * boîtier, puis l'accueil (croix au menu du bas). Passe avant celui du boîtier (`PcCase`).
+ */
+export function useSplitSheetBack(split: boolean, open: boolean, discOut: boolean, setOpen: (v: boolean) => void, setDiscOut: (v: boolean) => void) {
+  useBack(() => {
+    if (remoteSheetBack()) return "quiet";
+    if (discOut) {
+      setDiscOut(false);
+      sound.play("mediaIn");
+      return "quiet";
+    }
+    if (open) {
+      setOpen(false);
+      sound.play("caseClose");
+      return "quiet";
+    }
+    return leaveSplitSheet();
+  }, split);
+}
+
+export function MergeVersions({ game, onClose }: { game: Game; onClose: () => void }) {
   const games = useLibrary((s) => s.realGames);
   const reload = useLibrary((s) => s.reload);
   const [query, setQuery] = useState(game.title);
@@ -285,7 +345,7 @@ function MergeVersions({ game, onClose }: { game: Game; onClose: () => void }) {
  * pour tourner, ouvrir, voir le dos, la tranche et le disque), dans la colonne
  * de gauche ; la barre d'outils est réduite aux icônes pour tenir dans la largeur.
  */
-export function PcCase({ game, spec, controller, open, setOpen, discOut, setDiscOut, accent, reduced, wide = false }: {
+export function PcCase({ game, spec, controller, open, setOpen, discOut, setDiscOut, accent, reduced, wide = false, plain = false }: {
   game: Game;
   spec: ReturnType<typeof caseFor>;
   controller: InspectController;
@@ -297,6 +357,8 @@ export function PcCase({ game, spec, controller, open, setOpen, discOut, setDisc
   reduced: boolean;
   /** Grande colonne (fiche PC) : libellés de la barre des faces et aide à droite, comme les consoles. */
   wide?: boolean;
+  /** Fiche partagée entre les deux écrans (§43.19) : le boîtier seul, sans aide ni barre des faces. */
+  plain?: boolean;
 }) {
   const dark = useIsDark();
   // colonne étroite (fiche Android) : icônes seules ; grande colonne : la barre se resserre d'elle-même
@@ -333,6 +395,36 @@ export function PcCase({ game, spec, controller, open, setOpen, discOut, setDisc
     setDiscOut(true);
     window.setTimeout(() => sound.play("mediaOut"), open ? 0 : 260);
   };
+  // sans barre des faces : mêmes gestes que la fiche console (`useBareCase`)
+  const bare = useBareCase();
+  const step = () => {
+    if (!open) toggleOpen();
+    else if (!discOut) toggleDisc();
+    else {
+      setDiscOut(false);
+      setOpen(false);
+      sound.play("mediaIn");
+      window.setTimeout(() => sound.play("caseClose"), 220);
+    }
+  };
+  const flip = () => {
+    if (!open && view === "front") return show("back");
+    if (open) {
+      setDiscOut(false);
+      setOpen(false);
+      sound.play("caseClose");
+    }
+    controller.reset();
+    setView("front");
+  };  // Y sur le boîtier : ses options, comme partout (retourner, favori), docs/design/touches-manette.md
+  const caseOptions = () => {
+    if (!game) return;
+    openOptions(document.activeElement instanceof HTMLElement ? document.activeElement : null, game.title, [
+      { id: "flip", label: "Retourner", icon: "flip", run: flip },
+      favoriteOption(game),
+    ]);
+  };
+
   const show = (v: CaseView) => {
     if (open && v !== "front") {
       setDiscOut(false);
@@ -367,7 +459,7 @@ export function PcCase({ game, spec, controller, open, setOpen, discOut, setDisc
 
   return (
     // le boîtier se pose directement sur l'illustration du jeu, sans voile
-    <section className={`relative min-h-[22rem] flex-1 overflow-hidden rounded-xl ${wide ? "@container" : ""}`}>
+    <section className={plain ? "relative h-full overflow-hidden" : `relative min-h-[22rem] flex-1 overflow-hidden rounded-xl ${wide ? "@container" : ""}`}>
       <InspectViewer
         game={game}
         spec={spec}
@@ -380,12 +472,16 @@ export function PcCase({ game, spec, controller, open, setOpen, discOut, setDisc
         onToggleOpen={toggleOpen}
         manualOut={manual.reading}
         onOpenManual={manual.open}
+        onTap={bare ? step : undefined}
+        onFlip={bare ? caseOptions : undefined}
       />
-      {threeD && (
+      {bare && !plain && <BareCaseHint />}
+      {threeD && !bare && !plain && (
         <div className={wide ? `${HINT_PILL} top-5 right-6 @max-[36rem]:hidden` : `${HINT_PILL} top-3 left-1/2 -translate-x-1/2 !text-[0.74rem]`}>
           <Icon name="reset" size="1em" /> {padActive ? "Stick droit pour tourner" : "Glisser pour tourner"}
         </div>
       )}
+      {!bare && !plain && (
       <Dock>
         <DockButton compact={compact} primary icon={open ? "close" : "open"} label={open ? "Fermer" : "Ouvrir"} active={open} onClick={toggleOpen} />
         <DockDivider />
@@ -405,13 +501,14 @@ export function PcCase({ game, spec, controller, open, setOpen, discOut, setDisc
           }}
         />
       </Dock>
+      )}
       {manual.view}
     </section>
   );
 }
 
 /** Une version du jeu : boutique, statut, choix de la version lancée, retrait. */
-function InstallRow({ game, inst, several }: { game: Game; inst: PcInstall; several: boolean }) {
+export function InstallRow({ game, inst, several }: { game: Game; inst: PcInstall; several: boolean }) {
   const reload = useLibrary((s) => s.reload);
   const [splitting, setSplitting] = useState(false);
   const [splitTitle, setSplitTitle] = useState(game.title);
@@ -498,6 +595,18 @@ function InstallRow({ game, inst, several }: { game: Game; inst: PcInstall; seve
       )}
       {real && inst.source === "manual" && (
         <Button
+          icon="folder"
+          onClick={() => void (async () => {
+            const p = await pcApi.pickExe();
+            if (p) await run(() => pcApi.changeExe(inst.id, p));
+          })()}
+          title="Après une mise à jour qui change le programme du jeu : la fiche et le temps de jeu restent"
+        >
+          Changer l'exécutable…
+        </Button>
+      )}
+      {real && inst.source === "manual" && (
+        <Button
           cue={confirm ? "back" : "toggle"}
           icon="reset"
           onClick={() => (confirm ? void run(() => pcApi.removeInstall(inst.id)) : setConfirm(true))}
@@ -532,10 +641,12 @@ export function FactStrip({ facts, extra }: { facts: { icon: IconName; label: st
   );
 }
 
-function playtimeLabel(game: Game): string | undefined {
+export function playtimeLabel(game: Game): string | undefined {
   const store = storePlaytime(game);
   const own = game.playSeconds ?? 0;
   if (store && store * 60 > own) return `${formatPlayTime(store * 60)} (${sourceInfo(pcInstallsOf(game)[0]?.source ?? "").short})`;
   if (own) return formatPlayTime(own);
-  return game.dbId !== undefined ? "Pas encore joué" : undefined;
+  // lancé sans temps compté (partie très courte, ancien iBox) : rien plutôt que « Pas encore joué »
+  // à côté de « Dernière partie : il y a 4 semaines »
+  return game.dbId !== undefined && !game.lastPlayedAt ? "Pas encore joué" : undefined;
 }

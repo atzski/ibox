@@ -1,0 +1,28 @@
+{
+  "lobbyId": "5b0f3c1e-8a6d-4c2b-9f1e-2d3c4b5a6f70",
+  "engine": "retroarch",
+  "role": "guest",
+  "state": "playing",
+  "game": { "platformId": "snes", "title": "Super Bomberman", "gameId": 42 },
+  "visibility": "public",
+  "name": "Soirée Bomberman",
+  "maxPlayers": 4,
+  "capacity": 4,
+  "myRole": "play",
+  "members": [
+    { "accountId": "0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a", "name": "Léa", "slot": 1, "isHost": true, "isMe": false, "role": "play", "phase": "playing", "status": "ready", "problems": [], "connected": true },
+    { "accountId": "3f2e1d0c-9b8a-4766-a554-433221100fed", "name": "Tom", "slot": 2, "isHost": false, "isMe": true, "role": "play", "phase": "launched", "status": "ready", "problems": [ { "code": "RA_VERSION_DIFFERS", "expected": "1.22.2", "actual": "1.21.0" } ], "connected": false }
+  ],
+  "route": { "kind": "relay", "relayServer": "madrid", "rttMs": null },
+  "steps": [
+    { "id": "probe", "state": "done" },
+    { "id": "launch", "state": "running" },
+    { "id": "connect", "state": "pending" }
+  ],
+  "error": null,
+  "installing": null,
+  "chat": [
+    { "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "accountId": "0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a", "name": "Léa", "at": 1765140060000, "text": "On lance ?", "quick": null },
+    { "id": "8b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e", "accountId": "3f2e1d0c-9b8a-4766-a554-433221100fed", "name": "Tom", "at": 1765140065000, "text": null, "quick": "ready" }
+  ]
+}

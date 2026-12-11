@@ -7,6 +7,7 @@ import { isTauri } from "@/services/native";
 import { useCapability } from "@/services/capabilities";
 import { manualsApi, watchManuals, useManuals, useManualJob, type ManualSource, type ManualStatus, type ScreenScraperUser } from "@/services/manuals";
 import { humanError } from "@/services/humanError";
+import { passwordNote, useKeyStorage } from "@/services/keyStorage";
 
 /** Sources des manuels : le seul endroit de l'interface où elles sont nommées. */
 const SOURCES: { id: ManualSource; label: string; note: string }[] = [
@@ -103,7 +104,7 @@ export function ManualSettings({ ui: { Group, Row, Toggle } }: { ui: SettingsUi 
   );
 }
 
-/** Vous › Services connectés : compte ScreenScraper (facultatif, quota personnel pour les manuels). */
+/** Compte ScreenScraper (facultatif, quota personnel pour les manuels et les images de boîte) : Vous › Services connectés, Jeux › Jaquettes et informations. */
 export function ScreenScraperService({ Row }: { Row: SettingsUi["Row"] }) {
   const [status, setStatus] = useState<ManualStatus | null>(null);
   const refresh = useCallback(() => {
@@ -122,6 +123,7 @@ export function ScreenScraperService({ Row }: { Row: SettingsUi["Row"] }) {
 }
 
 function ScreenScraperAccount({ status, onChange, Row }: { status: ManualStatus | null; onChange: () => void; Row: SettingsUi["Row"] }) {
+  const keys = useKeyStorage();
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -148,7 +150,7 @@ function ScreenScraperAccount({ status, onChange, Row }: { status: ManualStatus 
   if (linked) {
     const quota = info?.maxRequestsPerDay ? `${info.requestsToday ?? 0} / ${info.maxRequestsPerDay} requêtes aujourd'hui` : null;
     return (
-      <Row label={`Relié : ${linked}`} note={quota ?? "Votre quota personnel est utilisé pour les manuels."}>
+      <Row label={`Relié : ${linked}`} note={quota ?? "Votre quota personnel est utilisé pour les manuels et les images de boîte."}>
         <Button
           variant="ghost"
           tone="red"
@@ -207,7 +209,7 @@ function ScreenScraperAccount({ status, onChange, Row }: { status: ManualStatus 
           {busy ? "Vérification…" : "Relier"}
         </Button>
       </div>
-      <p className="mt-2 text-[0.8rem] font-semibold text-ink-soft">Le mot de passe est vérifié auprès de ScreenScraper puis rangé dans le coffre de Windows, jamais en clair.</p>
+      <p className="mt-2 text-[0.8rem] font-semibold text-ink-soft">{passwordNote(keys)}</p>
       {error && <p className="mt-2 text-[0.85rem] font-semibold text-[#b02e2e]">{error}</p>}
     </div>
   );

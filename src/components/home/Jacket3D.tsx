@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { Game } from "@/domain/types";
 import { CoverImage } from "@/components/game/CoverImage";
 import { caseFor } from "@/three/cases/caseSpecs";
-import { JacketStageContext, registerJacket } from "@/three/jacketStage";
+import { JacketStageContext, registerJacket, type JacketHandle } from "@/three/jacketStage";
 import { useJacket3D } from "@/three/lazy";
 import { AnimatedJacket } from "./AnimatedJacket";
 
@@ -34,10 +34,26 @@ function Jacket3D({ game, onLive }: { game: Game; onLive?: (live: boolean) => vo
   const notify = useRef(onLive);
   notify.current = onLive;
 
+  // inscrit par jeu, pas par objet : une bibliothèque relue (synchro, jaquettes, écran du bas qui
+  // suit le haut) donne de nouveaux objets pour les mêmes jeux. Réinscrire retirait le boîtier,
+  // vidait la scène un instant (plus aucune jaquette comptée), puis la recréait de zéro : image
+  // revenue, fondu, intro, figures repoussées. Les jaquettes de l'accueil clignotaient et ne
+  // bougeaient presque plus (essai Android à deux écrans, 10/12/2026).
+  const handle = useRef<JacketHandle | null>(null);
+  const latest = useRef(game);
+  latest.current = game;
   useLayoutEffect(() => {
     const el = slot.current;
     if (!el) return;
-    return registerJacket({ game, el, host: el.closest<HTMLElement>("button, [data-focusable]"), setLive });
+    const h = registerJacket({ game: latest.current, el, host: el.closest<HTMLElement>("button, [data-focusable]"), setLive });
+    handle.current = h;
+    return () => {
+      handle.current = null;
+      h.release();
+    };
+  }, [game.id, game.platformId]);
+  useLayoutEffect(() => {
+    handle.current?.update(game);
   }, [game]);
   useEffect(() => {
     notify.current?.(live);

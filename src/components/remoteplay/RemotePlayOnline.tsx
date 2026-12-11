@@ -6,6 +6,7 @@ import { motion } from "motion/react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { padCapture } from "@/input/gamepad";
+import { firstConnectedPad } from "@/input/nativePad";
 import { useNav } from "@/app/navigation";
 import { remotePlayApi, type GuestProfile, type HostStats, type RemotePlayConfig } from "@/services/remotePlay";
 import { attachInputs, attachPad, GuestSession, type GuestStats } from "@/services/remotePlayGuest";
@@ -28,7 +29,12 @@ import {
 import { Avatar } from "@/components/profile/Avatar";
 import { notify } from "@/services/notifications";
 import { useInetbox, type InetFriend } from "@/services/inetbox";
-import { Icon } from "@/components/ui/Icon";
+import { Icon, type IconName } from "@/components/ui/Icon";
+import { capabilities, useCapability } from "@/services/capabilities";
+import { attachGuestChat, useGuestLive } from "./guestLive";
+import { useNetplay } from "@/services/netplay";
+import type { LobbyView } from "@/services/netplay/types";
+import { inviteToLobby, OnlineGamePicker, useCommonOnline, type CommonOnline } from "@/components/netplay/InviteOnline";
 import { PadGlyph } from "@/components/shell/PadGlyph";
 import { input } from "@/input/InputController";
 import { useGamepad } from "@/input/gamepad";
@@ -41,6 +47,9 @@ import { guestEngine, knownGuestEngine, NativeGuestSession, type GuestEngine } f
 import { allowInFirewall, explainFailure, firewallStatus, type FirewallStatus } from "@/services/remotePlayNetwork";
 import { useScenePause } from "@/services/scenePause";
 import { tr } from "@/i18n";
+import { guestReport, hostReport, reportSystem } from "@/services/remotePlayReport";
+import { lanApi } from "@/services/remotePlayLan";
+import { LanOpenCard } from "./RemotePlayLan";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : typeof e === "string" ? e : String((e as { message?: string })?.message ?? e));
 const fmt = (v: number | null | undefined, digits = 1, unit = "") => (v === null || v === undefined || Number.isNaN(v) ? "—" : `${v.toFixed(digits)}${unit}`);
@@ -142,15 +151,18 @@ function namesList(names: string[]): string {
 }
 
 /** Formulaire d'invitation (droits, source partagée) pour un ou plusieurs amis. */
-function InviteForm({
+export function InviteForm({
   config,
   friends,
   defaultProfile = "spectator",
   gameTitle,
+  lan = false,
   onSent,
   onCancel,
 }: {
   config: RemotePlayConfig;
+  /** « Sur ce réseau » : ouvre la partie aux appareils du réseau local au lieu d'inviter des amis. */
+  lan?: boolean;
   /** Amis invités ensemble, avec les mêmes droits et la même source. */
   friends: { id: string; name: string }[];
   defaultProfile?: GuestProfile;
@@ -168,8 +180,8 @@ function InviteForm({
   const [error, setError] = useState<string | null>(null);
   /** Résultat par ami quand certaines invitations ont échoué. */
   const [results, setResults] = useState<{ name: string; error: string | null }[] | null>(null);
-  const many = friends.length > 1;
-  const who = namesList(friends.map((f) => f.name));
+  const many = lan || friends.length > 1;
+  const who = lan ? tr("les appareils de ce réseau") : namesList(friends.map((f) => f.name));
 
   useEffect(() => {
     onlineApi.sources().then((s) => {
@@ -190,6 +202,16 @@ function InviteForm({
   const send = async () => {
     setBusy(true);
     setError(null);
+    if (lan) {
+      try {
+        await lanApi.open(profile, choice(), confirmed);
+        onSent(offerLaunch && launchAfter);
+      } catch (e) {
+        setError(errText(e));
+        setBusy(false);
+      }
+      return;
+    }
     const out: { name: string; error: string | null }[] = [];
     for (const f of friends) {
       try {
@@ -242,7 +264,7 @@ function InviteForm({
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <p className="text-[0.8rem] font-extrabold text-ink-soft">{many ? "Droits de vos amis" : "Droits de votre ami"}</p>
+        <p className="text-[0.8rem] font-extrabold text-ink-soft">{lan ? "Droits des appareils du réseau" : many ? "Droits de vos amis" : "Droits de votre ami"}</p>
         <div className="flex flex-wrap gap-2">
           {PROFILES.map((p) => (
             <Button key={p.id} aria-pressed={profile === p.id} variant={profile === p.id ? "primary" : "soft"} onClick={() => setProfile(p.id)} autoFocus={p.id === defaultProfile}>
@@ -291,7 +313,9 @@ function InviteForm({
         {offerLaunch && (
           <CheckCard checked={launchAfter} onChange={setLaunchAfter}>
             <span>
-              {many
+              {lan
+                ? `Lancer ${gameTitle} après l'ouverture (l'écran principal est partagé : les appareils voient le jeu dès qu'il démarre)`
+                : many
                 ? `Lancer ${gameTitle} après l'envoi (l'écran principal est partagé : vos amis voient le jeu dès qu'il démarre)`
                 : `Lancer ${gameTitle} après l'envoi (l'écran principal est partagé : votre ami voit le jeu dès qu'il démarre)`}
             </span>
@@ -299,7 +323,9 @@ function InviteForm({
         )}
       </div>
       <p className="text-[0.8rem] text-ink-soft">
-        {many
+        {lan
+          ? "Les appareils de ce réseau voient votre partie et demandent à entrer : vous acceptez chacun ici, après avoir comparé un code à 6 chiffres. Pendant le partage, un indicateur reste affiché en haut de l'écran ; verrouiller Windows coupe la session."
+          : many
           ? `${who} ont chacun 2 minutes pour accepter. Pendant le partage, un indicateur reste affiché en haut de l'écran ; verrouiller Windows coupe la session.`
           : `${who} a 2 minutes pour accepter. Pendant le partage, un indicateur reste affiché en haut de l'écran ; verrouiller Windows coupe la session.`}
       </p>
@@ -307,7 +333,7 @@ function InviteForm({
       <div className="flex justify-end gap-2">
         <Button onClick={onCancel}>Annuler</Button>
         <Button variant="primary" icon="play" disabled={busy || (needsConfirmation(profile) && !confirmed)} onClick={() => void send()}>
-          {busy ? "Envoi…" : many ? `Inviter les ${friends.length}` : "Inviter"}
+          {lan ? (busy ? "Ouverture…" : "Ouvrir à ce réseau") : busy ? "Envoi…" : many ? `Inviter les ${friends.length}` : "Inviter"}
         </Button>
       </div>
     </div>
@@ -345,17 +371,133 @@ function Gate({ config, setConfig, onClose, inline }: { config: RemotePlayConfig
 
 const isReady = (c: RemotePlayConfig | null): c is RemotePlayConfig => !!c?.enabled && !!c.ipWarningSeen;
 
-/** « Inviter à jouer » depuis le profil d'un ami. */
-export function InviteDialog({ friendId, friendName, onClose }: { friendId: string; friendName: string; onClose: () => void }) {
+type InviteStep = "choose" | "online" | "remote";
+
+/**
+ * « Inviter à jouer » depuis le profil d'un ami : d'abord le mode (en ligne, chacun sa copie du jeu ;
+ * ou Remote Play, le jeu tourne chez soi), puis le jeu ou l'invitation Remote Play. `onLeave` ferme
+ * le panneau Amis quand le salon en ligne s'ouvre (il s'affiche sous ce panneau).
+ */
+export function InviteDialog({ friendId, friendName, onClose, onLeave }: { friendId: string; friendName: string; onClose: () => void; onLeave?: () => void }) {
   const [config, setConfig] = useConfig();
+  // inviter sur sa partie : hôte seulement (Android et Steam Deck rejoignent, n'hébergent pas)
+  const remote = capabilities().remotePlayHost;
+  const [step, setStep] = useState<InviteStep>(remote ? "choose" : "online");
+  const common = useCommonOnline(friendId);
+  const view = useNetplay((s) => s.view);
+  const leave = () => {
+    onClose();
+    onLeave?.();
+  };
+  const back = remote && step !== "choose" ? () => setStep("choose") : undefined;
+  const subtitle = step === "online" ? "En ligne · chacun sa copie du jeu" : step === "remote" ? "Remote Play · expérimental" : "Choisissez comment jouer";
   return (
-    <Modal title={`Inviter ${friendName} à jouer`} subtitle="Remote Play · expérimental" onClose={onClose}>
-      {isReady(config) ? (
-        <InviteForm config={config} friends={[{ id: friendId, name: friendName }]} onSent={onClose} onCancel={onClose} />
-      ) : (
-        <Gate config={config} setConfig={setConfig} onClose={onClose} />
+    // ouverte depuis le panneau Amis (couche 70) : au-dessus, sinon ses clics fermaient le panneau
+    <Modal title={`Jouer avec ${friendName}`} subtitle={subtitle} layer={95} onClose={onClose}>
+      {step === "choose" && <ModeChoice friendId={friendId} common={common} view={view} onOnline={() => setStep("online")} onRemote={() => setStep("remote")} leave={leave} />}
+      {step === "online" && (
+        <OnlineGamePicker friendId={friendId} friendName={friendName} common={common} onRemote={remote ? () => setStep("remote") : undefined} leave={leave} />
+      )}
+      {step === "remote" &&
+        (isReady(config) ? (
+          <InviteForm config={config} friends={[{ id: friendId, name: friendName }]} onSent={onClose} onCancel={back ?? onClose} />
+        ) : (
+          <Gate config={config} setConfig={setConfig} onClose={onClose} inline />
+        ))}
+      {/* le formulaire Remote Play a déjà son bouton Annuler, qui revient au choix */}
+      {back && (step === "online" || !isReady(config)) && (
+        <div className="mt-4 flex justify-end">
+          <Button variant="ghost" icon="back" onClick={back}>
+            Retour
+          </Button>
+        </div>
       )}
     </Modal>
+  );
+}
+
+/** Les deux façons de jouer avec un ami, en grandes cartes. */
+export function ModeChoice({ friendId, common, view, onOnline, onRemote, leave }: {
+  friendId: string;
+  common: CommonOnline;
+  view: LobbyView | null;
+  onOnline: () => void;
+  onRemote: () => void;
+  leave: () => void;
+}) {
+  const hosting = view?.role === "host";
+  const guest = view?.role === "guest";
+  const status = guest
+    ? "Vous êtes déjà dans le salon d'un autre joueur"
+    : hosting
+      ? `Salon ouvert : ${view.game.title}`
+      : common.state === "loading"
+        ? "Recherche de vos jeux en commun…"
+        : common.state === "private"
+          ? "Partage de bibliothèque requis"
+          : common.state === "failed"
+            ? "Bibliothèques impossibles à comparer"
+            : common.games.length === 0
+              ? "Aucun jeu en commun jouable en ligne"
+              : common.games.length === 1
+                ? "1 jeu en commun"
+                : `${common.games.length} jeux en commun`;
+  const onlineEmpty = common.state === "ready" && common.games.length === 0;
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <ModeCard
+        icon="globe"
+        tone="#2BB673"
+        title={hosting ? "Inviter dans mon salon" : "En ligne"}
+        text="Chacun joue sur son PC avec sa copie du jeu, par RetroArch. Le plus fluide."
+        status={status}
+        disabled={guest}
+        autoFocus={!onlineEmpty}
+        onClick={() => (hosting ? void inviteToLobby(friendId, leave) : onOnline())}
+      />
+      <ModeCard
+        icon="remote"
+        tone="#3B82F6"
+        title="Remote Play"
+        text="Le jeu tourne sur votre PC, votre ami le voit et joue avec sa manette. N'importe quel jeu."
+        status="Expérimental"
+        autoFocus={onlineEmpty}
+        onClick={onRemote}
+      />
+    </div>
+  );
+}
+
+function ModeCard({ icon, tone, title, text, status, disabled, autoFocus, onClick }: {
+  icon: IconName;
+  tone: string;
+  title: string;
+  text: string;
+  status: string;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      data-focusable
+      autoFocus={autoFocus}
+      disabled={disabled}
+      onClick={() => {
+        sound.play("select");
+        onClick();
+      }}
+      className="ibox-focusable group flex flex-col items-start gap-2 rounded-3xl bg-cream-deep p-4 text-left transition-colors hover:bg-white disabled:opacity-50"
+    >
+      <span className="grid size-12 place-items-center rounded-2xl text-white shadow-sm" style={{ background: tone }}>
+        <Icon name={icon} size="1.5rem" className="text-white" />
+      </span>
+      <span className="font-display text-[1.15rem] font-semibold text-ink">{title}</span>
+      <span className="text-[0.86rem] leading-snug text-ink-soft">{text}</span>
+      <span className="mt-auto rounded-full bg-ink/8 px-2.5 py-1 text-[0.74rem] font-extrabold text-ink-soft">
+        {status}
+      </span>
+    </button>
   );
 }
 
@@ -371,6 +513,8 @@ export function RemotePlayGameDialog({ gameTitle, onLaunch, onClose }: { gameTit
   // amis cochés, puis formulaire commun (droits, source) pour tous
   const [picked, setPicked] = useState<InetFriend[]>([]);
   const [ready, setReady] = useState(false);
+  // « Sur ce réseau » : formulaire d'ouverture de la partie aux appareils du réseau local
+  const [lanForm, setLanForm] = useState(false);
   // partie déjà lancée : ses invités comptent dans la limite et ne sont plus proposés
   // (le natif refuse de toute façon un ami déjà présent ou une partie complète)
   const others = (hostStatus?.players ?? []).filter((p) => p.stage !== "ended" && p.stage !== "failed");
@@ -386,22 +530,20 @@ export function RemotePlayGameDialog({ gameTitle, onLaunch, onClose }: { gameTit
     <Modal title="Remote Play" subtitle={`${gameTitle} · expérimental`} onClose={onClose}>
       {!isReady(config) ? (
         <Gate config={config} setConfig={setConfig} onClose={onClose} inline />
-      ) : !user ? (
-        <div className="space-y-3">
-          <p className="text-[0.9rem] text-ink-soft">Connectez-vous à iNetbox pour inviter un ami à jouer.</p>
-          <Button
-            variant="primary"
-            icon="user"
-            autoFocus
-            onClick={() => {
-              onClose();
-              useNav.getState().go({ name: "settings", category: "inetbox" });
-            }}
-          >
-            Ouvrir les paramètres
-          </Button>
-        </div>
-      ) : ready && picked.length > 0 ? (
+      ) : lanForm ? (
+        <InviteForm
+          config={config}
+          friends={[]}
+          lan
+          defaultProfile="player"
+          gameTitle={onLaunch ? gameTitle : undefined}
+          onCancel={() => setLanForm(false)}
+          onSent={(launch) => {
+            onClose();
+            if (launch) onLaunch?.();
+          }}
+        />
+      ) : ready && picked.length > 0 && user ? (
         <div className="space-y-4">
           <button
             data-focusable
@@ -432,60 +574,80 @@ export function RemotePlayGameDialog({ gameTitle, onLaunch, onClose }: { gameTit
             }}
           />
         </div>
-      ) : sorted.length === 0 ? (
-        <p className="text-[0.9rem] text-ink-soft">Ajoutez d'abord un ami sur iNetbox pour jouer ensemble à distance.</p>
       ) : (
-        <div className="space-y-3">
-          <div className="flex items-baseline justify-between gap-3">
-            <p className="text-[0.8rem] font-extrabold text-ink-soft">Inviter des amis</p>
-            <p className="text-[0.78rem] font-semibold text-ink-soft">
-              {room > 1 ? `Jusqu'à ${room} amis à la fois` : room === 1 ? "Encore 1 place dans la partie" : "La partie est complète"}
-            </p>
-          </div>
-          <div className="-m-2 grid max-h-[50vh] gap-2 overflow-y-auto p-2 sm:grid-cols-2">
-            {sorted.map((f, i) => {
-              const on = picked.some((x) => x.id === f.id);
-              const full = !on && picked.length >= room;
-              return (
-                <button
-                  key={f.id}
-                  data-focusable
-                  autoFocus={i === 0}
-                  role="checkbox"
-                  aria-checked={on}
-                  disabled={full}
-                  onClick={() => toggle(f)}
-                  className={`ibox-focusable flex items-center gap-3 rounded-2xl p-2.5 text-left transition-colors disabled:opacity-45 ${
-                    on ? "bg-accent-soft ring-2 ring-accent" : "bg-cream-deep hover:bg-white"
-                  }`}
-                >
-                  <Avatar size={40} choice={f.avatar ?? null} name={f.displayName} />
-                  <span className="min-w-0 flex-1">
-                    <span data-no-i18n className="block truncate font-bold text-ink">{f.displayName}</span>
-                    <span className={`block text-[0.78rem] font-semibold ${f.status === "online" ? "text-mint-deep" : "text-ink-soft"}`}>{STATUS_TEXT[f.status]}</span>
-                  </span>
-                  <span
-                    aria-hidden
-                    className={`grid size-6 shrink-0 place-items-center rounded-full text-[0.8rem] font-extrabold transition-colors ${
-                      on ? "bg-accent text-on-accent" : "bg-white/70 text-transparent ring-1 ring-ink/15"
-                    }`}
-                  >
-                    ✓
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="flex items-center justify-end gap-2">
-            {picked.length > 0 && (
-              <Button variant="ghost" onClick={() => setPicked([])}>
-                Tout décocher
+        <div className="space-y-4">
+          <LanOpenCard onOpen={() => setLanForm(true)} />
+          {!user ? (
+            <div className="space-y-3">
+              <p className="text-[0.8rem] font-extrabold text-ink-soft">Inviter des amis</p>
+              <p className="text-[0.9rem] text-ink-soft">Connectez-vous à iNetbox pour inviter un ami à jouer.</p>
+              <Button
+                variant="soft"
+                icon="user"
+                onClick={() => {
+                  onClose();
+                  useNav.getState().go({ name: "settings", category: "inetbox" });
+                }}
+              >
+                Ouvrir les paramètres
               </Button>
-            )}
-            <Button variant="primary" icon="chevronRight" disabled={picked.length === 0} onClick={() => setReady(true)}>
-              {picked.length === 0 ? "Choisissez des amis" : picked.length === 1 ? "Continuer avec 1 ami" : `Continuer avec ${picked.length} amis`}
-            </Button>
-          </div>
+            </div>
+          ) : sorted.length === 0 ? (
+            <p className="text-[0.9rem] text-ink-soft">Ajoutez d'abord un ami sur iNetbox pour jouer ensemble à distance.</p>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-[0.8rem] font-extrabold text-ink-soft">Inviter des amis</p>
+                <p className="text-[0.78rem] font-semibold text-ink-soft">
+                  {room > 1 ? `Jusqu'à ${room} amis à la fois` : room === 1 ? "Encore 1 place dans la partie" : "La partie est complète"}
+                </p>
+              </div>
+              <div className="-m-2 grid max-h-[50vh] gap-2 overflow-y-auto p-2 sm:grid-cols-2">
+                {sorted.map((f, i) => {
+                  const on = picked.some((x) => x.id === f.id);
+                  const full = !on && picked.length >= room;
+                  return (
+                    <button
+                      key={f.id}
+                      data-focusable
+                      autoFocus={i === 0}
+                      role="checkbox"
+                      aria-checked={on}
+                      disabled={full}
+                      onClick={() => toggle(f)}
+                      className={`ibox-focusable flex items-center gap-3 rounded-2xl p-2.5 text-left transition-colors disabled:opacity-45 ${
+                        on ? "bg-accent-soft ring-2 ring-accent" : "bg-cream-deep hover:bg-white"
+                      }`}
+                    >
+                      <Avatar size={40} choice={f.avatar ?? null} name={f.displayName} />
+                      <span className="min-w-0 flex-1">
+                        <span data-no-i18n className="block truncate font-bold text-ink">{f.displayName}</span>
+                        <span className={`block text-[0.78rem] font-semibold ${f.status === "online" ? "text-mint-deep" : "text-ink-soft"}`}>{STATUS_TEXT[f.status]}</span>
+                      </span>
+                      <span
+                        aria-hidden
+                        className={`grid size-6 shrink-0 place-items-center rounded-full text-[0.8rem] font-extrabold transition-colors ${
+                          on ? "bg-accent text-on-accent" : "bg-white/70 text-transparent ring-1 ring-ink/15"
+                        }`}
+                      >
+                        ✓
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                {picked.length > 0 && (
+                  <Button variant="ghost" onClick={() => setPicked([])}>
+                    Tout décocher
+                  </Button>
+                )}
+                <Button variant="primary" icon="chevronRight" disabled={picked.length === 0} onClick={() => setReady(true)}>
+                  {picked.length === 0 ? "Choisissez des amis" : picked.length === 1 ? "Continuer avec 1 ami" : `Continuer avec ${picked.length} amis`}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </Modal>
@@ -517,7 +679,8 @@ function IncomingDialog({ invite, onJoin }: { invite: IncomingInvite; onJoin: (j
     close();
   };
   return (
-    <Modal title={`${invite.fromName} vous invite`} subtitle="Remote Play · expérimental" onClose={close}>
+    // invitation reçue : au-dessus de tout, panneau Amis ouvert compris
+    <Modal title={`${invite.fromName} vous invite`} subtitle="Remote Play · expérimental" layer={95} onClose={close}>
       {!config ? (
         <p className="text-ink-soft">Chargement…</p>
       ) : !config.enabled ? (
@@ -553,8 +716,37 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
+/**
+ * « Copier le rapport » : résumé de la session (`services/remotePlayReport.ts`) mis dans le
+ * presse-papiers, à coller sur Discord. Rien n'est envoyé nulle part.
+ */
+function CopyReportButton({ build, className, variant }: { build: () => Promise<string>; className?: string; variant?: "primary" | "soft" }) {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  const copy = () => {
+    if (state === "busy") return;
+    setState("busy");
+    void build()
+      .then((text) => navigator.clipboard.writeText(text))
+      .then(
+        () => setState("done"),
+        () => setState("failed"),
+      );
+  };
+  useEffect(() => {
+    if (state !== "done" && state !== "failed") return;
+    const t = window.setTimeout(() => setState("idle"), 2500);
+    return () => window.clearTimeout(t);
+  }, [state]);
+  const label = state === "done" ? "Rapport copié" : state === "failed" ? "Copie impossible" : "Copier le rapport";
+  return (
+    <Button icon={state === "done" ? "check" : "copy"} variant={variant} className={className} onClick={copy} title="Copie un résumé de la session, sans adresse IP ni nom, à coller sur Discord">
+      {label}
+    </Button>
+  );
+}
+
 function rumble(_pad: number, large: number, small: number) {
-  const pad = navigator.getGamepads?.().find((p): p is Gamepad => !!p && p.connected);
+  const pad = firstConnectedPad();
   const actuator = (pad as (Gamepad & { vibrationActuator?: { playEffect: (t: string, p: object) => Promise<unknown> } }) | undefined)?.vibrationActuator;
   void actuator?.playEffect("dual-rumble", { duration: 250, strongMagnitude: large / 255, weakMagnitude: small / 255 }).catch(() => undefined);
 }
@@ -581,6 +773,8 @@ function quality(stats: GuestStats | null): { label: string; color: string } {
  */
 export function GuestView({ join, onLeave, backend = remoteBackend, endedReason }: { join: GuestJoin; onLeave: () => void; backend?: GuestBackend; endedReason?: string | null }) {
   const mypc = backend.kind === "mypc";
+  // réseau local (Depuis mon PC, Sur ce réseau) : la fin vient du PC, pas d'un état iNetbox
+  const local = backend.kind !== "remote";
   const video = useRef<HTMLVideoElement>(null);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef(false);
@@ -611,6 +805,9 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
   const [pad, setPad] = useState<string | null>(null);
   const status = useRemotePlayOnline((s) => s.status);
   const play = join.mode === "play";
+  // Android et Steam Deck en Mode Jeu : pas de clavier supposé (ni Échap, ni « Envoyer mon clavier »)
+  const keyboard = useCapability("keyboard");
+  const secondScreen = useCapability("secondScreen");
 
   useEffect(() => {
     if (!engine) return;
@@ -630,7 +827,7 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
         void Promise.all([n.diagnosis().catch(() => null), firewallStatus()]).then(([diag, fw]) => {
           if (n.connected) return;
           setFirewall(fw);
-          setError(explainFailure(diag, fw, mypc));
+          setError(explainFailure(diag, fw, local));
         });
       }, 20_000);
       n.onConnection = (now) => {
@@ -658,7 +855,7 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
         if (w.pc.connectionState === "failed")
           void firewallStatus().then((fw) => {
             setFirewall(fw);
-            setError(explainFailure(null, fw, mypc));
+            setError(explainFailure(null, fw, local));
           });
       });
       void w
@@ -717,7 +914,27 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
     setControlling(true);
   };
 
-  const ended = mypc ? endedReason !== undefined : status?.role === "guest" && (status.stage === "ended" || status.stage === "failed");
+  const ended = local ? endedReason !== undefined : status?.role === "guest" && (status.stage === "ended" || status.stage === "failed");
+
+  const buildReport = async () => {
+    const s = session.current;
+    const diag = s instanceof NativeGuestSession ? await s.diagnosis().catch(() => null) : null;
+    const sys = await reportSystem();
+    const stage = error ? "failed" : local ? (endedReason !== undefined ? "ended" : "live") : (status?.stage ?? null);
+    return guestReport({
+      ...sys,
+      names: [join.hostName],
+      stage,
+      error: error ?? (local ? (endedReason ?? null) : (status?.error ?? null)),
+      engine,
+      mode: play ? "play" : "watch",
+      stats,
+      network: diag?.network ?? null,
+      peerPackets: diag?.peerPackets ?? null,
+      pad,
+      firewallBlocked: firewall?.blocked ?? null,
+    });
+  };
   // fin décidée par l'hôte (message « bye » ou canal fermé) : retour direct à iBox
   const leaveRef = useRef(onLeave);
   leaveRef.current = onLeave;
@@ -726,7 +943,7 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
     const s = session.current;
     if (s) s.onHostGone = () => setHostGone(true);
   }, [join, engine]);
-  const finished = (mypc ? endedReason !== undefined : status?.role === "guest" && status.stage === "ended") || hostGone;
+  const finished = (local ? endedReason !== undefined : status?.role === "guest" && status.stage === "ended") || hostGone;
   useEffect(() => {
     if (!finished) return;
     const name = join.hostName;
@@ -794,7 +1011,7 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
       if (e.key === "Escape") escAt = 0;
     };
     const poll = () => {
-      const pad = navigator.getGamepads?.().find((p): p is Gamepad => !!p && p.connected);
+      const pad = firstConnectedPad();
       if (pad && !menuRef.current) {
         const combo = !!pad.buttons[8]?.pressed && !!pad.buttons[9]?.pressed;
         const guide = !!pad.buttons[16]?.pressed;
@@ -848,15 +1065,59 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
       t = window.setTimeout(() => setChrome(false), 2200);
     };
     window.addEventListener("pointermove", wake, { passive: true });
+    // écran tactile (Android) : un toucher la fait revenir aussi
+    window.addEventListener("pointerdown", wake, { passive: true });
     return () => {
       window.clearTimeout(t);
       window.removeEventListener("pointermove", wake);
+      window.removeEventListener("pointerdown", wake);
     };
   }, []);
 
   const q = quality(stats);
   // latence de l'image mesurée de bout en bout (capture chez l'hôte → affichage ici)
   const latencyMs = stats ? (stats.latency.totalMs ?? stats.captureToDisplayMs) : null;
+
+  // Retour d'Android (et B en spectateur, la manette n'étant pas envoyée) : le menu de la session,
+  // jamais la page d'iBox cachée derrière l'image
+  useEffect(() => {
+    if (keyboard || menu) return;
+    return input.onBack(() => {
+      openMenu();
+      return true;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyboard, menu]);
+
+  // écran du bas de la Thor (docs/ANDROID.md §37) : latence, menu, quitter, discussion avec l'hôte
+  const actions = useRef({ menu: () => {}, leave: () => {} });
+  actions.current = { menu: () => (menuRef.current ? closeMenu() : openMenu()), leave: quit };
+  useEffect(() => {
+    useGuestLive.setState({ actions: { menu: () => actions.current.menu(), leave: () => actions.current.leave() } });
+    return () => useGuestLive.setState({ live: null, actions: null });
+  }, []);
+  const over = !!(error || ended || finished);
+  useEffect(() => {
+    useGuestLive.setState({
+      live: {
+        host: join.hostName,
+        mypc,
+        lan: backend.kind === "lan",
+        play,
+        latencyMs,
+        quality: q.label,
+        color: q.color,
+        fps: stats?.fps ?? null,
+        bitrateKbps: stats?.bitrateKbps ?? null,
+        pad,
+        menu,
+        ended: over,
+      },
+    });
+  }, [join.hostName, mypc, backend.kind, play, latencyMs, q.label, q.color, stats?.fps, stats?.bitrateKbps, pad, menu, over]);
+  // discussion seulement entre amis, et seulement là où l'écran du bas l'affiche
+  const hostId = !local && status?.role === "guest" ? status.peerId : null;
+  useEffect(() => (secondScreen && hostId ? attachGuestChat(hostId) : undefined), [secondScreen, hostId]);
   const glyphs = (
     <span className="inline-flex items-center gap-1">
       <PadGlyph k="select" family={family} side={side} size={20} />
@@ -902,8 +1163,19 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
             )}
           </span>
           {!mypc && <span className="text-[0.78rem] font-semibold opacity-65">{play ? "Joueur" : "Spectateur"}</span>}
+          {/* latence de l'image, toujours lisible sans ouvrir le menu */}
+          {latencyMs !== null && (
+            <span className="text-[0.78rem] font-bold tabular-nums" style={{ color: q.color }} data-no-i18n>
+              {Math.round(latencyMs)} ms
+            </span>
+          )}
           <span className="hidden items-center gap-1.5 text-[0.75rem] font-semibold opacity-65 md:inline-flex">
-            {controlling ? "Maintenir Échap" : "Échap"} ou {glyphs} : menu
+            {keyboard && (
+              <>
+                {controlling ? "Maintenir Échap" : "Échap"} ou{" "}
+              </>
+            )}
+            {glyphs} : menu
           </span>
           <button
             type="button"
@@ -917,8 +1189,9 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
 
       {(error || ended) && !menu && !leaving && (
         <div role="alert" className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-2xl bg-black/70 px-4 py-3 shadow-2xl ring-1 ring-[#F0504A]/40 backdrop-blur-xl">
-          <span className="max-w-[36rem] text-[0.9rem] font-semibold text-[#FFB4B4]">{error ?? (mypc ? endedReason : status?.error) ?? "Session terminée."}</span>
+          <span className="max-w-[36rem] text-[0.9rem] font-semibold text-[#FFB4B4]">{error ?? (local ? endedReason : status?.error) ?? "Session terminée."}</span>
           {!!firewall?.blocked && <FirewallFixButton onFixed={setFirewall} />}
+          <CopyReportButton build={buildReport} />
           <Button variant={firewall?.blocked ? "soft" : "primary"} icon="back" onClick={quit}>
             Retour à iBox
           </Button>
@@ -1014,7 +1287,7 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
                 Reprendre
               </Button>
               <div className="grid grid-cols-2 gap-2">
-                {play && !ended && (
+                {play && !ended && keyboard && (
                   <Button
                     icon="key"
                     className="w-full"
@@ -1026,10 +1299,11 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
                     {controlling ? "Rendre le clavier" : "Envoyer mon clavier"}
                   </Button>
                 )}
-                <Button icon="search" className={`w-full ${play && !ended ? "" : "col-span-2"}`} onClick={() => setShowStats(!showStats)}>
+                <Button icon="search" className={`w-full ${play && !ended && keyboard ? "" : "col-span-2"}`} onClick={() => setShowStats(!showStats)}>
                   {showStats ? "Masquer les statistiques" : "Statistiques"}
                 </Button>
               </div>
+              <CopyReportButton build={buildReport} className="w-full" />
               <button
                 type="button"
                 data-focusable
@@ -1040,7 +1314,7 @@ export function GuestView({ join, onLeave, backend = remoteBackend, endedReason 
               </button>
             </div>
             <p className="mt-4 flex items-center justify-center gap-1.5 text-[0.72rem] font-semibold opacity-50">
-              Échap ou {glyphs} pour revenir au jeu
+              {keyboard ? "Échap ou" : "Retour ou"} {glyphs} pour revenir au jeu
             </p>
           </motion.div>
         </motion.div>
@@ -1185,6 +1459,29 @@ function HostCard({ status }: { status: OnlineStatus }) {
             Masquer
           </Button>
         )}
+        <CopyReportButton
+          build={async () => {
+            const [sys, driver, fresh] = await Promise.all([
+              reportSystem(true),
+              remotePlayApi.padDriver().catch(() => null),
+              done ? Promise.resolve(null) : remotePlayApi.hostStats().catch(() => null),
+            ]);
+            const s = fresh ?? stats;
+            return hostReport({
+              ...sys,
+              names: [status.peerName, ...players.map((p) => p.peerName)],
+              stage: status.stage,
+              error: status.error ?? null,
+              elapsedS: s?.elapsedS ?? null,
+              stats: s,
+              padDriver: driver ? driver.installed : null,
+              guestPadWaiting: driver?.guestPadWaiting ?? false,
+              retroarch: driver?.retroarch ?? false,
+              retropadPlayers: driver?.retropadPlayers ?? [],
+              extraGuests: players.length,
+            });
+          }}
+        />
         <Button
           icon="close"
           variant={done ? "soft" : "primary"}

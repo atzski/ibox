@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type WheelEvent } from "react";
+import { openOptions } from "@/input/options";
+import { favoriteOption } from "@/components/game/gameOptions";
 import type { Game, GlyphId } from "@/domain/types";
 import { PLATFORMS, requirePlatform } from "@/domain/platforms";
 import { useNav } from "@/app/navigation";
@@ -12,7 +14,8 @@ import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { GameHero, GameLogo, useCollectionGames } from "@/components/extras/CollectionsRow";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { useCollections, useCollectionStyles } from "@/services/extras";
-import { tileGame } from "@/services/homeShare";
+import { tr } from "@/i18n";
+import { absentRef, tileGame } from "@/services/homeShare";
 import { playJingle, stopJingle } from "@/services/jingles";
 import { useLauncher } from "@/services/launcher";
 import { compareGames, isFavorite, lastPlayed, orderFavorites, recentlyAdded, useLibrary } from "@/services/library";
@@ -35,6 +38,8 @@ interface XmbItem {
   glyph?: GlyphId;
   color?: string;
   game?: Game;
+  /** jaquette jointe à un accueil reçu, pour un jeu absent d'ici (montrée éteinte) */
+  cover?: string;
   open?: () => void;
   items?: XmbItem[];
   /** nom donné par l'utilisateur ou titre : jamais traduit */
@@ -85,6 +90,15 @@ function useCategories(onSearch: () => void, onBackground: () => void, canCustom
       else if (tile.type === "lastPlayed" || tile.type === "game") {
         const g = tile.type === "game" ? tileGame(all, tile.config?.gameId) : (lastPlayed(all) ?? recentlyAdded(all)[0]);
         if (g) home.push(gameItem(g));
+        else {
+          // jeu d'un accueil reçu, absent d'ici : sa jaquette, si l'auteur l'a jointe
+          const ref = absentRef(tile.config?.gameId);
+          if (ref && tile.config?.cover) home.push({ id: `absent:${tile.id}`, label: ref.title, sub: tr("Pas dans votre bibliothèque"), cover: tile.config.cover, raw: true });
+        }
+      } else if (tile.type === "platform") {
+        // case Console : sa bibliothèque (un émulateur n'a pas sa place dans la croix)
+        const p = tile.config?.platformId ? PLATFORMS.find((x) => x.id === tile.config?.platformId) : undefined;
+        if (p) home.push({ id: `platform:${tile.id}`, label: p.name, icon: "gamepad", open: () => go({ name: "library", platformId: p.id }) });
       } else if (tile.type === "collection") {
         const c = collectionItems.find((i) => i.id === `collection:${tile.config?.collectionId}`);
         if (c) home.push(c);
@@ -227,9 +241,10 @@ export function XmbHome({ onSearch, canCustomize }: { onSearch: () => void; canC
   };
 
   const onGameKey = (k: string, game: Game): boolean => {
+    // Y : options du jeu (favori…), comme partout (docs/design/touches-manette.md)
     if (k === "f") {
-      sound.play(isFavorite(game, useSettings.getState().favorites) ? "unfavorite" : "favorite");
-      void useLibrary.getState().toggleFavorite(game);
+      const anchor = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (!openOptions(anchor, game.title, [favoriteOption(game)])) sound.play("limit");
       return true;
     }
     if (k !== "x") return false;
@@ -365,6 +380,8 @@ function ItemIcon({ item }: { item: XmbItem }) {
           <GameHero game={g} decoding="sync" className="absolute inset-0 size-full" />
           <GameLogo game={g} decoding="sync" className="absolute inset-[12%] size-[76%]" />
         </span>
+      ) : item.cover ? (
+        <span className="ibox-xmb-cover"><img src={item.cover} alt="" decoding="sync" draggable={false} className="absolute inset-0 size-full object-cover opacity-55 grayscale-[0.6]" /></span>
       ) : g ? (
         <span className="ibox-xmb-cover"><CoverImage game={g} thumb={320} decoding="sync" sheen={false} rounded="" className="!absolute inset-0 !aspect-auto size-full" /></span>
       ) : item.glyph ? (

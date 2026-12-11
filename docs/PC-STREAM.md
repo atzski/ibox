@@ -218,7 +218,7 @@ processus, manette lue toutes les 4 ms. Pour ses propres appareils en réseau lo
 |---|---|---|
 | **P1 — Carte PC et réseau local** | carte et fiche PC ; réglage hôte ; découverte UDP ; appairage (même compte + code à 6 chiffres) ; signalisation TCP signée ; salon + catalogue + jaquettes + lancement ; capture de l'écran en `PersonalAccess` ; invité Windows et Deck ; calque de mesures ; verrouillage à la fin ; textes 4 langues ; tests | **oui** (recommandé) |
 | P2 — Confort | Wake-on-LAN, adapter la résolution, écran éteint, clavier et souris de l'invité Deck, HEVC | Wake-on-LAN possible en 1.0.45 (petit) ; le reste ensuite |
-| ~~P3 — Android et TV~~ | **écarté le 2026-12-01** (choix d'atzski : un système consoles → PC seulement) | non |
+| ~~P3 — Android et TV~~ | **écarté le 2026-12-01** (choix d'atzski : un système consoles → PC seulement) | non ; **consoles Android reprises le 2026-12-09** (appareil seulement, `docs/ANDROID.md` §29) |
 | ~~P4 — Hors de chez soi~~ | **écarté le 2026-12-01** (coût serveur) | non |
 
 Tests prévus (P1) : Rust — format des annonces et réponses, appairage (engagement, code, refus

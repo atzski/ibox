@@ -20,9 +20,13 @@ export interface IngamePrefs {
   friends: boolean;
   /** Notification « Partie en cours » (le service qui garde iBox éveillé). */
   session: boolean;
+  /** Captures du système prises pendant la partie, rapatriées dans « Mes captures » (§32). */
+  captures: boolean;
+  /** Compteur d'images affiché par l'émulateur (RetroArch : `fps_show`, §32). */
+  fps: boolean;
 }
 
-export const DEFAULT_INGAME: IngamePrefs = { achievements: true, messages: true, friends: true, session: true };
+export const DEFAULT_INGAME: IngamePrefs = { achievements: true, messages: true, friends: true, session: true, captures: true, fps: false };
 export const ingamePrefs = (saved: Partial<IngamePrefs> | undefined): IngamePrefs => ({ ...DEFAULT_INGAME, ...saved });
 
 /** Autorisation des notifications (réponse de `IngamePlugin.status`). */
@@ -59,6 +63,21 @@ const TEXTS: Record<string, string> = {
   "session.title": "En jeu : {0}",
   "session.body": "{0} · touchez pour revenir à iBox",
   "session.return": "Revenir à iBox",
+  // menu en jeu dans la notification (GameControl.kt, docs/ANDROID.md §36)
+  "session.save": "Sauvegarder l'état",
+  "session.load": "Charger l'état",
+  "session.loadConfirm": "Confirmer : charger",
+  "session.quit": "Quitter le jeu",
+  "session.quitConfirm": "Confirmer : quitter",
+  "session.saved": "Sauvegarde demandée à RetroArch",
+  "session.loaded": "Chargement demandé à RetroArch",
+  "session.failed": "RetroArch n'a pas répondu",
+  // Music in the Box (MusicService.kt, docs/ANDROID.md §30)
+  "channel.ibox.music": "Music in the Box",
+  "music.prev": "Titre précédent",
+  "music.play": "Lecture",
+  "music.pause": "Pause",
+  "music.next": "Titre suivant",
   "achievement.title": "Succès débloqué : {0}",
   "achievement.points": "{0} · {1} points",
   "achievement.point": "{0} · 1 point",
@@ -66,6 +85,9 @@ const TEXTS: Record<string, string> = {
   "friend.game": "{0} lance « {1} »",
   "friend.request": "{0} vous a ajouté en ami",
   "friend.invite": "{0} vous invite à « {1} »",
+  // Remote Play, invité sur Android (docs/ANDROID.md §37)
+  "friend.remotePlay": "{0} vous invite à jouer sur son PC (Remote Play)",
+  "friend.remoteWatch": "{0} vous invite à regarder son écran (Remote Play)",
   "friend.message": "{0} vous a écrit",
 };
 
@@ -89,6 +111,7 @@ function configure() {
       messages: p.messages,
       friends: p.friends && s.friendAlerts !== false,
       session: p.session,
+      captures: p.captures,
       raUser: s.raUsername || null,
       texts,
     },
@@ -151,6 +174,18 @@ export function startAndroidNotify(): () => void {
   void import("@tauri-apps/api/event").then(async ({ listen }) => {
     // retour dans iBox (fin de partie, Paramètres d'Android, toucher d'une notification)
     offs.push(await listen("android://resumed", () => void refreshNotifyStatus()));
+    // captures de la partie rapatriées (android_moments.rs) : un avis mène à « Mes captures »
+    offs.push(await listen<{ count: number; game?: string | null }>("captures://imported", (e) => {
+      const n = e.payload?.count ?? 0;
+      if (n <= 0) return;
+      void import("./notifications").then(({ notify }) => notify({
+        icon: "camera",
+        tone: "ok",
+        title: n === 1 ? "1 capture ajoutée à iBox" : `${n} captures ajoutées à iBox`,
+        body: e.payload?.game ? `${e.payload.game} · à partager sur le mur depuis Mes captures` : "À partager sur le mur depuis Mes captures",
+        link: { kind: "community", section: "mine" },
+      }));
+    }));
     // retour de la première partie : moment où l'utilité des notifications est évidente
     offs.push(await listen<{ error?: string | null }>("launch://ended", (e) => {
       if (e.payload?.error) return;

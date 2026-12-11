@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { input } from "@/input/InputController";
 import { Icon } from "./Icon";
 import { sound } from "@/services/sound";
+import { coverScenes } from "@/services/scenePause";
 
 /**
  * Rangée de validation d'une fenêtre (Enregistrer, Ajouter, Terminé) : collée au bas de la
@@ -97,6 +98,9 @@ export function Modal({
     };
   }, [requestClose]);
 
+  // sous le voile, l'étagère et les jaquettes 3D gardent leur dernière image (rien ne bouge derrière)
+  useEffect(() => coverScenes(), []);
+
   return createPortal(
     <motion.div
       data-nav-root={closing ? undefined : ""}
@@ -108,9 +112,10 @@ export function Modal({
       animate={{ opacity: closing ? 0 : 1 }}
       transition={closing ? TWEEN.exit : TWEEN.base}
       style={layer ? { zIndex: layer, pointerEvents: closing ? "none" : undefined } : closing ? { pointerEvents: "none" } : undefined}
+      // voile : l'encre le jour ; la nuit, un noir (l'encre y est claire et délavait l'écran, audit 10/12)
       // en bas, la hauteur de la barre d'aide (3,25rem) : la fenêtre ne la recouvre jamais ; en haut, moins
       // de marge pour garder presque la même hauteur utile
-      className="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_oklab,var(--ibox-ink)_22%,transparent)] p-8 pt-5 pb-[3.25rem] backdrop-blur-[3px]"
+      className="fixed inset-0 z-50 grid place-items-center bg-[light-dark(color-mix(in_oklab,var(--ibox-ink)_22%,transparent),rgba(0,0,0,0.42))] p-8 pt-5 pb-[3.25rem] backdrop-blur-[3px]"
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) requestClose();
       }}

@@ -46,7 +46,7 @@ export function RemotePlayIndicator() {
 
   // la manette de l'invité est arrivée sans pilote : installation proposée tout de suite (une fois)
   useEffect(() => {
-    if (driver && !driver.installed && driver.guestPadWaiting && !autoTried.current) {
+    if (driver && !driver.installed && !driver.retroarch && driver.guestPadWaiting && !autoTried.current) {
       autoTried.current = true;
       if (compact) toggleCompact(false);
       install();
@@ -59,14 +59,17 @@ export function RemotePlayIndicator() {
   };
 
   const live = !!stats?.connected;
-  // l'invité vient d'arriver : un petit carillon d'accueil
+  // l'invité vient d'arriver : un petit carillon d'accueil ; il repart : le même, qui s'éloigne
   const wasLive = useRef(false);
   useEffect(() => {
     if (live && !wasLive.current) sound.play("remoteJoin");
+    if (!live && wasLive.current) sound.play("remoteLeave");
     wasLive.current = live;
   }, [live]);
   const text = status?.stage === "inviting" ? "En attente de" : live ? "Partage en cours avec" : "Connexion avec";
-  const needsDriver = driver !== null && !driver.installed;
+  // jeu lancé dans RetroArch : la manette de l'invité y arrive sans pilote (Network RetroPad)
+  const inRetroArch = !!driver?.retroarch;
+  const needsDriver = driver !== null && !driver.installed && !inRetroArch;
 
   if (compact) {
     return (
@@ -94,6 +97,11 @@ export function RemotePlayIndicator() {
             <>
               {text} <span data-no-i18n>{status?.peerName ?? ""}</span>
               <span className="ml-2 font-semibold opacity-70">{live ? pathLabel(stats?.path) : ""} · {hotkey}</span>
+              {inRetroArch && (driver?.retropadPlayers.length ?? 0) > 0 && (
+                <span className="ml-2 font-semibold opacity-70" title="La manette de votre invité arrive directement dans RetroArch (Network RetroPad), sans pilote">
+                  Manette dans RetroArch
+                </span>
+              )}
             </>
           )}
         </span>

@@ -359,6 +359,11 @@ impl<H: InputHandler> HostPeer<H> {
         self.stats.nat_v6 = nat_v6;
     }
 
+    /// Résultat de l'ouverture du port sur la box de l'hôte (`portmap`).
+    pub fn set_port_map(&mut self, state: Option<super::portmap::PortMapState>) {
+        self.stats.port_map = state.map(|s| serde_json::to_value(s).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default());
+    }
+
     /// Un paquet UDP reçu sur `destination` (candidat local).
     pub fn receive(&mut self, now: Instant, source: SocketAddr, destination: SocketAddr, data: &[u8]) {
         let Ok(contents) = data.try_into() else { return };

@@ -5,8 +5,9 @@ import { useLibrary } from "@/services/library";
 import { useMediaUrl } from "@/art/useMediaUrl";
 import { Modal } from "@/components/ui/Modal";
 import { CoverImage } from "@/components/game/CoverImage";
-import { useGameSearch, type CatalogHit } from "./useGameSearch";
 import { humanError } from "@/services/humanError";
+import { ArtSearchPanel } from "@/components/assets/ArtSearchPanel";
+import type { ArtPic } from "@/services/artSearch";
 
 /** Image → bannière de profil (JPEG 640×224, ≤ 96 Ko, comme l'import d'un fichier). */
 export async function toBanner(src: string): Promise<string> {
@@ -35,7 +36,18 @@ export function BannerFromGame({ onPick, onClose }: { onPick: (data: string) => 
   const [game, setGame] = useState<{ title: string; game?: Game; sgdbId?: number } | null>(null);
   const needle = q.trim().toLowerCase();
   const list = games.filter((g) => !needle || g.title.toLowerCase().includes(needle)).slice(0, 60);
-  const catalog = useGameSearch(q);
+  const [error, setError] = useState<string | null>(null);
+  // catalogue d'illustrations et autres sources : la version allégée d'abord, sinon l'original
+  const fromOnline = async (p: ArtPic) => {
+    setError(null);
+    for (const url of [p.thumb, p.url]) {
+      try {
+        const blob = URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("image_fetch", { url })]));
+        try { onPick(await toBanner(blob)); return; } finally { URL.revokeObjectURL(blob); }
+      } catch { /* suivant */ }
+    }
+    setError("Impossible d'utiliser ce fond.");
+  };
   return (
     <Modal title={game ? `Fonds de ${game.title}` : "Bannière : choisir un jeu"} onClose={onClose} width="44rem">
       {game ? <GameBackgrounds title={game.title} game={game.game} sgdbId={game.sgdbId} onBack={() => setGame(null)} onPick={onPick} /> : (
@@ -43,7 +55,8 @@ export function BannerFromGame({ onPick, onClose }: { onPick: (data: string) => 
           <input data-focusable data-autofocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher n'importe quel jeu" aria-label="Chercher n'importe quel jeu"
             className="ibox-focusable h-11 rounded-full bg-cream-deep px-5 font-bold text-ink [--ring-radius:999px]" />
           <div className="flex max-h-[60vh] flex-col gap-3 overflow-y-auto p-1">
-            <CatalogHits query={q} {...catalog} onPick={(hit) => setGame({ title: hit.name, sgdbId: hit.id })} />
+            {error && <p role="alert" className="text-[0.85rem] font-bold text-peach-deep">{error}</p>}
+            {q.trim().length >= 2 && <ArtSearchPanel want="hero" query={q} onPicked={fromOnline} />}
             {list.length > 0 && <h3 className="text-[0.75rem] font-extrabold text-ink-soft">Ma collection</h3>}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(6rem,1fr))] gap-3">
               {list.map((g) => (
@@ -58,29 +71,6 @@ export function BannerFromGame({ onPick, onClose }: { onPick: (data: string) => 
         </div>
       )}
     </Modal>
-  );
-}
-
-/** Résultats « Tous les jeux » (catalogue SteamGridDB) d'une recherche. */
-export function CatalogHits({ query, hits, searching, error, onPick }: {
-  query: string; hits: CatalogHit[]; searching: boolean; error: string | null; onPick: (hit: CatalogHit) => void;
-}) {
-  if (query.trim().length < 2) return null;
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-[0.75rem] font-extrabold text-ink-soft">Tous les jeux</h3>
-      <div data-nav-group="catalog-hits" className="flex flex-wrap gap-2">
-        {hits.map((hit) => (
-          <button key={hit.id} type="button" data-focusable onClick={() => onPick(hit)}
-            className="ibox-focusable ibox-lift rounded-full bg-white px-4 py-2 text-[0.88rem] font-bold text-ink shadow-xs [--ring-radius:999px]">
-            <span data-no-i18n>{hit.name}</span>
-          </button>
-        ))}
-      </div>
-      {searching && !hits.length && <p className="text-[0.85rem] text-ink-soft">Recherche…</p>}
-      {!searching && !hits.length && !error && <p className="text-[0.85rem] text-ink-soft">Aucun jeu trouvé dans le catalogue.</p>}
-      {error && <p className="text-[0.85rem] font-bold text-peach-deep">{error}</p>}
-    </section>
   );
 }
 

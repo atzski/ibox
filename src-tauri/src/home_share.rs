@@ -8,7 +8,7 @@
 //! image est reconnue à ses premiers octets, et chaque lecture est bornée.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -27,13 +27,16 @@ const WALLPAPER_MAX: u64 = crate::wallpaper::MAX_BYTES;
 /// Musique des menus : `music.<extension audio>`.
 const MUSIC: &str = "music.";
 const MUSIC_MAX: u64 = crate::menu_music::MAX_BYTES;
+/// Fichiers joints à un accueil du mur d'iBox Community (même limite qu'iNetbox, marge pour le sommaire du zip).
+pub(crate) const WALL_FILES_MAX: u64 = 12 * 1024 * 1024;
+const WALL_FILES_BUDGET: u64 = WALL_FILES_MAX - 256 * 1024;
 /// Accueil d'avant un import (`before.json`) : une disposition et ses images de cases.
 const BEFORE: &str = "before.json";
 const BEFORE_WALLPAPER: &str = "before-wallpaper";
 const BEFORE_SHELF: &str = "before-shelf";
 
 /// Images d'une collection à mettre dans le fichier.
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct ArtSource {
     id: i64,
     kinds: Vec<String>,
@@ -194,24 +197,8 @@ fn write_archive(folder: &Path, name: &str, manifest: &str, art_dir: &Path, art:
         let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         zip.start_file(MANIFEST, packed).map_err(|e| e.to_string())?;
         zip.write_all(manifest.as_bytes()).map_err(|e| e.to_string())?;
-        for source in art {
-            for kind in KINDS.iter().filter(|k| source.kinds.iter().any(|s| s == *k)) {
-                let entry = format!("{}-{kind}", source.id);
-                // image absente du disque : la collection part sans elle
-                let Ok(bytes) = fs::read(art_dir.join(&entry)) else { continue };
-                if bytes.len() as u64 > ART_MAX || crate::wallpaper::sniff(&bytes).is_none() {
-                    continue;
-                }
-                zip.start_file(format!("art/{entry}"), stored).map_err(|e| e.to_string())?;
-                zip.write_all(&bytes).map_err(|e| e.to_string())?;
-            }
-        }
-        for (entry, image) in [(WALLPAPER, files.wallpaper), (SHELF, files.shelf)] {
-            if let Some(bytes) = image.and_then(|p| fs::read(p).ok()).filter(|b| b.len() as u64 <= WALLPAPER_MAX && crate::wallpaper::sniff(b).is_some()) {
-                zip.start_file(entry, stored).map_err(|e| e.to_string())?;
-                zip.write_all(&bytes).map_err(|e| e.to_string())?;
-            }
-        }
+        let mut unlimited = u64::MAX;
+        write_images(&mut zip, art_dir, art, files, &mut unlimited)?;
         // musique trop lourde ou illisible : l'accueil part sans elle
         if let Some((ext, bytes)) = files
             .music
@@ -236,13 +223,252 @@ fn write_archive(folder: &Path, name: &str, manifest: &str, art_dir: &Path, art:
     Ok(dest)
 }
 
+/// Images des collections (`art/`), fond et étagères, rangées telles quelles (déjà compressées).
+/// `budget` : octets encore permis ; une image qui ne tient plus est laissée de côté. Renvoie le nombre d'images écrites.
+fn write_images<W: Write + Seek>(zip: &mut zip::ZipWriter<W>, art_dir: &Path, art: &[ArtSource], files: Attached, budget: &mut u64) -> Result<usize, String> {
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut written = 0;
+    let mut put = |zip: &mut zip::ZipWriter<W>, name: &str, bytes: &[u8]| -> Result<(), String> {
+        if bytes.len() as u64 > *budget {
+            return Ok(());
+        }
+        *budget -= bytes.len() as u64;
+        zip.start_file(name, stored).map_err(|e| e.to_string())?;
+        zip.write_all(bytes).map_err(|e| e.to_string())?;
+        written += 1;
+        Ok(())
+    };
+    for source in art {
+        for kind in KINDS.iter().filter(|k| source.kinds.iter().any(|s| s == *k)) {
+            let entry = format!("{}-{kind}", source.id);
+            // image absente du disque : la collection part sans elle
+            let Ok(bytes) = fs::read(art_dir.join(&entry)) else { continue };
+            if bytes.len() as u64 > ART_MAX || crate::wallpaper::sniff(&bytes).is_none() {
+                continue;
+            }
+            put(zip, &format!("art/{entry}"), &bytes)?;
+        }
+    }
+    for (entry, image) in [(WALLPAPER, files.wallpaper), (SHELF, files.shelf)] {
+        if let Some(bytes) = image.and_then(|p| fs::read(p).ok()).filter(|b| b.len() as u64 <= WALLPAPER_MAX && crate::wallpaper::sniff(b).is_some()) {
+            put(zip, entry, &bytes)?;
+        }
+    }
+    Ok(written)
+}
+
+/// Image posée sur une case Jeu (data URL dans la disposition) : jointe au zip du mur (`tile/<id>`) au
+/// lieu d'alourdir la description, puis remise dans la case à la réception (`inline_tiles`).
+pub(crate) const TILE_IMAGE_MAX: u64 = 1_500_000;
+const TILE: &str = "tile/";
+
+/// Identifiant de case utilisable comme nom d'entrée.
+fn tile_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Ce qui ne partira pas avec un accueil du mur : trop lourd, seul ou avec le reste (12 Mo en tout).
+#[derive(Serialize, Default, Debug, PartialEq)]
+pub struct WallReport {
+    /// images de collections et de cases Décoration
+    art: usize,
+    wallpaper: bool,
+    shelf: bool,
+    /// cases Jeu dont l'image ne part pas
+    tiles: Vec<String>,
+}
+
+enum Source<'a> {
+    File(PathBuf),
+    Bytes(&'a [u8]),
+    /// taille seulement (bilan avant l'envoi)
+    Size(u64),
+}
+
+struct WallItem<'a> {
+    name: String,
+    max: u64,
+    source: Source<'a>,
+}
+
+/// Ce qu'un accueil du mur voudrait joindre, dans l'ordre où la place est donnée : images des
+/// collections et décorations, fond, étagères, images des cases Jeu.
+fn wall_items<'a>(art_dir: &Path, art: &[ArtSource], wallpaper: Option<PathBuf>, shelf: Option<PathBuf>, tiles: Vec<(String, Source<'a>)>) -> Vec<WallItem<'a>> {
+    let mut items = Vec::new();
+    for source in art {
+        for kind in KINDS.iter().filter(|k| source.kinds.iter().any(|s| s == *k)) {
+            let entry = format!("{}-{kind}", source.id);
+            items.push(WallItem { name: format!("art/{entry}"), max: ART_MAX, source: Source::File(art_dir.join(&entry)) });
+        }
+    }
+    for (name, path) in [(WALLPAPER, wallpaper), (SHELF, shelf)] {
+        if let Some(path) = path {
+            items.push(WallItem { name: name.into(), max: WALLPAPER_MAX, source: Source::File(path) });
+        }
+    }
+    for (id, source) in tiles.into_iter().filter(|(id, _)| tile_id_ok(id)) {
+        items.push(WallItem { name: format!("{TILE}{id}"), max: TILE_IMAGE_MAX, source });
+    }
+    items
+}
+
+/// Images gardées (dans la limite du zip) et bilan de celles qui ne tiennent pas. Une image absente
+/// du disque n'est ni gardée ni signalée.
+fn plan_wall<'a, 'b>(items: &'b [WallItem<'a>]) -> (Vec<&'b WallItem<'a>>, WallReport) {
+    let mut budget = WALL_FILES_BUDGET;
+    let mut kept = Vec::new();
+    let mut report = WallReport::default();
+    for item in items {
+        let size = match &item.source {
+            Source::File(p) => match fs::metadata(p) { Ok(m) if m.is_file() => m.len(), _ => continue },
+            Source::Bytes(b) => b.len() as u64,
+            Source::Size(n) => *n,
+        };
+        if size <= item.max && size <= budget {
+            budget -= size;
+            kept.push(item);
+            continue;
+        }
+        match item.name.as_str() {
+            WALLPAPER => report.wallpaper = true,
+            SHELF => report.shelf = true,
+            name => match name.strip_prefix(TILE) {
+                Some(id) => report.tiles.push(id.to_string()),
+                None => report.art += 1,
+            },
+        }
+    }
+    (kept, report)
+}
+
+fn wall_zip(items: &[WallItem]) -> Result<Option<Vec<u8>>, String> {
+    let (kept, _) = plan_wall(items);
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let mut written = 0;
+    for item in kept {
+        let bytes = match &item.source {
+            Source::File(p) => match fs::read(p) { Ok(b) => b, Err(_) => continue },
+            Source::Bytes(b) => b.to_vec(),
+            Source::Size(_) => continue,
+        };
+        // ce qui n'est pas une image reconnue ne part pas
+        if crate::wallpaper::sniff(&bytes).is_none() {
+            continue;
+        }
+        zip.start_file(item.name.as_str(), stored).map_err(|e| e.to_string())?;
+        zip.write_all(&bytes).map_err(|e| e.to_string())?;
+        written += 1;
+    }
+    let bytes = zip.finish().map_err(|e| e.to_string())?.into_inner();
+    Ok((written > 0).then_some(bytes))
+}
+
+fn wall_sources(app: &tauri::AppHandle, wallpaper: bool, shelf: bool) -> Result<(Option<PathBuf>, Option<PathBuf>), String> {
+    Ok((if wallpaper { crate::wallpaper::home_file(app)? } else { None }, if shelf { crate::wallpaper::collection_file(app)? } else { None }))
+}
+
+/// Fichiers d'un accueil partagé dans le mur (zip sans `home.json` : images des collections et des
+/// cases Décoration, fond, étagères, images des cases Jeu), dans la limite d'iNetbox. `None` : rien à joindre.
+pub(crate) fn wall_files(app: &tauri::AppHandle, art: &[ArtSource], wallpaper: bool, shelf: bool, tiles: &[(String, &[u8])]) -> Result<Option<Vec<u8>>, String> {
+    let (home, shelf) = wall_sources(app, wallpaper, shelf)?;
+    let tiles = tiles.iter().map(|(id, b)| (id.clone(), Source::Bytes(b))).collect();
+    wall_zip(&wall_items(&art_dir(app), art, home, shelf, tiles))
+}
+
+/// Taille d'une image de case Jeu à joindre (bilan avant l'envoi).
+#[derive(Deserialize)]
+pub struct TileSize {
+    id: String,
+    size: u64,
+}
+
+/// Ce qui ne partirait pas si l'accueil était partagé maintenant dans le mur (montré avant l'envoi).
+#[tauri::command]
+pub async fn home_share_wall_check(app: tauri::AppHandle, art: Vec<ArtSource>, wallpaper: bool, shelf: bool, tiles: Vec<TileSize>) -> Result<WallReport, String> {
+    let (home, shelf) = wall_sources(&app, wallpaper, shelf)?;
+    let dir = art_dir(&app);
+    blocking(move || {
+        let tiles = tiles.into_iter().map(|t| (t.id, Source::Size(t.size))).collect();
+        let items = wall_items(&dir, &art, home, shelf, tiles);
+        Ok(plan_wall(&items).1)
+    })
+    .await
+}
+
+/// Remet dans leurs cases les images de cases Jeu jointes au zip du mur (`config.imageFile`), en data URL.
+/// Image absente ou méconnaissable : la case montre sa jaquette.
+fn inline_tiles<R: Read + Seek>(manifest: &mut serde_json::Value, mut files: Option<&mut zip::ZipArchive<R>>) {
+    let Some(tiles) = manifest.get_mut("tiles").and_then(|t| t.as_array_mut()) else { return };
+    for tile in tiles {
+        let id = tile.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+        let Some(config) = tile.get_mut("config").and_then(|c| c.as_object_mut()) else { continue };
+        if config.remove("imageFile").and_then(|v| v.as_bool()) != Some(true) || !tile_id_ok(&id) {
+            continue;
+        }
+        let Some(zip) = files.as_deref_mut() else { continue };
+        let Ok(Some(bytes)) = read_entry(zip, &format!("{TILE}{id}"), TILE_IMAGE_MAX) else { continue };
+        let Some(kind) = crate::wallpaper::sniff(&bytes) else { continue };
+        let mime = if kind == "jpg" { "jpeg" } else { kind };
+        use base64::Engine;
+        let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        config.insert("image".into(), serde_json::Value::String(format!("data:image/{mime};base64,{data}")));
+    }
+}
+
+/// Nom d'entrée qu'un zip du mur peut apporter, et sa taille permise.
+fn wall_entry(name: &str) -> Option<u64> {
+    if name == WALLPAPER || name == SHELF {
+        return Some(WALLPAPER_MAX);
+    }
+    let (id, kind) = name.strip_prefix("art/")?.split_once('-')?;
+    (!id.is_empty() && id.len() <= 18 && id.bytes().all(|b| b.is_ascii_digit()) && KINDS.contains(&kind)).then_some(ART_MAX)
+}
+
+/// Archive `.ibxhome` d'un accueil du mur : sa description, et les images du zip joint (`files`) qui
+/// sont bien ce qu'elles prétendent être. Le reste du zip est ignoré.
+fn write_community(folder: &Path, name: &str, manifest: &str, files: Option<&[u8]>) -> Result<PathBuf, String> {
+    fs::create_dir_all(folder).map_err(|e| format!("Dossier inaccessible : {e}"))?;
+    let dest = folder.join(format!("{}.{EXT}", file_stem(name)));
+    let file = fs::File::create(&dest).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipWriter::new(file);
+    let packed = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut got = files.and_then(|b| zip::ZipArchive::new(std::io::Cursor::new(b)).ok());
+    // images des cases Jeu remises dans la description, comme dans un fichier exporté
+    let manifest = match serde_json::from_str::<serde_json::Value>(manifest) {
+        Ok(mut value) => {
+            inline_tiles(&mut value, got.as_mut());
+            value.to_string()
+        }
+        Err(_) => manifest.to_string(),
+    };
+    zip.start_file(MANIFEST, packed).map_err(|e| e.to_string())?;
+    zip.write_all(manifest.as_bytes()).map_err(|e| e.to_string())?;
+    if let Some(mut got) = got {
+        let names: Vec<String> = got.file_names().filter_map(|n| n.ok().map(|n| n.to_string())).collect();
+        for entry in names {
+            let Some(max) = wall_entry(&entry) else { continue };
+            // entrée trop lourde ou illisible : l'accueil arrive sans elle
+            let Ok(Some(bytes)) = read_entry(&mut got, &entry, max) else { continue };
+            if crate::wallpaper::sniff(&bytes).is_none() {
+                continue;
+            }
+            zip.start_file(entry, stored).map_err(|e| e.to_string())?;
+            zip.write_all(&bytes).map_err(|e| e.to_string())?;
+        }
+    }
+    zip.finish().map_err(|e| e.to_string())?;
+    Ok(dest)
+}
+
 fn open_archive(path: &Path) -> Result<zip::ZipArchive<fs::File>, String> {
     let file = fs::File::open(path).map_err(|e| format!("Fichier illisible : {e}"))?;
     zip::ZipArchive::new(file).map_err(|_| "Ce fichier n'est pas un accueil iBox.".to_string())
 }
 
 /// Une entrée de l'archive, lue en entier mais jamais au-delà de `max` (une entrée peut mentir sur sa taille).
-fn read_entry(zip: &mut zip::ZipArchive<fs::File>, name: &str, max: u64) -> Result<Option<Vec<u8>>, String> {
+fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str, max: u64) -> Result<Option<Vec<u8>>, String> {
     let entry = match zip.by_name(name) {
         Ok(entry) => entry,
         Err(_) => return Ok(None),
@@ -333,9 +559,18 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
     tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
-/// Dossier proposé pour les exports : `Documents/iBox/Home` (créé au premier export).
+/// Dossier proposé pour les exports : `Documents/iBox/Home` (créé au premier export). Sur Android,
+/// celui de la mémoire interne (`/storage/emulated/0/Documents/iBox/Home`), visible depuis un PC
+/// branché en USB et des gestionnaires de fichiers ; le dossier « documents » de Tauri y serait privé.
 #[tauri::command]
 pub fn home_share_folder(app: tauri::AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    let docs = {
+        let _ = &app;
+        let storage = std::env::var("EXTERNAL_STORAGE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/storage/emulated/0".into());
+        PathBuf::from(storage).join("Documents")
+    };
+    #[cfg(not(target_os = "android"))]
     let docs = app.path().document_dir().map_err(|e| e.to_string())?;
     Ok(docs.join("iBox").join("Home").to_string_lossy().into_owned())
 }
@@ -363,12 +598,12 @@ pub async fn home_share_community(app: tauri::AppHandle, id: String, manifest: S
     if id.len() != 36 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') { return Err("Accueil invalide.".into()); }
     if manifest.len() > 256 * 1024 || !serde_json::from_str::<serde_json::Value>(&manifest).is_ok_and(|v| v.is_object()) { return Err("Accueil invalide.".into()); }
     let dir = before_dir(&app)?.join("community");
-    let art_dir = art_dir(&app);
     blocking(move || {
+        // images, fond et étagères joints par l'auteur (iNetbox 0.26.0) ; sans eux, l'accueil arrive nu
+        let files = crate::inetbox::share_files(&id).ok().flatten();
         // un seul accueil reçu gardé à la fois : le dossier ne grossit pas
         let _ = fs::remove_dir_all(&dir);
-        let files = Attached { wallpaper: None, shelf: None, music: None };
-        write_archive(&dir, &id, &manifest, &art_dir, &[], files, None).map(|p| p.to_string_lossy().into_owned())
+        write_community(&dir, &id, &manifest, files.as_deref()).map(|p| p.to_string_lossy().into_owned())
     })
     .await
 }
@@ -672,6 +907,71 @@ mod tests {
 
     fn source(id: i64, kinds: &[&str]) -> ArtSource {
         ArtSource { id, kinds: kinds.iter().map(|k| k.to_string()).collect() }
+    }
+
+    #[test]
+    fn accueil_du_mur_avec_ses_images() {
+        let tmp = tempfile::tempdir().unwrap();
+        let art = tmp.path().join("art");
+        fs::create_dir_all(&art).unwrap();
+        fs::write(art.join("5-icon"), GIF).unwrap();
+        fs::write(art.join("7-logo"), b"pas une image").unwrap();
+        let fond = tmp.path().join("fond.png");
+        fs::write(&fond, PNG).unwrap();
+        let tuile: &[u8] = GIF;
+        let items = wall_items(&art, &[source(5, &["icon"]), source(7, &["logo"])], Some(fond.clone()), None, vec![("zelda".into(), Source::Bytes(tuile)), ("../x".into(), Source::Bytes(tuile))]);
+        let files = wall_zip(&items).unwrap().expect("des images à joindre");
+        assert!(files.starts_with(b"PK\x03\x04"));
+        assert!(wall_zip(&wall_items(&art, &[source(9, &["hero"])], None, None, vec![])).unwrap().is_none(), "rien à joindre");
+
+        // à la réception : le GIF et le fond arrivent tels quels, rien d'autre n'entre
+        let manifest = r#"{"format":1,"tiles":[{"id":"zelda","config":{"visual":"image","imageFile":true}},{"id":"mario","config":{"imageFile":true}}]}"#;
+        let dest = write_community(&tmp.path().join("recu"), "08c285ac-e055-49bc-a2de-02ff7a3864e2", manifest, Some(&files)).unwrap();
+        let file = read_archive(&dest).unwrap();
+        // l'image de la case Jeu revient dans la description ; sans image jointe, la marque disparaît
+        let home: serde_json::Value = serde_json::from_str(&file.manifest).unwrap();
+        assert!(home["tiles"][0]["config"]["image"].as_str().unwrap().starts_with("data:image/gif;base64,"));
+        assert!(home["tiles"][0]["config"].get("imageFile").is_none());
+        assert!(home["tiles"][1]["config"].get("image").is_none());
+        assert!(home["tiles"][1]["config"].get("imageFile").is_none());
+        assert!(file.wallpaper);
+        assert!(!file.shelf);
+        let back = tmp.path().join("ici");
+        let got = extract(&dest, &back, &[ArtTarget { key: 5, id: 42, kinds: None }], true, false, false).unwrap();
+        assert_eq!(got.art, vec!["42-icon".to_string()]);
+        assert_eq!(fs::read(back.join("42-icon")).unwrap(), GIF);
+        assert_eq!(got.wallpaper.as_deref(), Some(PNG));
+        // zip absent ou abîmé : l'accueil arrive sans ses images
+        let nu = write_community(&tmp.path().join("nu"), "x", r#"{"format":1}"#, Some(b"PK pas un zip")).unwrap();
+        assert!(!read_archive(&nu).unwrap().wallpaper);
+    }
+
+    #[test]
+    fn bilan_de_ce_qui_ne_part_pas() {
+        let tmp = tempfile::tempdir().unwrap();
+        let art = tmp.path().join("art");
+        fs::create_dir_all(&art).unwrap();
+        fs::write(art.join("5-icon"), GIF).unwrap();
+        let lourd = WALL_FILES_BUDGET - 1000;
+        let items = wall_items(&art, &[source(5, &["icon"]), source(6, &["logo"])], None, None, vec![
+            ("a".into(), Source::Size(lourd)),
+            ("b".into(), Source::Size(5000)),
+            ("c".into(), Source::Size(TILE_IMAGE_MAX + 1)),
+        ]);
+        let (kept, report) = plan_wall(&items);
+        // l'image absente du disque (6-logo) n'est pas signalée ; « a » et « c » dépassent la limite d'une image de case
+        assert_eq!(kept.len(), 2);
+        assert_eq!(report, WallReport { art: 0, wallpaper: false, shelf: false, tiles: vec!["a".into(), "c".into()] });
+    }
+
+    #[test]
+    fn noms_permis_dans_le_zip_du_mur() {
+        assert!(wall_entry("art/12-icon").is_some());
+        assert!(wall_entry("wallpaper").is_some());
+        assert!(wall_entry("shelf").is_some());
+        for nom in ["art/../x-icon", "art/12-cover", "art/-icon", "home.json", "music.mp3", "art/1a-logo", "games.json"] {
+            assert!(wall_entry(nom).is_none(), "{nom}");
+        }
     }
 
     #[test]

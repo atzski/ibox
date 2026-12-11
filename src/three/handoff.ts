@@ -33,6 +33,8 @@ interface FlightState {
   landed: boolean;
   /** Vol retour : de la fiche vers sa place sur l'étagère. */
   back: boolean;
+  /** Départ du vol (`performance.now`) : un vol jamais posé n'est plus « en cours » après `STALE_MS`. */
+  at: number;
 }
 
 export const useFlight = create<FlightState>(() => ({
@@ -43,16 +45,41 @@ export const useFlight = create<FlightState>(() => ({
   viewerReady: false,
   landed: false,
   back: false,
+  at: 0,
 }));
 
-export function startFlight(game: Game, spec: CaseSpec, from: ScreenPose, back = false): void {
-  useFlight.setState({ game, spec, from, to: null, viewerReady: false, landed: false, back });
+/**
+ * Couches de vol montées dans cette page (`FlightLayer`, montée par `App`). L'écran du bas
+ * (`?screen=second`, deux écrans) n'en a pas : la fiche s'ouvre en haut. Un vol lancé là ne se posait
+ * jamais ; la jaquette de la case restait cachée (« le jeu disparaît de l'accueil », 10/12/2026).
+ */
+let hosts = 0;
+export function holdFlightHost(): () => void {
+  hosts++;
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    hosts--;
+  };
 }
+
+/** Au-delà, un vol jamais posé est abandonné : le boîtier revient à sa place (filet de sécurité). */
+export const STALE_MS = 4000;
+
+/** Lance le vol ; faux (rien ne part) quand aucune couche ne peut le porter dans cette page. */
+export function startFlight(game: Game, spec: CaseSpec, from: ScreenPose, back = false): boolean {
+  if (hosts <= 0) return false;
+  useFlight.setState({ game, spec, from, to: null, viewerReady: false, landed: false, back, at: performance.now() });
+  return true;
+}
+
+const fresh = (f: FlightState) => performance.now() - f.at < STALE_MS;
 
 /** Vol retour en cours vers l'étagère pour ce jeu. */
 export function returnFlightPending(gameId: string): boolean {
   const f = useFlight.getState();
-  return f.back && !!f.game && f.game.id === gameId && !f.landed;
+  return f.back && !!f.game && f.game.id === gameId && !f.landed && fresh(f);
 }
 
 // ——— Dernière pose du boîtier dans la visionneuse (point de départ du vol retour) ———
@@ -73,7 +100,7 @@ export function takeViewerPose(gameId: string): ScreenPose | null {
 /** Vol en cours pour ce jeu (boîtier pas encore posé dans la visionneuse). */
 export function flightPending(gameId: string): boolean {
   const f = useFlight.getState();
-  return !!f.game && f.game.id === gameId && !f.landed;
+  return !!f.game && f.game.id === gameId && !f.landed && fresh(f);
 }
 
 export function setFlightTarget(to: ScreenPose): void {

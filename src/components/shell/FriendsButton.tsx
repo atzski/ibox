@@ -6,10 +6,12 @@ import { useMediaUrl } from "@/art/useMediaUrl";
 import { CoverImage } from "@/components/game/CoverImage";
 import type { Game } from "@/domain/types";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { listenBarPanel } from "@/input/barPanels";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { useSettings } from "@/services/settings";
 import { playPackJingle, stopPackJingle } from "@/services/themePack";
+import { usePlatform } from "@/services/platform";
 import { Avatar } from "@/components/profile/Avatar";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
@@ -24,13 +26,20 @@ import { getPlatform } from "@/domain/platforms";
 import { PresencePicker, StatusDot, STATUS_COLOR, friendState } from "@/components/social/Presence";
 import { sound } from "@/services/sound";
 import { ActivityView, ChatView, GamesShareTile, ProfileView } from "@/components/social/FriendViews";
+import { AskToJoin } from "@/components/netplay/AskToJoin";
+import { isTauri } from "@/services/native";
 import { GroupAvatar, GroupChatView, GroupRow, NewGroupView } from "@/components/social/GroupViews";
 import { useGroups } from "@/services/groups";
 import type { FriendsTarget } from "@/services/social";
+import { FloatTabs } from "@/components/community/FloatTabs";
 
-type View = "list" | "add" | "requests" | "activity" | "chat" | "profile" | "newGroup" | "group";
+type View = "list" | "add" | "requests" | "activity" | "chat" | "profile" | "newGroup" | "group" | "me";
 
-const NO_FRIENDS: InetFriend[] = [];
+/** Vues rangées en onglets flottants sous le titre, sur toutes les plateformes (docs/ANDROID.md §53). */
+const TAB_VIEWS: readonly View[] = ["list", "add", "requests", "activity", "newGroup"];
+
+/** Événement de `window` : ouvre le panneau des amis, ou le referme s'il est ouvert. */
+export const TOGGLE_FRIENDS = "ibox:toggle-friends";
 
 /** Pastille « Amis » de la barre du haut et son panneau latéral. */
 export function FriendsButton() {
@@ -39,11 +48,9 @@ export function FriendsButton() {
   const bell = useRef<HTMLButtonElement>(null);
   const incoming = useInetbox((s) => s.invitations.filter((i) => !i.outgoing).length + s.unread.reduce((n, u) => n + u.unread, 0));
   const onlineCount = useInetbox((s) => (s.status === "online" ? s.friends.filter((f) => f.status !== "offline").length : 0));
-  // aperçu : les visages des amis (en ligne d'abord, puis favoris), le reste en « +N »
-  const friends = useInetbox((s) => (s.status === "online" ? s.friends : NO_FRIENDS));
-  const ranked = [...friends].sort((a, b) => Number(b.status !== "offline") - Number(a.status !== "offline") || Number(!!b.favorite) - Number(!!a.favorite));
-  const shown = ranked.slice(0, 4);
-  const extra = ranked.length - shown.length;
+  // atzski (10/12) : partout, le logo Amis seul. Plus de visages ni de « +N » ni de nombre dans la
+  // barre (ils se chevauchaient avec les touches voisines quand la fenêtre rétrécit). Une invitation
+  // ou un message en attente : une petite pastille, sans chiffre (le nombre reste dans le nom lu)
 
   // « Social » dans le menu de l'icône de notification
   useEffect(() => {
@@ -51,9 +58,23 @@ export function FriendsButton() {
       setTarget((e as CustomEvent<FriendsTarget | undefined>).detail ?? null);
       setOpen(true);
     };
+    // case « Amis » du menu à deux écrans : un second toucher referme le panneau (docs/ANDROID.md §47)
+    const onToggle = () => {
+      setTarget(null);
+      setOpen((o) => !o);
+    };
     window.addEventListener("ibox:open-friends", onOpen);
-    return () => window.removeEventListener("ibox:open-friends", onOpen);
+    window.addEventListener(TOGGLE_FRIENDS, onToggle);
+    return () => {
+      window.removeEventListener("ibox:open-friends", onOpen);
+      window.removeEventListener(TOGGLE_FRIENDS, onToggle);
+    };
   }, []);
+
+  // Select maintenu (manette) : comme un clic sur la touche Amis, sans monter dans la barre
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => listenBarPanel("friends", () => bell.current, () => openRef.current, () => bell.current?.click()), []);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -77,36 +98,11 @@ export function FriendsButton() {
           if (!open) setTarget(null);
           setOpen((v) => !v);
         }}
-        className={`ibox-focusable ibox-key relative flex h-[3.125rem] items-center justify-center gap-2 ${shown.length ? (extra > 0 ? "pr-1.5 pl-3.5" : "px-1.5") : "w-[3.125rem]"}`}
+        className="ibox-bar-friends ibox-focusable ibox-key relative grid h-[3.125rem] w-[3.125rem] place-items-center"
       >
-        {shown.length > 0 ? (
-          <>
-            {extra > 0 && <span className="font-display text-[1.05rem] font-bold text-ink tabular-nums">+{extra}</span>}
-            {/* visages opaques cerclés : qu'ils se recouvrent un peu sans se mélanger */}
-            <span className="flex items-center">
-              {shown.map((f, i) => (
-                <span
-                  key={f.id}
-                  className="relative isolate shrink-0 rounded-full bg-[var(--ibox-white)] ring-[2.5px] ring-[var(--ibox-white)]"
-                  style={{ marginLeft: i ? -7 : 0, zIndex: shown.length - i }}
-                >
-                  <Avatar size={36} name={f.displayName} choice={f.avatar ?? null} className={f.status === "offline" ? "grayscale-[0.7] brightness-90" : ""} />
-                  {f.status !== "offline" && (
-                    <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full ring-2 ring-[var(--ibox-white)]" style={{ background: STATUS_COLOR[f.status] }} />
-                  )}
-                </span>
-              ))}
-            </span>
-          </>
-        ) : (
-          <>
-            <FriendsGlyph size="2.1rem" />
-          </>
-        )}
+        <FriendsGlyph size="2.1rem" />
         {incoming > 0 && (
-          <span className="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--brand)] px-1 text-[0.68rem] font-black text-[var(--brand-on)] ring-2 ring-[var(--ibox-cream)]">
-            {incoming}
-          </span>
+          <span aria-hidden className="ibox-bar-dot absolute top-[0.2rem] right-[0.2rem] size-[0.7rem] rounded-full bg-[var(--brand)] ring-2 ring-[var(--ibox-cream)]" />
         )}
       </button>
       {createPortal(
@@ -137,6 +133,14 @@ function FriendsDrawer({ onClose, onAccount, target }: { onClose: () => void; on
   const social = useInetbox();
   const connected = social.status === "online";
   const incoming = social.invitations.filter((i) => !i.outgoing);
+  // atzski (10/12 puis 11/12, docs/ANDROID.md §53.2 et §53.5) : partout, la liste d'abord. Les actions
+  // passent en petits logos flottants sous le titre (comme Community), le statut et le compte derrière
+  // ma photo ; ni carte « moi » ni grands boutons au-dessus de la liste. Windows et Steam Deck gardent
+  // en plus la croix de fermeture, pour la souris (Android : Retour ou un toucher hors du panneau)
+  const android = usePlatform((p) => p.android === true);
+  const groupsSupported = useGroups((s) => s.supported);
+  const tabbed = !!social.user && TAB_VIEWS.includes(view);
+  const onlineNow = connected ? social.friends.filter((f) => f.status !== "offline").length : 0;
 
   useEffect(() => {
     void useInetbox.getState().refresh();
@@ -155,7 +159,7 @@ function FriendsDrawer({ onClose, onAccount, target }: { onClose: () => void; on
   // (recréé à chaque nouvelle des amis) et repassait au-dessus des fenêtres ouvertes du panneau
   useBack(() => {
     if (view === "chat" && friend) setView("profile");
-    else if (view === "group" || view === "newGroup") setView("list");
+    else if (view === "group" || view === "newGroup" || view === "me") setView("list");
     else if (view !== "list") setView(view === "profile" ? profileFrom : "list");
     else onClose();
     return true;
@@ -199,9 +203,44 @@ function FriendsDrawer({ onClose, onAccount, target }: { onClose: () => void; on
         animate={{ x: 0, opacity: 1 }}
         exit={{ x: reduced ? 0 : "105%", opacity: reduced ? 0 : 1 }}
         transition={SPRING.snappy}
-        className="ibox-friends-panel absolute top-3 right-3 bottom-3 flex w-[min(27rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-[1.8rem] bg-white shadow-[var(--shadow-slab)]"
+        className="ibox-friends-panel absolute top-2 right-2 bottom-2 flex w-[min(23rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-[1.4rem] bg-white shadow-[var(--shadow-slab)]"
       >
-        <header data-nav-chrome className="flex items-center gap-2 px-5 pt-5 pb-3">
+        {tabbed ? (
+          <>
+            {/* titre, amis en ligne, ma photo (statut et compte) ; puis les onglets flottants */}
+            <header data-nav-chrome className="flex items-center gap-2 px-4 pt-3">
+              <FriendsGlyph size="1.5rem" />
+              <h2 className="font-display text-[1.2rem] leading-none font-semibold text-ink">Amis</h2>
+              {onlineNow > 0 && (
+                <span aria-hidden className="flex items-center gap-1 rounded-full bg-cream-deep px-2 py-0.5 text-[0.72rem] font-extrabold text-ink-soft tabular-nums">
+                  <span className="size-[0.45rem] rounded-full" style={{ background: STATUS_COLOR.online }} />
+                  {onlineNow}
+                </span>
+              )}
+              <MeButton onClick={() => go("me")} />
+              {!android && <RoundIcon small icon="x" label="Fermer" onClick={onClose} />}
+            </header>
+            <div className="px-3 pt-1">
+              <FloatTabs
+                small
+                label="Amis"
+                value={view}
+                onChange={(v) => {
+                  useInetbox.setState({ message: null, error: null });
+                  setView(v);
+                }}
+                options={[
+                  { value: "list", label: "Amis", icon: "friends", tint: "#6FD3AE" },
+                  { value: "add", label: "Ajouter", icon: "plus", tint: "#79C2F7" },
+                  { value: "requests", label: "Invitations", icon: "sparkle", tint: "#FFB08A", count: incoming.length },
+                  ...(social.socialSupported ? [{ value: "activity" as const, label: "Activité", icon: "clock" as const, tint: "#C6A8F5" }] : []),
+                  ...(groupsSupported ? [{ value: "newGroup" as const, label: "Groupe", icon: "chat" as const, tint: "#F49AC1" }] : []),
+                ]}
+              />
+            </div>
+          </>
+        ) : (
+        <header data-nav-chrome className="flex items-center gap-2 px-4 pt-3 pb-2">
           {view !== "list" ? (
             <RoundIcon icon="back" label="Retour" onClick={() => go(view === "chat" && friend ? "profile" : view === "profile" ? profileFrom : "list")} />
           ) : (
@@ -220,13 +259,15 @@ function FriendsDrawer({ onClose, onAccount, target }: { onClose: () => void; on
               <span className="truncate">{friend.displayName}</span>
             </h2>
           ) : (
-            <h2 className="flex-1 font-display text-[1.45rem] font-semibold text-ink">
-              {view === "newGroup" ? "Nouveau groupe" : view === "add" ? "Ajouter un ami" : view === "requests" ? "Invitations" : view === "activity" ? "Activité" : view === "profile" ? "Profil" : "Amis"}
+            <h2 className="flex-1 font-display text-[1.2rem] font-semibold text-ink">
+              {view === "newGroup" ? "Nouveau groupe" : view === "add" ? "Ajouter un ami" : view === "requests" ? "Invitations" : view === "activity" ? "Activité" : view === "profile" ? "Profil" : view === "me" ? "Mon statut" : "Amis"}
             </h2>
           )}
           {social.user && view === "list" && <RoundIcon icon="gear" label="Mon compte iNetbox" onClick={onAccount} />}
-          <RoundIcon icon="x" label="Fermer" onClick={onClose} />
+          {/* Android : Retour (B) ou un toucher hors du panneau le referment */}
+          {!android && <RoundIcon icon="x" label="Fermer" onClick={onClose} />}
         </header>
+        )}
 
         {!social.user ? (
           <SignedOut onJoin={onAccount} />
@@ -241,16 +282,16 @@ function FriendsDrawer({ onClose, onAccount, target }: { onClose: () => void; on
               className="flex min-h-0 flex-1 flex-col"
             >
               {(view === "list" || (view === "chat" && !friend) || (view === "group" && !group)) && (
-                <ListView connected={connected} incoming={incoming.length} onAdd={() => go("add")} onRequests={() => go("requests")}
-                  onActivity={() => go("activity")} onProfile={(id) => go("profile", id)} onChat={(id) => go("chat", id)}
-                  onNewGroup={() => go("newGroup")} onGroup={(id) => go("group", id)} />
+                <ListView connected={connected} onAdd={() => go("add")} onProfile={(id) => go("profile", id)} onChat={(id) => go("chat", id)}
+                  onGroup={(id) => go("group", id)} />
               )}
               {view === "newGroup" && <NewGroupView onCreated={(id) => go("group", id)} />}
               {view === "group" && group && <GroupChatView key={group.id} group={group} onLeft={() => go("list")} />}
               {view === "add" && <AddView onProfile={(id) => go("profile", id)} />}
               {view === "requests" && <RequestsView onProfile={(id) => go("profile", id)} />}
               {view === "activity" && <ActivityView />}
-              {view === "profile" && friendId && (friend || invitation?.publicProfile) && <ProfileView key={`${friendId}-${!!friend}`} id={friendId} friend={friend} onChat={() => go("chat")} />}
+              {view === "me" && <MeView onAccount={onAccount} />}
+              {view === "profile" && friendId && (friend || invitation?.publicProfile) && <ProfileView key={`${friendId}-${!!friend}`} id={friendId} friend={friend} onChat={() => go("chat")} onLeave={onClose} />}
               {view === "profile" && !friend && !invitation?.publicProfile && <p className="px-5 py-4 text-sm text-ink-soft">Ce profil est privé ou indisponible.</p>}
               {view === "chat" && friend && <ChatView friend={friend} />}
             </motion.div>
@@ -271,68 +312,29 @@ function FriendsDrawer({ onClose, onAccount, target }: { onClose: () => void; on
 
 // ——— Vues ———
 
-function ListView({ connected, incoming, onAdd, onRequests, onActivity, onProfile, onChat, onNewGroup, onGroup }: {
-  connected: boolean; incoming: number; onAdd: () => void; onRequests: () => void; onActivity: () => void; onProfile: (id: string) => void; onChat: (id: string) => void;
-  onNewGroup: () => void; onGroup: (id: string) => void;
+function ListView({ connected, onAdd, onProfile, onChat, onGroup }: {
+  connected: boolean; onAdd: () => void; onProfile: (id: string) => void; onChat: (id: string) => void; onGroup: (id: string) => void;
 }) {
   const groups = useGroups((s) => s.groups);
-  const groupsSupported = useGroups((s) => s.supported);
   const social = useInetbox();
-  const avatar = useSettings((s) => s.profileAvatar);
-  const me = social.user!;
   const sorted = [...social.friends].sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite));
   const favorites = sorted.filter((f) => f.favorite);
   const rest = sorted.filter((f) => !f.favorite);
   const online = connected ? rest.filter((f) => f.status !== "offline") : [];
   const offline = connected ? rest.filter((f) => f.status === "offline") : rest;
+  // la manette arrive sur le premier ami (plus de bouton « Ajouter » au-dessus)
+  const first = groups.length ? null : (favorites[0] ?? online[0] ?? offline[0])?.id;
   const row = (f: InetFriend) => (
-    <FriendRow key={f.id} friend={f} connected={connected} open={opened === f.id} onToggle={() => setOpened(opened === f.id ? null : f.id)}
+    <FriendRow key={f.id} friend={f} autoFocus={f.id === first} connected={connected} open={opened === f.id} onToggle={() => setOpened(opened === f.id ? null : f.id)}
       onProfile={() => onProfile(f.id)} onChat={() => onChat(f.id)} />
   );
   const [opened, setOpened] = useState<string | null>(null);
-  const dnd = useSettings((s) => !!s.doNotDisturb);
-  const visible = connected && me.privacy.shareOnline;
 
   return (
     <>
-      {/* moi : statut en un geste */}
-      <div className="relative isolate mx-4 overflow-hidden rounded-[1.6rem] bg-cream-deep p-4">
-        <MyScenery />
-        <div className="flex items-center gap-3.5">
-          <span className="relative shrink-0 rounded-full bg-white p-[3px]">
-            <Avatar size={58} name={me.displayName} choice={avatar} />
-            <StatusDot size={16} color={!visible ? STATUS_COLOR.offline : dnd ? STATUS_COLOR.dnd : STATUS_COLOR.online} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div data-no-i18n className="truncate font-display text-[1.3rem] leading-tight text-ink">{me.displayName}</div>
-            <div data-no-i18n className="truncate text-[0.74rem] font-bold text-ink-faint">@{me.username}</div>
-            <div className="mt-0.5 inline-flex items-center gap-1.5 rounded-full bg-white px-2 py-0.5 text-[0.72rem] font-extrabold text-ink-soft">
-              <span className="size-2 rounded-full" style={{ background: !visible ? STATUS_COLOR.offline : dnd ? STATUS_COLOR.dnd : STATUS_COLOR.online }} />
-              {!visible ? "Invisible pour vos amis" : dnd ? "En ligne · ne pas déranger" : "En ligne · visible par vos amis"}
-            </div>
-          </div>
-        </div>
-        <MyGame />
-        <div className="mt-3 rounded-[1.3rem] bg-white p-2">
-          <PresencePicker wide />
-          {/* partie en cours et bibliothèque : un seul réglage « Mes jeux » */}
-          <div className="mt-2 grid">
-            <GamesShareTile />
-          </div>
-        </div>
-      </div>
-
-      {/* raccourcis, façon menu de console : grands boutons ronds */}
-      <div data-nav-group="friends-actions" className={`mx-4 mt-3 grid gap-1 rounded-[1.4rem] bg-cream-deep/60 px-2 py-2.5 ${["grid-cols-2", "grid-cols-3", "grid-cols-4"][(social.socialSupported ? 1 : 0) + (groupsSupported ? 1 : 0)]}`}>
-        <BigAction icon="plus" label="Ajouter" onClick={onAdd} autoFocus />
-        <BigAction icon="sparkle" label="Invitations" badge={incoming} onClick={onRequests} />
-        {social.socialSupported && <BigAction icon="clock" label="Activité" onClick={onActivity} />}
-        {groupsSupported && <BigAction icon="chat" label="Groupe" onClick={onNewGroup} />}
-      </div>
-
       {social.gameInvites.length > 0 && <GameInvites invites={social.gameInvites} />}
 
-      <div data-nav-group="friends-list" className="mt-4 min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+      <div data-nav-group="friends-list" className="mt-1 min-h-0 flex-1 scroll-py-[2.6rem] overflow-y-auto overscroll-contain px-2.5 pb-3">
         {social.friends.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center py-8 text-center">
             <div className="flex -space-x-3">
@@ -364,8 +366,70 @@ function ListView({ connected, incoming, onAdd, onRequests, onActivity, onProfil
   );
 }
 
-function FriendRow({ friend, connected, open, onToggle, onProfile, onChat }: {
-  friend: InetFriend; connected: boolean; open: boolean; onToggle: () => void; onProfile: () => void; onChat: () => void;
+/** Moi : photo, statut en un geste, jeu en cours, partage de mes jeux. */
+function MeCard({ connected }: { connected: boolean }) {
+  const me = useInetbox((s) => s.user)!;
+  const avatar = useSettings((s) => s.profileAvatar);
+  const dnd = useSettings((s) => !!s.doNotDisturb);
+  const visible = connected && me.privacy.shareOnline;
+  return (
+    <div className="relative isolate mx-3 overflow-hidden rounded-[1.3rem] bg-cream-deep p-3">
+      <MyScenery />
+      <div className="flex items-center gap-3">
+        <span className="relative shrink-0 rounded-full bg-white p-[3px]">
+          <Avatar size={44} fluid name={me.displayName} choice={avatar} />
+          <StatusDot size={16} color={!visible ? STATUS_COLOR.offline : dnd ? STATUS_COLOR.dnd : STATUS_COLOR.online} />
+        </span>
+        {/* l'état se lit au choix du statut juste dessous, pas de phrase en plus */}
+        <div className="min-w-0 flex-1">
+          <div data-no-i18n className="truncate font-display text-[1.3rem] leading-tight text-ink">{me.displayName}</div>
+          <div data-no-i18n className="truncate text-[0.74rem] font-bold text-ink-faint">@{me.username}</div>
+        </div>
+      </div>
+      <MyGame />
+      <div className="mt-2.5 rounded-[1.3rem] bg-white p-1.5">
+        <PresencePicker wide small />
+        {/* partie en cours et bibliothèque : un seul réglage « Mes jeux » */}
+        <div className="mt-2 grid">
+          <GamesShareTile />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Ma photo en haut du panneau, avec la pastille de mon statut ; ouvre « Mon statut ». */
+function MeButton({ onClick }: { onClick: () => void }) {
+  const me = useInetbox((s) => s.user);
+  const avatar = useSettings((s) => s.profileAvatar);
+  const dnd = useSettings((s) => !!s.doNotDisturb);
+  const connected = useInetbox((s) => s.status === "online");
+  if (!me) return null;
+  const visible = connected && me.privacy.shareOnline;
+  return (
+    <button data-focusable aria-label="Mon statut" title="Mon statut" onClick={onClick}
+      className="ibox-focusable relative ml-auto shrink-0 rounded-full [--ring-radius:999px]">
+      <Avatar size={30} fluid name={me.displayName} choice={avatar} />
+      <span className="absolute -right-0.5 -bottom-0.5 size-[0.7rem] rounded-full ring-2 ring-white" style={{ background: !visible ? STATUS_COLOR.offline : dnd ? STATUS_COLOR.dnd : STATUS_COLOR.online }} />
+    </button>
+  );
+}
+
+/** Statut, partage de mes jeux et compte, derrière ma photo. */
+function MeView({ onAccount }: { onAccount: () => void }) {
+  const connected = useInetbox((s) => s.status === "online");
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+      <MeCard connected={connected} />
+      <div className="mx-3 mt-2.5 flex">
+        <SmallAction icon="gear" label="Mon compte iNetbox" onClick={onAccount} />
+      </div>
+    </div>
+  );
+}
+
+function FriendRow({ friend, autoFocus = false, connected, open, onToggle, onProfile, onChat }: {
+  friend: InetFriend; autoFocus?: boolean; connected: boolean; open: boolean; onToggle: () => void; onProfile: () => void; onChat: () => void;
 }) {
   const act = useInetbox((s) => s.act);
   const busy = useInetbox((s) => s.busy);
@@ -379,16 +443,17 @@ function FriendRow({ friend, connected, open, onToggle, onProfile, onChat }: {
     <div className={`my-1 rounded-2xl transition-colors ${open ? "bg-cream-deep" : ""}`}>
       <button
         data-focusable
+        data-autofocus={autoFocus || undefined}
         aria-expanded={open}
         onClick={() => {
           sound.play("select");
           onToggle();
         }}
-        className="ibox-focusable relative isolate flex w-full items-center gap-3 overflow-hidden rounded-2xl px-2 py-2 text-left hover:bg-cream-deep/60 [--ring-radius:1rem]"
+        className={`ibox-focusable relative isolate flex w-full items-center overflow-hidden rounded-2xl text-left hover:bg-cream-deep/60 gap-2.5 px-1.5 py-1.5 [--ring-radius:1rem]`}
       >
         {friend.gameTitle && <FriendScenery title={friend.gameTitle} platformId={friend.platformId} />}
         <span className={`relative shrink-0 ${faded ? "opacity-55 grayscale" : ""}`}>
-          <Avatar size={42} name={friend.displayName} choice={friend.avatar ?? null} />
+          <Avatar size={34} fluid name={friend.displayName} choice={friend.avatar ?? null} />
           <StatusDot color={STATUS_COLOR[st.key]} />
         </span>
         <span className="min-w-0 flex-1">
@@ -432,6 +497,9 @@ function FriendRow({ friend, connected, open, onToggle, onProfile, onChat }: {
               <div className="flex flex-wrap gap-2 px-2 pb-2">
                 {social && <SmallAction icon="user" label="Profil" onClick={onProfile} />}
                 {social && <SmallAction icon="sparkle" label="Message" onClick={onChat} />}
+                {!faded && isTauri() && (
+                  <AskToJoin friendId={friend.id}>{(a) => <SmallAction icon={a.icon} label={a.label} disabled={a.disabled} onClick={a.onClick} />}</AskToJoin>
+                )}
                 {!faded && <InviteToPlay friend={friend} />}
                 {social && (
                   <SmallAction icon="star" label={friend.favorite ? "Retirer des favoris" : "Favori"} disabled={busy}
@@ -714,25 +782,6 @@ function Group({ label, count }: { label: string; count: number }) {
   );
 }
 
-function BigAction({ icon, label, onClick, badge = 0, autoFocus }: { icon: IconName; label: string; onClick: () => void; badge?: number; autoFocus?: boolean }) {
-  return (
-    <button
-      data-focusable
-      data-autofocus={autoFocus || undefined}
-      onClick={onClick}
-      className="group ibox-focusable relative flex flex-col items-center gap-1.5 rounded-2xl py-1 text-[0.8rem] font-bold text-ink [--ring-radius:1rem]"
-    >
-      <span className="relative grid size-[3.1rem] place-items-center rounded-full bg-white text-ink shadow-[inset_0_0_0_var(--key-stroke)_var(--key-line-soft),0_4px_0_var(--key-line)] transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-translate-y-0.5">
-        <Icon name={icon} size="1.35rem" />
-        {badge > 0 && (
-          <span className="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--brand)] px-1 text-[0.7rem] font-extrabold text-[var(--brand-on)] ring-2 ring-white">{badge}</span>
-        )}
-      </span>
-      {label}
-    </button>
-  );
-}
-
 function SmallAction({ icon, label, onClick, disabled, danger }: { icon: IconName; label: string; onClick: () => void; disabled?: boolean; danger?: boolean }) {
   return (
     <button
@@ -747,14 +796,14 @@ function SmallAction({ icon, label, onClick, disabled, danger }: { icon: IconNam
   );
 }
 
-function RoundIcon({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }): ReactNode {
+function RoundIcon({ icon, label, onClick, small = false }: { icon: IconName; label: string; onClick: () => void; small?: boolean }): ReactNode {
   return (
     <button
       data-focusable
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="ibox-focusable grid size-10 shrink-0 place-items-center rounded-full bg-cream-deep text-ink [--ring-radius:999px]"
+      className={`ibox-focusable grid shrink-0 place-items-center rounded-full bg-cream-deep text-ink [--ring-radius:999px] ${small ? "size-[1.9rem] text-[0.85rem]" : "size-10"}`}
     >
       <Icon name={icon} size="1.1em" />
     </button>

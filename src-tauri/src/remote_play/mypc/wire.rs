@@ -240,6 +240,9 @@ pub enum Msg {
     CoverData { id: i64, mime: Option<String>, data: Option<String> },
     /// Lancer un jeu (ou le bureau seul) et ouvrir le flux à la taille de l'appareil.
     Play { game: Option<i64>, width: Option<u32>, height: Option<u32>, fps: Option<u32> },
+    /// Remote Play en réseau local (`remote_play::lan`) : demande à rejoindre la partie ouverte de
+    /// l'hôte, avec l'engagement du code (comme `PairCommit`) ; le reste suit l'appairage.
+    Join { watch: bool, commit: String },
     Offer { sdp: String },
     Answer { sdp: String },
     Candidate { line: String },

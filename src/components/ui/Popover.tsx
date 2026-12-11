@@ -13,8 +13,10 @@ import { sound } from "@/services/sound";
  * touche et se retire en douceur. Comme une fenêtre modale : racine de navigation (manette et
  * clavier restent dedans), Retour ou clic à côté la ferme, le focus revient à la touche.
  */
-export function Popover({ anchor, title, onClose, children, width = "26rem" }: {
+export function Popover({ anchor, title, onClose, children, width = "26rem", returnTo }: {
   anchor: RefObject<HTMLElement | null>;
+  /** Élément qui reprend le focus à la fermeture, quand `anchor` n'est qu'un repère de placement (menu Y). */
+  returnTo?: HTMLElement;
   title: string;
   onClose: () => void;
   children: ReactNode;
@@ -62,7 +64,7 @@ export function Popover({ anchor, title, onClose, children, width = "26rem" }: {
   }, [anchor]);
 
   useEffect(() => {
-    const previous = (anchor.current ?? document.activeElement) as HTMLElement | null;
+    const previous = (returnTo ?? anchor.current ?? document.activeElement) as HTMLElement | null;
     sound.play("popup");
     const off = input.onBack(() => {
       requestClose();

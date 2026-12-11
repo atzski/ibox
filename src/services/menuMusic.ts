@@ -11,6 +11,7 @@ import { create } from "zustand";
 import { isTauri } from "./native";
 import { useSettings } from "./settings";
 import { music } from "./music";
+import { usePlatform } from "./platform";
 
 export const AUDIO_EXTENSIONS = ["mp3", "ogg", "oga", "opus", "wav", "flac", "m4a", "aac", "webm"];
 
@@ -54,9 +55,17 @@ export function useMenuMusicRuntime(): void {
 /** Choisit un fichier audio du PC ; renvoie son nom, ou `null` si rien n'a été choisi. */
 export async function pickMenuMusic(): Promise<string | null> {
   if (!isTauri()) return null;
-  const { open } = await import("@tauri-apps/plugin-dialog");
-  const picked = await open({ multiple: false, title: "Choisir la musique des menus", filters: [{ name: "Musique", extensions: AUDIO_EXTENSIONS }] });
-  if (typeof picked !== "string") return null;
+  let picked: string | null;
+  if (usePlatform.getState().android) {
+    // Android : sélecteur d'iBox, qui donne un vrai chemin (le système donnerait une adresse `content://`)
+    const { androidApi } = await import("./android");
+    picked = await androidApi.pickFile({ title: "Choisir la musique des menus", exts: AUDIO_EXTENSIONS });
+  } else {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const chosen = await open({ multiple: false, title: "Choisir la musique des menus", filters: [{ name: "Musique", extensions: AUDIO_EXTENSIONS }] });
+    picked = typeof chosen === "string" ? chosen : null;
+  }
+  if (!picked) return null;
   const { invoke } = await import("@tauri-apps/api/core");
   const s = useSettings.getState();
   const name = await invoke<string>("menu_music_set", { path: picked, previous: s.menuMusic ?? null });

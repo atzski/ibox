@@ -1,0 +1,13 @@
+{
+  "lobbyId": "5b0f3c1e-8a6d-4c2b-9f1e-2d3c4b5a6f70",
+  "hostId": "0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a",
+  "hostName": "Léa",
+  "game": { "platformId": "snes", "title": "Super Bomberman" },
+  "engine": "retroarch",
+  "players": 2,
+  "maxPlayers": 4,
+  "state": "playing",
+  "friendIds": ["0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a"],
+  "member": false,
+  "request": { "id": "3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a", "status": "pending" }
+}

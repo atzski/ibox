@@ -168,7 +168,6 @@ export function RetroBox({
               out={manual.out}
               lift={0.025}
               reduced={reduced}
-              onPress={manual.onPress}
             />
           )}
           <group ref={cartGroup}>

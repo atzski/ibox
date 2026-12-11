@@ -1,9 +1,11 @@
 import { SPRING, TWEEN } from "@/motion/tokens";
 import { motion } from "motion/react";
 import type { Game } from "@/domain/types";
+import { openOptions } from "@/input/options";
+import { favoriteOption } from "./gameOptions";
 import { CoverImage } from "./CoverImage";
 import { Icon } from "@/components/ui/Icon";
-import { useIsFavorite, useLibrary } from "@/services/library";
+import { useIsFavorite } from "@/services/library";
 import { useLauncher } from "@/services/launcher";
 import { useNav } from "@/app/navigation";
 import { sound } from "@/services/sound";
@@ -12,6 +14,7 @@ import { PcCardMeta } from "@/components/pc/PcParts";
 import { usePlatformArt } from "@/services/platformArt";
 import { useSettings } from "@/services/settings";
 import { isInstalled } from "@/services/pc";
+import { tr } from "@/i18n";
 import { memo, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 
 /** Inclinaison légère vers le pointeur (variables CSS lues par `.ibox-tilt`). */
@@ -41,10 +44,11 @@ export const cardEnter = {
 
 /** Nom lu par les lecteurs d'écran : titre, favori, états à signaler. */
 function cardLabel(game: Game, favorite: boolean): string {
-  const flags = [game.missing && "fichier introuvable", game.needsReview && "à vérifier", game.duplicate && "doublon"]
-    .filter(Boolean)
-    .join(", ");
-  return `${game.title}${favorite ? ", favori" : ""}${flags ? `, ${flags}` : ""}`;
+  // chaque état traduit à part : le titre du jeu, libre, empêche de traduire la phrase entière
+  const flags = [favorite && "favori", game.missing && "fichier introuvable", game.needsReview && "à vérifier", game.duplicate && "doublon"]
+    .filter((f): f is string => !!f)
+    .map((f) => tr(f));
+  return [game.title, ...flags].join(", ");
 }
 
 function openGame(game: Game): void {
@@ -52,14 +56,13 @@ function openGame(game: Game): void {
   useNav.getState().go({ name: "game", gameId: game.id });
 }
 
-/** X (X / □) : jouer tout de suite ; F (Y / △) : favori — sans ouvrir la fiche. */
-function cardKeyDown(e: ReactKeyboardEvent<HTMLElement>, game: Game, favorite: boolean): void {
+/** X (X / □) : jouer tout de suite ; F (Y / △) : options du jeu (favori…) — sans ouvrir la fiche. */
+export function cardKeyDown(e: ReactKeyboardEvent<HTMLElement>, game: Game, _favorite?: boolean): void {
   const key = e.key.toLowerCase();
   if (key !== "x" && key !== "f") return;
   e.preventDefault();
   if (key === "f") {
-    sound.play(favorite ? "unfavorite" : "favorite");
-    void useLibrary.getState().toggleFavorite(game);
+    openOptions(e.currentTarget, game.title, [favoriteOption(game)]);
     return;
   }
   const { phase, play } = useLauncher.getState();

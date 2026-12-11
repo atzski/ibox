@@ -3,26 +3,26 @@ import { create } from "zustand";
 import { isTauri } from "@/services/native";
 
 /**
- * Raccourcis clavier globaux d'iBox (voir `src-tauri/src/shortcut.rs`) : overlay de capture
+ * Raccourcis clavier globaux d'iBox (voir `src-tauri/src/shortcut.rs`) : menu en jeu
  * et Music in the Box. Écrits comme dans les Paramètres : « Alt+X », « Ctrl+Maj+F9 ».
  */
-export const DEFAULT_KEYS = { capture: "Alt+X", music: "Alt+C" } as const;
+export const DEFAULT_KEYS = { ingame: "Alt+X", music: "Alt+C" } as const;
 
 interface ShortcutsState {
-  capture: string | null;
+  ingame: string | null;
   music: string | null;
-  captureTaken: boolean;
+  ingameTaken: boolean;
   musicTaken: boolean;
 }
 
 /** État réel des raccourcis (une autre application peut avoir pris une combinaison). */
-export const useShortcuts = create<ShortcutsState>(() => ({ capture: null, music: null, captureTaken: false, musicTaken: false }));
+export const useShortcuts = create<ShortcutsState>(() => ({ ingame: null, music: null, ingameTaken: false, musicTaken: false }));
 
 /** Applique les combinaisons (null : désactivé) ; rend l'erreur éventuelle. */
-export async function applyShortcuts(capture: string | null, music: string | null): Promise<string | null> {
+export async function applyShortcuts(ingame: string | null, music: string | null): Promise<string | null> {
   if (!isTauri()) return null;
   try {
-    useShortcuts.setState(await invoke<ShortcutsState>("shortcuts_set", { capture, music }));
+    useShortcuts.setState(await invoke<ShortcutsState>("shortcuts_set", { ingame, music }));
     return null;
   } catch (e) {
     return typeof e === "string" ? e : "Raccourci invalide.";

@@ -3,6 +3,7 @@ import { isTauri } from "./native";
 import { listPlugins, type PluginList } from "./plugins";
 import { music as ambient } from "./music";
 import { music as box, type MusicAction, type MusicState } from "./musicBox";
+import { androidMusic, androidMusicShipped, enableAndroidMusic, openAndroidMusic } from "./musicAndroid";
 
 /**
  * « En cours » dans iBox : ce que joue Music in the Box (YouTube Music ou le lecteur de
@@ -58,6 +59,8 @@ export const useNowPlaying = create<NowPlayingStore>(() => ({
     }
   },
   open: async () => {
+    // Android : fenêtre d'iBox, pas de panneau flottant (docs/ANDROID.md §30)
+    if (androidMusic()) return openAndroidMusic();
     if (!isTauri()) return;
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("music_open").catch(() => undefined);
@@ -73,7 +76,9 @@ export function startNowPlaying(): () => void {
 
   const checkPlugin = async () => {
     checkedAt = Date.now();
-    const enabled = await listPlugins(false).then(musicPluginEnabled, () => false);
+    // Android : pas de plugins, Music in the Box est intégré (docs/ANDROID.md §30), éteint ou non
+    // dans Paramètres › Plugins (§38)
+    const enabled = androidMusicShipped() ? await enableAndroidMusic() : await listPlugins(false).then(musicPluginEnabled, () => false);
     if (!alive) return;
     useNowPlaying.setState({ enabled });
     if (!enabled) apply(null);
@@ -81,7 +86,8 @@ export function startNowPlaying(): () => void {
 
   const tick = async () => {
     // aperçu navigateur : rien à lire ; fenêtre masquée : inutile de réveiller le lecteur
-    if (!alive || reading || !isTauri() || document.visibilityState !== "visible") return;
+    // (Android : on lit aussi pendant une partie, pour l'écran du bas et la notification)
+    if (!alive || reading || !isTauri() || (document.visibilityState !== "visible" && !androidMusic())) return;
     reading = true;
     try {
       if (Date.now() - checkedAt > PLUGIN_CHECK_MS) await checkPlugin();

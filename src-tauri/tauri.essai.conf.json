@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "iBox Essai Android",
+  "identifier": "app.ibox.essai-android",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "iBox - essai Android",
+        "width": 960,
+        "height": 540,
+        "minWidth": 320,
+        "minHeight": 240,
+        "center": false,
+        "backgroundColor": "#0C1017",
+        "fullscreen": false,
+        "visible": false
+      }
+    ],
+    "security": {
+      "capabilities": [
+        "default",
+        {
+          "identifier": "essai",
+          "description": "Version d'essai Android : écran du bas et panneau de la simulation",
+          "windows": ["main", "essai-bas", "essai-panneau"],
+          "permissions": [
+            "core:default",
+            "core:webview:allow-create-webview-window",
+            "core:webview:allow-set-webview-zoom",
+            "core:window:allow-set-size",
+            "core:window:allow-set-position",
+            "core:window:allow-set-title",
+            "core:window:allow-close",
+            "core:window:allow-show",
+            "core:window:allow-set-focus"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": false,
+    "createUpdaterArtifacts": false
+  }
+}

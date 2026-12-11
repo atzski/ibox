@@ -6,9 +6,21 @@
  * plutôt que de modifier chaque composant. Hors couche (@layer) : ces règles passent devant Tailwind.
  */
 
+/* — Taille de base : la mise en page est réglée sur 960×540 (Thor, écrans 1080p à densité 2).
+   Le bureau ne descend jamais sous 14 px ; ici, plus étroit (4:3 800×600, 720p en 640×360), tout
+   rapetisse dans la même proportion au lieu de déborder (barre du haut coupée), sans passer sous
+   10 px. Plus large (tablettes), la formule du bureau reprend (styles/global.css). — */
+html[data-platform="android"] {
+  font-size: calc(
+    max(10px, min(max(14px, 0.62 * var(--vu) + 7px), 1.4583 * var(--vu), 32px)) * var(--ui-scale, 1) * var(--mode-scale, 1)
+  );
+}
+
 /* — Cibles tactiles : au moins 48 × 48 dp, sans changer le dessin — */
-/* zone d'appui invisible centrée sur l'élément (le bouton garde sa taille) */
-html[data-platform="android"] .ibox-focusable:not(.ibox-sweep, .ibox-shimmer, .ibox-shine, .ibox-shine-loop, .ibox-saved-mark)::after {
+/* zone d'appui invisible centrée sur l'élément (le bouton garde sa taille) ; jamais sur une zone qui
+   capte la navigation (étagère 3D, menu de l'écran du haut) : déjà grande, elle recouvrait sa scène
+   3D et les boîtiers ne recevaient plus ni clic ni doigt (docs/ANDROID.md §43.12) */
+html[data-platform="android"] .ibox-focusable:not(.ibox-sweep, .ibox-shimmer, .ibox-shine, .ibox-shine-loop, .ibox-saved-mark, [data-nav-capture="xy"])::after {
   content: "";
   position: absolute;
   top: min(0px, calc((100% - 48px) / 2));
@@ -128,7 +140,7 @@ html[data-platform="android"] [role="dialog"][aria-modal="true"] > div {
   html[data-platform="android"] .ibox-lib-head > [data-nav-group="library-tools"] > label {
     width: auto;
     flex: 1 1 9rem;
-    min-width: 0;
+    min-width: 8rem;
   }
   html[data-platform="android"] .ibox-lib-head + .mt-4 {
     margin-top: 0.5rem;
@@ -163,9 +175,6 @@ html[data-platform="android"] [role="dialog"][aria-modal="true"] > div {
   }
   html[data-platform="android"] .ibox-settings-head h1 {
     font-size: 1.45rem;
-  }
-  html[data-platform="android"] .ibox-settings-head p {
-    font-size: 0.85rem;
   }
 }
 
@@ -269,4 +278,125 @@ html[data-platform="android"] .ibox-pf-filters > button {
 }
 html[data-platform="android"] .ibox-pf-search {
   width: 11rem;
+}
+
+/* — Fluidité et finitions (docs/ANDROID.md §48, docs/design/fluidite-android.md) — */
+
+/* barres de défilement : au doigt et à la manette elles ne servent à rien, et la version d'essai
+   sur PC montrait les barres grises de Windows dans chaque page */
+html[data-platform="android"] * {
+  scrollbar-width: none;
+}
+html[data-platform="android"] *::-webkit-scrollbar {
+  display: none;
+}
+
+/* voile des fenêtres (`ui/Modal`) : sans flou. Un flou plein écran se recalcule à chaque image de
+   ce qui bouge derrière (jaquettes 3D de l'accueil, étagère) : un voile un peu plus dense, même
+   lecture, rien à recalculer */
+html[data-platform="android"] [role="dialog"][aria-modal="true"][class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  /* la nuit, l'encre est claire : un voile d'encre délavait l'écran au lieu de l'assombrir */
+  background-color: light-dark(color-mix(in oklab, var(--ibox-ink) 38%, transparent), rgba(0, 0, 0, 0.58));
+}
+
+/* panneau des notifications : le verre devient plein (même teinte), sans flou d'arrière-plan */
+html[data-platform="android"] [role="dialog"][data-nav-group="notifications"] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: linear-gradient(170deg, #5a4470, #231a2e) !important;
+}
+@media (max-height: 600px) {
+  html[data-platform="android"] [role="dialog"][data-nav-group="notifications"] {
+    width: 22rem;
+  }
+  html[data-platform="android"] [role="dialog"][data-nav-group="notifications"] > .max-h-\[26rem\] {
+    max-height: calc(100vh - 8.5rem);
+  }
+}
+
+/* menu rapide (`shell/QuickMenu`) sur un écran bas : onze destinations en colonne dépassaient
+   l'écran ; elles passent sur deux colonnes resserrées, l'aide des boutons défile à côté */
+@media (max-height: 600px) {
+  html[data-platform="android"] .ibox-quick-menu {
+    /* destinations un peu plus larges : « Personnaliser l'accueil » tient sur une ligne */
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 1rem;
+  }
+  html[data-platform="android"] .ibox-quick-menu > nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 0.3rem;
+  }
+  html[data-platform="android"] .ibox-quick-menu > nav > button {
+    margin-top: 0;
+    gap: 0.5rem;
+    padding: 0.35rem 0.45rem;
+    font-size: 0.94rem;
+    white-space: nowrap;
+  }
+  html[data-platform="android"] .ibox-quick-menu > nav > button > span:first-child {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.75rem;
+  }
+  html[data-platform="android"] .ibox-quick-menu > section > div > div {
+    padding-block: 0.35rem;
+  }
+  /* l'aide des commandes, plus haute que l'écran : elle défile et se fond en bas */
+  html[data-platform="android"] .ibox-quick-controls {
+    min-height: 0;
+    max-height: calc(100dvh - 9rem);
+    overflow-y: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent);
+    padding-bottom: 1.5rem;
+  }
+}
+@media (max-height: 600px) {
+  /* rail plus étroit, à la hauteur de son contenu : plus de grand panneau blanc à moitié vide */
+  html[data-platform="android"] .ibox-settings {
+    grid-template-columns: 13.5rem minmax(0, 1fr);
+    gap: 0.9rem;
+  }
+  html[data-platform="android"] .ibox-settings > nav {
+    align-self: start;
+    max-height: 100%;
+  }
+}
+@media (max-height: 600px) {
+  /* recherche (`extras/QuickSearch`) : la liste prend toute la hauteur que laisse la fenêtre
+     (la moitié de l'écran n'y montrait que quatre résultats) */
+  html[data-platform="android"] [data-nav-group="search-results"].h-\[50vh\] {
+    height: max(50vh, calc(100vh - 17rem));
+  }
+}
+@media (max-height: 600px) {
+  /* écrans vides (aucun jeu, aucun résultat) : tout tient sous la barre d'outils, sans défiler */
+  html[data-platform="android"] .ibox-empty {
+    padding-block: 1.25rem;
+  }
+  html[data-platform="android"] .ibox-empty > :first-child {
+    width: 5.5rem;
+    height: 5.5rem;
+    margin-bottom: 1rem;
+    border-radius: 1.8rem;
+  }
+  html[data-platform="android"] .ibox-empty > h2 {
+    font-size: 1.35rem;
+  }
+  html[data-platform="android"] .ibox-empty > p {
+    font-size: 0.92rem;
+  }
+  html[data-platform="android"] .ibox-empty > .mt-6 {
+    margin-top: 1rem;
+  }
+}
+
+/* mode Console d'office sur Android (services/interactionMode.ts) : la mise en page des petits écrans
+   est déjà taillée pour la manette, pas d'agrandissement en plus */
+html[data-platform="android"][data-mode="console"] {
+  --mode-scale: 1;
 }

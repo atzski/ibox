@@ -1,0 +1,67 @@
+{
+  "v": 1,
+  "version": 3,
+  "source": "FAQ netplay de libretro (docs.libretro.com, Netplay), savestate_features des fichiers libretro-core-info (10/12/2026) et manettes usuelles de chaque console",
+  "default": { "netplay": "ok", "maxPlayers": 2, "cores": [] },
+  "platforms": {
+    "nes": { "netplay": "ok", "maxPlayers": 4, "cores": ["fceumm_libretro", "nestopia_libretro", "mesen_libretro", "quicknes_libretro"] },
+    "snes": { "netplay": "ok", "maxPlayers": 4, "cores": ["snes9x_libretro", "snes9x2010_libretro", "mednafen_supafaust_libretro", "bsnes_libretro"] },
+    "megadrive": { "netplay": "ok", "maxPlayers": 4, "cores": ["genesis_plus_gx_libretro", "picodrive_libretro", "genesis_plus_gx_wide_libretro"] },
+    "mastersystem": { "netplay": "ok", "maxPlayers": 2, "cores": ["genesis_plus_gx_libretro", "picodrive_libretro", "gearsystem_libretro"] },
+    "gamegear": { "netplay": "ok", "maxPlayers": 2, "cores": ["genesis_plus_gx_libretro", "gearsystem_libretro"] },
+    "atari2600": { "netplay": "ok", "maxPlayers": 2, "cores": ["stella_libretro", "stella2023_libretro"] },
+    "pcengine": { "netplay": "ok", "maxPlayers": 4, "cores": ["mednafen_pce_fast_libretro", "mednafen_pce_libretro", "mednafen_supergrafx_libretro", "geargrafx_libretro"] },
+    "arcade": { "netplay": "ok", "maxPlayers": 4, "cores": ["fbneo_libretro", "mame_libretro", "mame2003_plus_libretro"] },
+    "neogeo": { "netplay": "ok", "maxPlayers": 2, "cores": ["fbneo_libretro", "fbneo_neogeo_libretro", "geolith_libretro"] },
+    "n64": { "netplay": "discouraged", "maxPlayers": 4, "cores": ["mupen64plus_next_libretro", "parallel_n64_libretro"], "note": "Cœur exigeant : il faut deux machines rapides et une connexion stable." },
+    "ps1": { "netplay": "discouraged", "maxPlayers": 2, "cores": ["pcsx_rearmed_libretro", "mednafen_psx_hw_libretro", "mednafen_psx_libretro", "swanstation_libretro"], "note": "Cœur exigeant : il faut deux machines rapides et une connexion stable." },
+    "saturn": { "netplay": "discouraged", "maxPlayers": 2, "cores": ["mednafen_saturn_libretro"], "note": "Cœur exigeant : il faut deux machines rapides et une connexion stable." },
+    "dreamcast": { "netplay": "discouraged", "maxPlayers": 4, "cores": ["flycast_libretro"], "note": "Cœur exigeant : il faut deux machines rapides et une connexion stable." },
+    "gb": { "netplay": "ok", "maxPlayers": 2, "cores": ["tgbdual_libretro", "sameboy_libretro", "DoubleCherryGB_libretro"], "note": "Câble link : le cœur relie deux Game Boy qui lancent le même jeu (échanges et combats)." },
+    "gbc": { "netplay": "ok", "maxPlayers": 2, "cores": ["tgbdual_libretro", "sameboy_libretro", "DoubleCherryGB_libretro"], "note": "Câble link : le cœur relie deux Game Boy qui lancent le même jeu (échanges et combats)." },
+    "gba": { "netplay": "unsupported", "maxPlayers": 2, "cores": [], "note": "Le câble link de la Game Boy Advance n'est pas émulé en ligne." },
+    "ds": { "netplay": "unsupported", "maxPlayers": 2, "cores": [], "note": "Le jeu en ligne DS passe par melonDS (réseau local simulé)." },
+    "jaguar": { "netplay": "discouraged", "maxPlayers": 2, "cores": ["virtualjaguar_libretro"], "note": "Cœur exigeant : il faut deux machines rapides et une connexion stable." },
+    "psp": { "netplay": "unsupported", "maxPlayers": 2, "cores": [], "note": "Le jeu en ligne PSP passe par PPSSPP (mode ad hoc)." },
+    "ps2": { "netplay": "unsupported", "maxPlayers": 2, "cores": [], "note": "Le cœur PCSX2 ne prend pas en charge le netplay de RetroArch." },
+    "gamecube": { "netplay": "unsupported", "maxPlayers": 4, "cores": [], "note": "Le cœur Dolphin ne prend pas en charge le netplay de RetroArch." },
+    "wii": { "netplay": "unsupported", "maxPlayers": 4, "cores": [], "note": "Le cœur Dolphin ne prend pas en charge le netplay de RetroArch." },
+    "3ds": { "netplay": "unsupported", "maxPlayers": 2, "cores": [], "note": "Le jeu en ligne 3DS passe par Azahar (salles de jeu local)." },
+    "xbox": { "netplay": "unsupported", "maxPlayers": 2, "cores": [], "note": "Le jeu en ligne Xbox passe par xemu (System Link)." },
+    "switch": { "netplay": "unsupported", "maxPlayers": 2, "cores": [], "note": "Le jeu en ligne Switch passe par Eden (jeu local sans fil)." }
+  },
+  "engines": {
+    "flycast": {
+      "dreamcast": { "netplay": "ok", "maxPlayers": 2, "cores": [], "note": "GGPO de Flycast : deux joueurs ; Flycast vérifie le jeu et la mémoire des deux côtés." },
+      "arcade": { "netplay": "ok", "maxPlayers": 2, "cores": [], "note": "GGPO de Flycast (Naomi, Atomiswave) : deux joueurs." }
+    },
+    "xemu": {
+      "xbox": { "netplay": "ok", "maxPlayers": 16, "cores": [], "note": "System Link : choisissez le mode System Link (ou LAN) dans le jeu." }
+    },
+    "azahar": {
+      "3ds": { "netplay": "ok", "maxPlayers": 8, "cores": [], "note": "Jeu local sans fil : chacun entre dans la salle depuis Azahar, puis ouvre le mode local du jeu." }
+    },
+    "eden": {
+      "switch": { "netplay": "discouraged", "maxPlayers": 8, "cores": [], "note": "Jeu local sans fil de la Switch : machine puissante et même mise à jour du jeu chez tous." }
+    },
+    "melonds": {
+      "ds": { "netplay": "discouraged", "maxPlayers": 8, "cores": [], "note": "Réseau local de melonDS, encore expérimental : des coupures sont possibles." }
+    }
+  },
+  "dolphin": {
+    "gamecube": { "netplay": "ok", "maxPlayers": 4, "cores": [] },
+    "wii": { "netplay": "discouraged", "maxPlayers": 4, "cores": [], "note": "Le jeu en ligne Wii de Dolphin est expérimental : Wiimotes émulées seulement, des décalages sont possibles." }
+  },
+  "ppsspp": {
+    "psp": { "netplay": "ok", "maxPlayers": 4, "cores": [], "note": "Mode ad hoc de la PSP : chacun ouvre le menu multijoueur local du jeu." }
+  },
+  "dolphinLan": {
+    "GM4": { "title": "Mario Kart: Double Dash!!", "maxPlayers": 8 },
+    "GKY": { "title": "Kirby Air Ride", "maxPlayers": 4 },
+    "GTE": { "title": "1080° Avalanche", "maxPlayers": 4 }
+  },
+  "games": {
+    "3E5055B6": { "title": "Mario Kart 64 (USA)", "maxPlayers": 4 },
+    "DCBC50D1": { "title": "GoldenEye 007 (USA)", "maxPlayers": 4 }
+  }
+}

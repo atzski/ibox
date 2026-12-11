@@ -86,3 +86,26 @@
 .ibox-game-tools > [data-hue="orange"] { --hue: var(--tone-orange); --hue-ink: var(--tone-orange-ink); }
 .ibox-game-tools > [data-hue="pink"] { --hue: var(--tone-pink); --hue-ink: var(--tone-pink-ink); }
 .ibox-game-tools > [data-hue="green"] { --hue: var(--tone-green); --hue-ink: var(--tone-green-ink); }
+
+/* Fenêtre « Plus » de la fiche : grandes touches, même teinte douce que la rangée (1.0.65). */
+.ibox-game-tools-grid > button {
+  --hue: var(--color-ink-soft);
+  --hue-ink: var(--color-ink);
+  background: light-dark(color-mix(in oklch, var(--hue) 12%, var(--ibox-white)), color-mix(in oklch, var(--hue) 24%, var(--ibox-white)));
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--hue) 28%, transparent);
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+.ibox-game-tools-grid > button > span:first-child {
+  background: color-mix(in oklch, var(--hue) 22%, var(--ibox-white));
+  color: var(--hue-ink);
+}
+@media (hover: hover) {
+  .ibox-game-tools-grid > button:hover:not(:disabled, :active) {
+    background: light-dark(color-mix(in oklch, var(--hue) 20%, var(--ibox-white)), color-mix(in oklch, var(--hue) 32%, var(--ibox-white)));
+  }
+}
+.ibox-game-tools-grid > [data-hue="blue"] { --hue: var(--tone-blue); --hue-ink: var(--tone-blue-ink); }
+.ibox-game-tools-grid > [data-hue="teal"] { --hue: var(--tone-teal); --hue-ink: var(--tone-teal-ink); }
+.ibox-game-tools-grid > [data-hue="orange"] { --hue: var(--tone-orange); --hue-ink: var(--tone-orange-ink); }
+.ibox-game-tools-grid > [data-hue="pink"] { --hue: var(--tone-pink); --hue-ink: var(--tone-pink-ink); }
+.ibox-game-tools-grid > [data-hue="green"] { --hue: var(--tone-green); --hue-ink: var(--tone-green-ink); }

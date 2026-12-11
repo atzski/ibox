@@ -33,3 +33,18 @@ describe("réglages v7 (refonte des Paramètres)", () => {
     expect(p).toEqual({ theme: "dark" });
   });
 });
+
+describe("v9 : menu d'iBox en bas", () => {
+  it("l'ancienne fiche par défaut cède la place au menu, les raccourcis restent", async () => {
+    const { secondMenuToNav } = await import("./settings");
+    const fiche: Record<string, unknown> = { secondScreen: { enabled: true, menu: "game" } };
+    secondMenuToNav(fiche);
+    expect(fiche.secondScreen).toEqual({ enabled: true, menu: "nav" });
+    const raccourcis: Record<string, unknown> = { secondScreen: { menu: "shortcuts" } };
+    secondMenuToNav(raccourcis);
+    expect(raccourcis.secondScreen).toEqual({ menu: "shortcuts" });
+    const rien: Record<string, unknown> = {};
+    secondMenuToNav(rien);
+    expect(rien).toEqual({});
+  });
+});

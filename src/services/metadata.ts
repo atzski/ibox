@@ -1,16 +1,17 @@
 import { byteUnits, defaultLang, uiLocale } from "@/i18n";
 import { isTauri } from "./native";
 import { useSettings, type Region } from "./settings";
+import { usePlatform } from "./platform";
 
 /**
  * Commandes natives des métadonnées et jaquettes (Rust › metadata::commands).
  * Les clés API ne transitent qu'à l'enregistrement : l'interface ne les relit jamais.
  */
 export type MediaKind = "front" | "back" | "spine" | "full" | "disc" | "logo" | "title" | "screenshot" | "hero";
-export type ProviderId = "libretro" | "steamgriddb" | "gametdb" | "libretro-db" | "launchbox";
+export type ProviderId = "libretro" | "steamgriddb" | "gametdb" | "libretro-db" | "launchbox" | "screenscraper";
 
 /** Sources ajoutées après coup : actives tant que l'utilisateur ne les a pas coupées. */
-const NEW_PROVIDERS: Partial<Record<ProviderId, boolean>> = { launchbox: true };
+const NEW_PROVIDERS: Partial<Record<ProviderId, boolean>> = { launchbox: true, screenscraper: true };
 
 export interface MediaRef {
   kind: MediaKind;
@@ -22,7 +23,7 @@ export interface MediaRef {
 }
 
 export interface Candidate {
-  provider: "libretro" | "steamgriddb" | "steam" | "iidb" | "launchbox" | "gametdb";
+  provider: "libretro" | "steamgriddb" | "steam" | "iidb" | "launchbox" | "gametdb" | "screenscraper";
   kind: MediaKind;
   url: string;
   thumb: string;
@@ -71,6 +72,10 @@ export interface JobSummary {
 
 export interface MetadataStatus {
   steamgriddbKey: boolean;
+  /** identifiants ScreenScraper compilés dans cette version (sinon : source absente) */
+  screenscraperAvailable: boolean;
+  /** compte ScreenScraper relié par le joueur */
+  screenscraperLogin: string | null;
   sources: { id: string; fetchedAt: string; items: number }[];
   cacheBytes: number;
   mediaCount: number;
@@ -145,6 +150,11 @@ export const metadataApi = {
   /** Sélecteur d'image locale (PNG, JPEG, WebP). */
   async pickImage(): Promise<string | null> {
     if (!isTauri()) return null;
+    // Android : sélecteur d'iBox, qui donne un vrai chemin (le système donnerait une adresse `content://`)
+    if (usePlatform.getState().android) {
+      const { androidApi } = await import("./android");
+      return androidApi.pickFile({ title: "Choisir une image", exts: ["png", "jpg", "jpeg", "webp", "gif"] });
+    }
     const { open } = await import("@tauri-apps/plugin-dialog");
     const picked = await open({
       multiple: false,

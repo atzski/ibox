@@ -38,7 +38,20 @@ export interface Browse {
   folders: FolderEntry[];
   /** Fichiers de jeu reconnus dans ce dossier. */
   games: number;
+  /** Sélecteur de fichier : fichiers des extensions demandées. */
+  files: FolderEntry[];
   volumes: StorageVolume[];
+}
+
+/** Sélecteur de fichier d'iBox (`pickFile`). */
+export interface PickFileOptions {
+  title: string;
+  /** extensions acceptées, sans le point */
+  exts: string[];
+  /** dossier où s'ouvre le sélecteur (sinon la liste des volumes) */
+  start?: string | null;
+  /** dossier hors des volumes traité comme une racine (on n'en remonte pas) */
+  root?: string | null;
 }
 
 export const isAndroid = () => !!usePlatform.getState().android;
@@ -61,7 +74,7 @@ export const androidApi = {
   /** Le dossier est couvert par une autorisation SAF (les émulateurs y ont accès). */
   safCovered: (path: string) => call<boolean>("android_saf_covered", { path }),
   /** Sélecteur d'iBox : volumes (null) ou contenu d'un dossier. */
-  browse: (path: string | null) => call<Browse>("android_browse", { path }),
+  browse: (path: string | null, exts?: string[], root?: string | null) => call<Browse>("android_browse", { path, exts: exts ?? null, root: root ?? null }),
   setImmersive: (enabled: boolean) => call<void>("android_immersive", { enabled }),
 
   /** Accès à tous les fichiers : demandé s'il manque (page d'Android). */
@@ -80,6 +93,31 @@ export const androidApi = {
     await androidApi.ensureFiles();
     const { browseFolder } = await import("@/components/android/FolderBrowser");
     return browseFolder({ title, purpose: "roms" });
+  },
+
+  /** Dossier quelconque (sauvegardes, synchronisation) : sélecteur d'iBox, sans autorisation SAF. */
+  async pickPlainFolder(title: string, start: string | null): Promise<string | null> {
+    await androidApi.ensureFiles();
+    const { browseFolder } = await import("@/components/android/FolderBrowser");
+    return browseFolder({ title, purpose: "folder", start });
+  },
+
+  /**
+   * Fichier de l'appareil par le sélecteur d'iBox (image, accueil `.ibxhome`, pack de thème, musique) :
+   * un vrai chemin, que Rust lit directement. Le sélecteur du système renverrait une adresse
+   * `content://` illisible par Rust. null si l'utilisateur annule.
+   */
+  async pickFile(opts: PickFileOptions): Promise<string | null> {
+    await androidApi.ensureFiles();
+    const { browseFolder } = await import("@/components/android/FolderBrowser");
+    return browseFolder({ title: opts.title, purpose: "file", exts: opts.exts, start: opts.start, root: opts.root });
+  },
+
+  /** Dossier quelconque (export d'un accueil, pack de thème en dossier), par le sélecteur d'iBox. */
+  async pickAnyFolder(title: string, start: string | null = null): Promise<string | null> {
+    await androidApi.ensureFiles();
+    const { browseFolder } = await import("@/components/android/FolderBrowser");
+    return browseFolder({ title, purpose: "folder", start });
   },
 
   /** Dossier des BIOS (sélecteur d'iBox, ouvert sur `start`). */

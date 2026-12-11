@@ -52,15 +52,15 @@ describe("thèmes", () => {
     expect(effectiveTheme({ appTheme: "wii", themePack: "wii", themePackTheme: "wii" })).toBe("wii");
     // mise à jour d'iBox, pack déjà choisi mais pas encore relu : pas un instant sans son thème
     expect(effectiveTheme({ appTheme: "wii", themePack: "wii" })).toBe("wii");
-    expect(effectiveTheme({ appTheme: "menthe", themePack: null })).toBe("menthe");
+    expect(effectiveTheme({ appTheme: "neutral", themePack: null })).toBe("neutral");
     expect(effectiveTheme({})).toBe("ibox");
   });
 
   it("palettes pastel : défaut neutre en graphite, couleurs et léger dégradé jour et nuit, sans motif", () => {
-    expect(PALETTES.map((t) => t.id)).toEqual(["ibox", "fraise", "peche", "menthe", "ciel", "lavande", "aurore"]);
+    expect(PALETTES.map((t) => t.id)).toEqual(["ibox", "neutral", "cutest", "nature"]);
     for (const t of PALETTES) {
-      // un simple dégradé de couleurs : ni image, ni motif
-      expect(t.vars["--ibox-backdrop"], t.id).toMatch(/^linear-gradient\(160deg, light-dark/);
+      // des dégradés de couleurs seulement : ni image, ni motif (le décor des palettes glossy vit dans leur CSS)
+      expect(t.vars["--ibox-backdrop"], t.id).toMatch(/^(linear|radial)-gradient\(/);
       expect(t.vars["--ibox-backdrop"], t.id).not.toMatch(/url\(|repeating/);
       for (const k of ["--brand", "--accent", "--accent-key", "--accent-key-gradient", "--key-line", "--key-surface", "--key-ink", "--focus-ring", "--ibox-ink", "--ibox-white", "--ibox-cream"]) expect(t.vars[k], `${t.id} ${k}`).toBeTruthy();
       // light-dark() ne prend que des couleurs : jamais autour d'une ombre ou d'un dégradé entiers
@@ -79,8 +79,9 @@ describe("thèmes", () => {
       expect(PALETTES.some((t) => t.id === old), old).toBe(false);
       expect(PALETTES.some((t) => t.id === now), now).toBe(true);
     }
-    expect(effectiveTheme({ appTheme: "sakura" })).toBe("fraise");
-    expect(effectiveTheme({ appTheme: "brume", themePack: null })).toBe("ciel");
+    expect(effectiveTheme({ appTheme: "sakura" })).toBe("neutral");
+    expect(effectiveTheme({ appTheme: "fraise" })).toBe("neutral");
+    expect(effectiveTheme({ appTheme: "aurore", themePack: null })).toBe("neutral");
     expect(paletteId("wii")).toBe("wii");
     expect(APP_THEMES.filter((t) => t.packOnly).map((t) => t.id)).toEqual(["wii", "wiiu", "ps3"]);
   });

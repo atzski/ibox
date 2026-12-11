@@ -7,11 +7,13 @@
 //! | [`IboxIngame::status`], [`IboxIngame::request`], [`IboxIngame::open_settings`] | autorisation des notifications (dialogue d'Android, sinon ses Paramètres) |
 //! | [`IboxIngame::configure`] | textes dans la langue d'iBox (noms des canaux, notification de la partie) |
 //! | [`IboxIngame::session_start`], [`IboxIngame::session_stop`] | service de premier plan et notification « Partie en cours » |
+//! | [`IboxIngame::control`] | menu en jeu : émulateur de la partie, commandes réseau de RetroArch (§36) |
 //! | [`IboxIngame::post`] | une notification dans un canal ([`Channel`]) |
 //!
 //! Le toucher d'une notification ramène iBox devant ; ce qu'il faut ouvrir ensuite est rendu une
 //! fois par [`IboxIngame::status`] (champ `tap`). Appels bloquants, jamais du fil principal.
 
+#[cfg_attr(feature = "essai", allow(unused_imports))]
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -107,8 +109,14 @@ impl<R: Runtime> IboxIngame<R> {
 
 #[cfg(not(target_os = "android"))]
 impl<R: Runtime> IboxIngame<R> {
+    #[cfg(not(feature = "essai"))]
     fn call<T>(&self, _: &str, _: impl Serialize) -> Result<T> {
         Err(Error::Unsupported)
+    }
+
+    #[cfg(feature = "essai")]
+    fn call<T: serde::de::DeserializeOwned>(&self, command: &str, args: impl Serialize) -> Result<T> {
+        crate::essai::call(command, args)
     }
 }
 
@@ -135,6 +143,12 @@ impl<R: Runtime> IboxIngame<R> {
     pub fn session_start(&self, title: &str, emulator: &str, started_at_ms: i64) -> Result<bool> {
         self.call::<Foreground>("sessionStart", serde_json::json!({ "title": title, "emulator": emulator, "startedAt": started_at_ms }))
             .map(|f| f.foreground)
+    }
+
+    /// Menu en jeu (docs/ANDROID.md §36) : paquet de l'émulateur lancé et port des commandes
+    /// réseau de RetroArch (`None` : aucune), avant [`IboxIngame::session_start`].
+    pub fn control(&self, package: &str, retroarch_port: Option<u16>) -> Result<()> {
+        self.call::<serde_json::Value>("control", serde_json::json!({ "pkg": package, "raPort": retroarch_port.unwrap_or(0) })).map(|_| ())
     }
 
     pub fn session_stop(&self) -> Result<()> {

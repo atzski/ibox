@@ -6,6 +6,7 @@
  * avec le plus petit tampon possible et envoie souris, clavier et manette au format binaire v1
  * (`src-tauri/src/remote_play/protocol.rs`). Toutes les statistiques viennent de `getStats()`.
  */
+import { firstConnectedPad } from "@/input/nativePad";
 
 // ——— Protocole v1 (petit-boutiste, longueur exacte) ———
 
@@ -650,10 +651,10 @@ export const REPEAT_MS = 8;
  * comme `pointermove` (Chromium les regroupe par image affichée). Repli sur `pointermove`. */
 const MOVE_EVENT = typeof window !== "undefined" && "onpointerrawupdate" in window ? "pointerrawupdate" : "pointermove";
 
-/** Première manette branchée et vue par Windows (le navigateur n'en montre aucune avant le premier
+/** Première manette branchée, vue par Windows ou relayée par Android (le navigateur n'en montre aucune avant le premier
  * appui sur un de ses boutons). */
 function firstPad(): Gamepad | undefined {
-  return navigator.getGamepads?.().find((p): p is Gamepad => !!p && p.connected);
+  return firstConnectedPad();
 }
 
 /**

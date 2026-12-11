@@ -1,0 +1,150 @@
+/*
+ * Habillage glossy des palettes The Cutest et Nature (`theme/appThemes.ts`, ids `cutest` et `nature`),
+ * maquette `docs/design/palettes/cutest-nature-glossy.html`.
+ * Panneaux, cartes et touches en plastique laqué : dégradé, rebord blanc, fin liseré coloré, ombre
+ * intérieure en bas ; éléments choisis en gelée (reflet blanc sur la moitié haute) ; un décor fixe
+ * propre à chaque palette. Rien ne bouge : aucun coût en mode allégé.
+ * Les règles sont communes ; chaque palette ne donne que ses variables `--gl-*`.
+ */
+
+/* ——— variables par palette ——— */
+html[data-palette="cutest"] {
+  --gl-surface: linear-gradient(180deg, #ffffff 0%, #fff6fb 70%, #fdeff8 100%);
+  --gl-key: linear-gradient(180deg, #ffffff, #fff3f9);
+  --gl-rim: #ffffff;
+  --gl-edge: #f3cfe2;
+  --gl-inner: #f9ddeb;
+  --gl-drop: 0 8px 22px -8px rgba(231, 156, 194, 0.45);
+  --gl-sel: linear-gradient(180deg, #ffe6f2 0%, #ffcbe3 100%);
+  --gl-sel-edge: #eda9cb;
+  --gl-alt: linear-gradient(180deg, #f3eaff, #dcc8ff);
+  --gl-alt-edge: #c3a6f0;
+  --gl-key-edge: #da6fa8;
+  --gl-key-inner: rgba(194, 70, 137, 0.33);
+  --gl-key-glow: rgba(240, 126, 182, 0.55);
+  --gl-toggle: var(--accent-key-gradient);
+  --gl-decor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cg fill='%23F7A8CF' opacity='.34'%3E%3Cpath d='M40 24l4 12 12 4-12 4-4 12-4-12-12-4 12-4z'/%3E%3Cpath d='M170 92l2.6 8 8 2.6-8 2.6-2.6 8-2.6-8-8-2.6 8-2.6z'/%3E%3Ccircle cx='106' cy='186' r='3.5'/%3E%3Ccircle cx='212' cy='32' r='2.5'/%3E%3Cpath d='M80 122c-4-5-13-3-12 4 1 5 12 12 12 12s11-7 12-12c1-7-8-9-12-4z'/%3E%3C/g%3E%3C/svg%3E");
+}
+html[data-palette="cutest"][data-theme="dark"] {
+  --gl-surface: linear-gradient(180deg, #634b7c 0%, #554069 100%);
+  --gl-key: linear-gradient(180deg, #6e5588, #5b4572);
+  --gl-rim: rgba(255, 255, 255, 0.22);
+  --gl-edge: rgba(42, 28, 56, 0.7);
+  --gl-inner: rgba(0, 0, 0, 0.14);
+  --gl-drop: 0 10px 24px -8px rgba(26, 14, 40, 0.6);
+  --gl-sel: linear-gradient(180deg, #8e6aa6 0%, #77558f 100%);
+  --gl-sel-edge: #ffaed4;
+  --gl-alt: linear-gradient(180deg, #8f74b8, #7659a3);
+  --gl-alt-edge: #cdb2ff;
+  --gl-key-edge: rgba(255, 255, 255, 0.8);
+  --gl-key-inner: rgba(194, 70, 137, 0.27);
+  --gl-key-glow: rgba(255, 156, 203, 0.45);
+  --gl-decor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cg fill='%23FFE6F6'%3E%3Cpath d='M34 34l2.4 7 7 2.4-7 2.4-2.4 7-2.4-7-7-2.4 7-2.4z' opacity='.6'/%3E%3Ccircle cx='166' cy='56' r='1.8' opacity='.75'/%3E%3Ccircle cx='120' cy='166' r='1.4' opacity='.55'/%3E%3Cpath d='M188 152l1.6 4.4 4.4 1.6-4.4 1.6-1.6 4.4-1.6-4.4-4.4-1.6 4.4-1.6z' opacity='.5'/%3E%3Ccircle cx='66' cy='130' r='1.2' opacity='.6'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+html[data-palette="nature"] {
+  --gl-surface: linear-gradient(180deg, #ffffff 0%, #f8fbf1 70%, #eff6e4 100%);
+  --gl-key: linear-gradient(180deg, #ffffff, #f4f9ec);
+  --gl-rim: #ffffff;
+  --gl-edge: #cfe2bf;
+  --gl-inner: #e1eed3;
+  --gl-drop: 0 8px 22px -8px rgba(110, 154, 90, 0.3);
+  --gl-sel: linear-gradient(180deg, #ebf6de 0%, #d3eabb 100%);
+  --gl-sel-edge: #a9cf8e;
+  --gl-alt: linear-gradient(180deg, #fff1bf, #ffd877);
+  --gl-alt-edge: #e0ac4a;
+  --gl-key-edge: #2f7a43;
+  --gl-key-inner: rgba(26, 90, 48, 0.33);
+  --gl-key-glow: rgba(62, 148, 80, 0.5);
+  /* bascules couleur miel, comme le soleil */
+  --gl-toggle: linear-gradient(180deg, #ffe38a, #ffcb4c 60%, #f2ae34);
+  --gl-decor:
+    linear-gradient(115deg, transparent 30%, rgba(255, 246, 204, 0.33) 38%, transparent 46%, transparent 52%, rgba(255, 246, 204, 0.25) 58%, transparent 64%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cg fill='%237FB069' opacity='.15'%3E%3Cpath d='M48 70c12-28 44-35 58-33-2 16-16 47-49 47-5 0-7-7-9-14z'/%3E%3Cpath d='M190 178c-9-23 7-49 19-56 7 14 9 45-12 61-2 1-5-1-7-5z'/%3E%3Ccircle cx='142' cy='48' r='3.5'/%3E%3Ccircle cx='70' cy='212' r='3'/%3E%3C/g%3E%3Cpath d='M57 82l42-40' stroke='%237FB069' stroke-opacity='.15' stroke-width='2'/%3E%3C/svg%3E");
+}
+html[data-palette="nature"][data-theme="dark"] {
+  --gl-surface: linear-gradient(180deg, #34503d 0%, #2a4333 100%);
+  --gl-key: linear-gradient(180deg, #3c5a45, #2f4a38);
+  --gl-rim: rgba(255, 255, 255, 0.17);
+  --gl-edge: rgba(14, 26, 18, 0.8);
+  --gl-inner: rgba(0, 0, 0, 0.15);
+  --gl-drop: 0 10px 24px -8px rgba(5, 12, 8, 0.6);
+  --gl-sel: linear-gradient(180deg, #4a6e52 0%, #3c5c44 100%);
+  --gl-sel-edge: #a7e070;
+  --gl-alt: linear-gradient(180deg, #7a6630, #5e4e22);
+  --gl-alt-edge: #ffcb4c;
+  --gl-key-edge: rgba(255, 255, 255, 0.75);
+  --gl-key-inner: rgba(62, 138, 51, 0.33);
+  --gl-key-glow: rgba(167, 224, 112, 0.4);
+  /* lucioles, et les feuilles à peine visibles */
+  --gl-decor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cdefs%3E%3CradialGradient id='g'%3E%3Cstop offset='0' stop-color='%23FFE9A0'/%3E%3Cstop offset='.35' stop-color='%23FFD36E' stop-opacity='.5'/%3E%3Cstop offset='1' stop-color='%23FFD36E' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='46' cy='70' r='10' fill='url(%23g)'/%3E%3Ccircle cx='220' cy='36' r='7' fill='url(%23g)'/%3E%3Ccircle cx='172' cy='196' r='9' fill='url(%23g)'/%3E%3Ccircle cx='80' cy='254' r='6' fill='url(%23g)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cg fill='%239CC98A' opacity='.06'%3E%3Cpath d='M48 70c12-28 44-35 58-33-2 16-16 47-49 47-5 0-7-7-9-14z'/%3E%3Cpath d='M190 178c-9-23 7-49 19-56 7 14 9 45-12 61-2 1-5-1-7-5z'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* ——— règles communes ——— */
+html:is([data-palette="cutest"], [data-palette="nature"]) {
+  --gl-gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.12) 46%, rgba(255, 255, 255, 0) 52%);
+  --gl-ring: 0 0 0 2px var(--gl-rim), 0 0 0 3px var(--gl-edge);
+}
+
+/* décor fixe par-dessus le fond de palette (sous le fond choisi par l'utilisateur, comme le dégradé) */
+html:is([data-palette="cutest"], [data-palette="nature"]) body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--gl-decor);
+}
+html:is(.ibox-toast-window, .ibox-transparent-window) body::after {
+  content: none;
+  display: none;
+}
+
+/* panneaux et cartes : plastique laqué */
+html:is([data-palette="cutest"], [data-palette="nature"]) .bg-white[class*="rounded"]:not(:has(img, canvas, video)) {
+  background-image: var(--gl-surface);
+  box-shadow: var(--gl-ring), inset 0 -3px 0 var(--gl-inner), var(--gl-drop);
+}
+
+/* touches secondaires, pastilles, touches de la barre système, cadre des onglets */
+html:is([data-palette="cutest"], [data-palette="nature"]) :is(.ibox-btn-soft, .ibox-chip, .ibox-key, .ibox-frame) {
+  background: var(--gl-key);
+  box-shadow: var(--gl-ring), inset 0 -2px 0 var(--gl-inner), 0 var(--lip, 0px) 0 var(--lip-color, transparent);
+}
+/* option choisie : gelée de la couleur secondaire (lilas, miel) */
+html:is([data-palette="cutest"], [data-palette="nature"]) :is(.ibox-btn-soft, .ibox-chip, .ibox-key)[aria-pressed="true"] {
+  background: var(--gl-gloss), var(--gl-alt);
+  box-shadow: 0 0 0 2px var(--gl-rim), 0 0 0 3px var(--gl-alt-edge), inset 0 -2px 0 var(--gl-inner);
+}
+
+/* touche principale : gelée brillante */
+html:is([data-palette="cutest"], [data-palette="nature"]) .ibox-btn-primary:not(.tone-red) {
+  background-image: var(--gl-gloss), var(--accent-key-gradient);
+  box-shadow: 0 0 0 2px var(--gl-rim), 0 0 0 3px var(--gl-key-edge), inset 0 -3px 0 var(--gl-key-inner), 0 8px 18px -6px var(--gl-key-glow);
+}
+
+/* élément choisi (catégorie des Réglages, onglet de l'accueil) : pastille glossy */
+html:is([data-palette="cutest"], [data-palette="nature"]) [class*="bg-[var(--accent-soft)]"] {
+  background: var(--gl-gloss), var(--gl-sel);
+  box-shadow: 0 0 0 2px var(--gl-rim), 0 0 0 3px var(--gl-sel-edge), inset 0 -3px 0 var(--gl-inner);
+}
+
+/* interrupteurs allumés */
+html:is([data-palette="cutest"], [data-palette="nature"]) [role="switch"][aria-checked="true"] {
+  background-image: var(--gl-gloss), var(--gl-toggle);
+  box-shadow: 0 0 0 2px var(--gl-rim), 0 0 0 3px var(--gl-key-edge), inset 0 -2px 0 var(--gl-key-inner);
+}
+html[data-palette="nature"] [role="switch"][aria-checked="true"] {
+  box-shadow: 0 0 0 2px var(--gl-rim), 0 0 0 3px var(--gl-alt-edge), inset 0 -2px 0 rgba(184, 98, 30, 0.27);
+}
+
+/* écran du bas (Thor, second écran) : même fond, même décor et mêmes surfaces que l'écran principal */
+html:is([data-palette="cutest"], [data-palette="nature"]) .ibx2 {
+  background: var(--gl-decor), var(--ibox-backdrop);
+}
+html:is([data-palette="cutest"], [data-palette="nature"]) :is(.ibx2-stat, .ibx2-platform, .ibx2-cover-empty) {
+  background-image: var(--gl-surface);
+  box-shadow: var(--gl-ring), inset 0 -2px 0 var(--gl-inner);
+}

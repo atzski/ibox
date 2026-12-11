@@ -20,8 +20,11 @@ const FAMILIES: Record<Family, { face: readonly string[]; depth: readonly string
   pink: { face: ["#FFB3D0", "#FF5F8F", "#E2355B"], depth: ["#D64F88", "#AD1E43"] },
 };
 
-/** Couleurs d'une famille : dégradé de la face (trois teintes) et du relief (deux). */
-export const familyColors = (fam: Family) => FAMILIES[fam];
+/** Couleurs d'une famille : dégradé de la face (trois teintes) et du relief (deux), en `var()` suivant la palette (pour du CSS, `style={{ stopColor }}`). */
+export const familyColors = (fam: Family): { face: readonly string[]; depth: readonly string[] } => ({
+  face: FAMILIES[fam].face.map((c, i) => `var(--ico-${fam}-f${i}, ${c})`),
+  depth: FAMILIES[fam].depth.map((c, i) => `var(--ico-${fam}-d${i}, ${c})`),
+});
 
 /** manette : la même que l'onglet Consoles */
 const PAD = "M14 15.5h20a9.5 9.5 0 0 1 9.1 12.3l-2 6.6a5 5 0 0 1-8.6 1.8L29.8 33H18.2l-2.7 3.2a5 5 0 0 1-8.6-1.8l-2-6.6A9.5 9.5 0 0 1 14 15.5z";
@@ -53,6 +56,32 @@ export const S = (st: string, w: number, fill = "none"): CSSProperties => ({
 export const F = (st: string): CSSProperties => ({ fill: st, stroke: "none" });
 
 export type Draw = (st: string, fi: string) => ReactNode;
+
+/** Wi-Fi : point et trois arcs concentriques (centre 24,36 ; rayons 8, 15,5 et 23 ; ouverture de 90°).
+ *  `lv` : arcs atteints (0 à 3), les autres pâles ; `off` : tout pâle et barré. */
+const WIFI_ARCS = [
+  "M18.34 30.34A8 8 0 0 1 29.66 30.34",
+  "M13.04 25.04A15.5 15.5 0 0 1 34.96 25.04",
+  "M7.74 19.74A23 23 0 0 1 40.26 19.74",
+];
+const PALE = 0.22;
+const wifi = (lv: number, off = false): Draw => (st) => (
+  <>
+    <circle cx="24" cy="36" r="3.4" style={{ ...F(st), opacity: off ? PALE : 1 }} />
+    {WIFI_ARCS.map((d, i) => (
+      <path key={i} d={d} style={{ ...S(st, 4.6), opacity: !off && i < lv ? 1 : PALE }} />
+    ))}
+    {off && <path d="M10 9.5 38.5 40" style={S(st, 4.6)} />}
+  </>
+);
+/** batterie couchée : corps, plot à droite ; `inner` dessine le contenu (niveau ou éclair) */
+const battery = (inner: Draw): Draw => (st, fi) => (
+  <>
+    <rect x="5" y="14" width="33" height="20" rx="6" style={S(st, 4.2, fi)} />
+    <rect x="40" y="19.5" width="3.8" height="9" rx="1.9" style={F(st)} />
+    {inner(st, fi)}
+  </>
+);
 
 const ART = {
   back: ["nav", (st) => (
@@ -634,17 +663,92 @@ const ART = {
       <path d="M16 31l2.5 8M35 18.5a7 7 0 0 1 0 11" style={S(st, 3.8)} />
     </>
   )],
+  // Cases de l'accueil Android (planche docs/design/icones-cases.html)
+  // Réglages du fabricant (AYN, Retroid, Anbernic) : ventilateur dans un boîtier de puce, pattes sur les côtés
+  fan: ["blue", (st, fi) => (
+    <>
+      <path d="M3.5 17h4.5M3.5 24h4.5M3.5 31h4.5M40 17h4.5M40 24h4.5M40 31h4.5" style={S(st, 3.6)} />
+      <rect x="8" y="8" width="32" height="32" rx="8" style={S(st, 4.2, fi)} />
+      {[0, 90, 180, 270].map((a) => (
+        <path key={a} transform={`rotate(${a} 24 24)`} d="M24 20.6C22.6 16.4 24.6 13 28.6 12.4c2.4 2.6 1.6 6.4-2 9.2z" style={S(st, 1.4, st)} />
+      ))}
+      <circle cx="24" cy="24" r="2.4" style={F(st)} />
+    </>
+  )],
+  // YouTube et vidéo : téléviseur à antennes, bouton lecture
+  tv: ["red", (st, fi) => (
+    <>
+      <path d="M17 5.5l7 7.5 7-7.5M14 38.5v3.5M34 38.5v3.5" style={S(st, 3.8)} />
+      <rect x="5.5" y="13" width="37" height="25.5" rx="7" style={S(st, 4.2, fi)} />
+      <path d="M20.5 20.5v10.5l9-5.25z" style={S(st, 3, st)} />
+    </>
+  )],
+  // n'importe quelle application : une icône d'application dans le cadre iBox
+  apps: ["nav", (st, fi) => (
+    <>
+      <rect x="6" y="6" width="36" height="36" rx="11" style={S(st, 4.2, fi)} />
+      <rect x="15" y="15" width="18" height="18" rx="5.5" style={S(st, 3, st)} />
+      <path d="M19.2 22.4a3.6 3.6 0 0 1 3.2-3.2" style={S(fi, 2.6)} />
+    </>
+  )],
+  // Paramètres console (Android) : planche docs/design/icones-console.html
+  // Wi-Fi : `wifi` plein ; `wifi0` à `wifi3` = nombre d'arcs atteints (wifi3 a le même dessin que wifi) ;
+  // `wifiOff` éteint. Choix selon le niveau : composant `WifiIcon`.
+  wifi: ["blue", wifi(3)],
+  wifi0: ["blue", wifi(0)],
+  wifi1: ["blue", wifi(1)],
+  wifi2: ["blue", wifi(2)],
+  wifi3: ["blue", wifi(3)],
+  wifiOff: ["blue", wifi(0, true)],
+  bluetooth: ["blue", (st) => <path d="M14 16.5 33.5 32 24 40.5v-33l9.5 8.5L14 31.5" style={S(st, 4.4)} />],
+  battery: ["green", battery((st) => <rect x="10" y="19" width="17" height="10" rx="2.5" style={F(st)} />)],
+  batteryCharge: ["green", battery((st) => <path d="M22 17.5 15.5 25h6L20 30.5l8-8h-6z" style={S(st, 2.4, st)} />)],
+  batteryLow: ["red", battery((st) => <rect x="10" y="19" width="5" height="10" rx="2.5" style={F(st)} />)],
+  // luminosité : soleil à huit rayons
+  brightness: ["gold", (st, fi) => (
+    <>
+      <circle cx="24" cy="24" r="7.5" style={S(st, 4.2, fi)} />
+      {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+        <path key={a} transform={`rotate(${a} 24 24)`} d="M24 7v3.6" style={S(st, 4.2)} />
+      ))}
+    </>
+  )],
+  airplane: ["blue", (st, fi) => (
+    <path d="M24 5.5c1.9 0 3 2 3 4.5v8.5l13.5 7.5v4.2L27 26.5v8l4 3v3.5l-7-2-7 2v-3.5l4-3v-8L7.5 30.2V26L21 18.5V10c0-2.5 1.1-4.5 3-4.5z" style={S(st, 3.8, fi)} />
+  )],
+  headphones: ["violet", (st, fi) => (
+    <>
+      <path d="M9 30v-5a15 15 0 0 1 30 0v5" style={S(st, 4.4)} />
+      <rect x="7" y="27" width="9" height="13.5" rx="4.5" style={S(st, 4, fi)} />
+      <rect x="32" y="27" width="9" height="13.5" rx="4.5" style={S(st, 4, fi)} />
+    </>
+  )],
+  // ne pas déranger : croissant de lune
+  moon: ["violet", (st, fi) => <path d="M30.5 7.5A17 17 0 1 0 40.5 31 13.5 13.5 0 0 1 30.5 7.5z" style={S(st, 4.2, fi)} />],
+  // onglet Console : console portable vue de face (écran, croix, deux boutons)
+  handheld: ["play", (st, fi) => (
+    <>
+      <rect x="4" y="11.5" width="40" height="25" rx="9" style={S(st, 4.2, fi)} />
+      <rect x="15.5" y="16.5" width="17" height="15" rx="3" style={S(st, 3, st)} />
+      <path d="M19.2 22.2a3 3 0 0 1 2.6-2.4" style={S(fi, 2.2)} />
+      <path d="M10 21.4v5.2M7.4 24h5.2" style={S(st, 2.6)} />
+      <circle cx="39.4" cy="22" r="1.9" style={F(st)} />
+      <circle cx="36.4" cy="26" r="1.9" style={F(st)} />
+    </>
+  )],
 } satisfies Record<string, readonly [Family, Draw]>;
 
 export type ArtName = keyof typeof ART;
 
 const DEFS_ID = "ibox-ico-defs";
 /** Dégradés partagés, posés une fois par document (chaque fenêtre a le sien). */
-function ensureDefs() {
+export function ensureDefs() {
   if (typeof document === "undefined" || document.getElementById(DEFS_ID)) return;
-  const grad = (id: string, stops: readonly string[]) =>
+  // chaque teinte passe par une variable (`--ico-<famille>-f0`…) : une palette recolore toutes les icônes
+  // sans les redessiner (Neutral, `theme/appThemes.ts`) ; sans palette, la couleur d'origine
+  const grad = (id: string, v: string, stops: readonly string[]) =>
     `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="38" y2="44">${stops
-      .map((c, i) => `<stop offset="${i / (stops.length - 1)}" stop-color="${c}"/>`)
+      .map((c, i) => `<stop offset="${i / (stops.length - 1)}" style="stop-color:var(--ico-${v}${i}, ${c})"/>`)
       .join("")}</linearGradient>`;
   const host = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   host.id = DEFS_ID;
@@ -653,8 +757,8 @@ function ensureDefs() {
   host.setAttribute("height", "0");
   host.style.position = "absolute";
   host.innerHTML = `<defs>${Object.entries(FAMILIES)
-    .map(([k, f]) => grad(`ibox-ico-${k}-f`, f.face) + grad(`ibox-ico-${k}-d`, f.depth))
-    .join("")}</defs>`;
+    .map(([k, f]) => grad(`ibox-ico-${k}-f`, `${k}-f`, f.face) + grad(`ibox-ico-${k}-d`, `${k}-d`, f.depth))
+    .join("")}${grad("ibox-ico-fill", "fill-", ["#FFFFFF", "#FFFFFF"])}</defs>`;
   document.body.appendChild(host);
 }
 
@@ -665,7 +769,7 @@ export function paintArt(fam: Family, draw: Draw): ReactNode {
   return (
     <>
       <g transform="translate(1 2)">{draw(depth, depth)}</g>
-      {draw(`var(--ico-face, url(#ibox-ico-${fam}-f))`, "var(--ico-fill, #fff)")}
+      {draw(`var(--ico-face, url(#ibox-ico-${fam}-f))`, "var(--ico-fill, url(#ibox-ico-fill))")}
     </>
   );
 }

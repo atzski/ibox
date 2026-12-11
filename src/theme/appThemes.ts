@@ -273,6 +273,12 @@ const p = (d: Mode, n: Mode, blend = 30) => {
     // texte posé sur l'accent (pastilles, badges, options choisies) : blanc le jour comme avant ;
     // la nuit, l'accent est un pastel clair (blanc pour le défaut neutre), il lui faut l'encre foncée
     "--ibox-on-accent": ld("#ffffff", n.on),
+    // icône posée sur la touche principale (audit 10/12) : l'encre de la touche, pas un blanc fixe ;
+    // la nuit du défaut neutre, la touche est perle et une icône blanche y disparaissait.
+    // Les palettes qui déclarent leurs icônes (`iconVars`) remplacent ces trois valeurs.
+    "--ico-on-solid": L("on"),
+    "--ico-on-solid-fill": ld("rgba(255, 255, 255, 0.18)", "rgba(0, 0, 0, 0.08)"),
+    "--ico-on-solid-depth": ld("rgba(120, 20, 40, 0.35)", "rgba(0, 0, 0, 0.3)"),
     // dégradé de la touche principale et des bascules : du haut clair vers la couleur d'action
     "--accent-key-gradient": `linear-gradient(180deg, ${L("a2")} 0%, ${L("a")} 60%, ${both((m) => mix(m.a, 86, "black"))} 100%)`,
     "--focus-ring": L("a"),
@@ -310,32 +316,148 @@ const GRAPHITE = p(
   0,
 );
 
+/**
+ * Couleurs des icônes d'une palette (`iconArt.tsx`, `BrandIcon.tsx`) : pour chacune des huit familles,
+ * dégradé de la face (trois teintes) et du relief (deux), jour puis nuit, et l'intérieur des icônes.
+ * Une palette qui ne les déclare pas garde les icônes en couleur d'iBox (valeurs par défaut des dégradés).
+ */
+interface IconFamily { face: readonly string[]; depth: readonly string[]; night: readonly string[]; nightDepth: readonly string[] }
+interface IconPalette {
+  families: Record<IconFamilyName, IconFamily>;
+  /** intérieur des icônes, du haut gauche au bas droit : jour, puis nuit */
+  fill: readonly [string, string];
+  nightFill: readonly [string, string];
+  /** icône posée sur la touche principale (fond plein de la couleur d'action) : face et relief */
+  onSolid: readonly [string, string];
+  onSolidDepth: string;
+}
+type IconFamilyName = "nav" | "red" | "green" | "blue" | "play" | "gold" | "violet" | "pink";
+
+/** Variables `--ico-<famille>-f0..2` / `-d0..1`, `--ico-fill-0..1`, lues par les dégradés partagés des icônes. */
+export function iconVars(ic: IconPalette): Record<string, string> {
+  const v: Record<string, string> = {};
+  for (const [fam, f] of Object.entries(ic.families)) {
+    f.face.forEach((c, i) => (v[`--ico-${fam}-f${i}`] = ld(c, f.night[i])));
+    f.depth.forEach((c, i) => (v[`--ico-${fam}-d${i}`] = ld(c, f.nightDepth[i])));
+  }
+  ic.fill.forEach((c, i) => (v[`--ico-fill-${i}`] = ld(c, ic.nightFill[i])));
+  v["--ico-on-solid"] = ld(ic.onSolid[0], ic.onSolid[1]);
+  v["--ico-on-solid-depth"] = ic.onSolidDepth;
+  v["--ico-on-solid-fill"] = ld("rgba(255, 255, 255, 0.18)", "rgba(0, 0, 0, 0.08)");
+  return v;
+}
+
+/**
+ * Neutral (décembre 2026, maquette `docs/design/palettes/neutral.html`) : noir, blanc et gris, les
+ * icônes recolorées sans être redessinées. Chaque famille garde un reflet de métal à peine visible
+ * (argent, fumée, sauge, acier, perle, champagne, lilas gris, quartz) pour que « fermer » et
+ * « valider » se distinguent encore. Le jour : traits graphite et intérieur blanc ; la nuit,
+ * l'ambiance principale : traits argentés, intérieur graphite, relief presque noir.
+ */
+const NEUTRAL_ICONS: IconPalette = {
+  families: {
+    nav: { face: ["#9A9AA2", "#53535B", "#202022"], depth: ["#BBBBBF", "#96969C"], night: ["#FAFAFA", "#CACACE", "#808089"], nightDepth: ["#404044", "#1E1E1F"] },
+    red: { face: ["#AA9692", "#634E4B", "#251E1D"], depth: ["#C2B9B7", "#A29390"], night: ["#FBF9F9", "#D3C7C5", "#937A76"], nightDepth: ["#483E3D", "#211D1C"] },
+    green: { face: ["#96A69E", "#4F5F57", "#1E2421"], depth: ["#B9C0BD", "#939F99"], night: ["#F9FAFA", "#C7D1CC", "#7B8E85"], nightDepth: ["#3F4642", "#1D201F"] },
+    blue: { face: ["#919CAC", "#495565", "#1D2126"], depth: ["#B6BCC3", "#8F98A3"], night: ["#F9FAFB", "#C4CBD4", "#738296"], nightDepth: ["#3C4149", "#1C1E22"] },
+    play: { face: ["#5C5650", "#2C2926", "#0C0B0A"], depth: ["#C1BDB8", "#A09992"], night: ["#FFFFFF", "#EAE6E1", "#B5AEA6"], nightDepth: ["#47423E", "#211F1C"] },
+    gold: { face: ["#B7A585", "#715E3D", "#2A2319"], depth: ["#C9C0B1", "#AC9E86"], night: ["#FBFAF9", "#DBD0BD", "#A48D65"], nightDepth: ["#4E4636", "#242019"] },
+    violet: { face: ["#9C94A8", "#554D61", "#211E24"], depth: ["#BCB8C1", "#9892A0"], night: ["#FAF9FA", "#CBC6D2", "#837891"], nightDepth: ["#423E47", "#1E1C21"] },
+    pink: { face: ["#A89499", "#614D52", "#241E1F"], depth: ["#C1B8BA", "#A09295"], night: ["#FAF9FA", "#D2C6C9", "#91787E"], nightDepth: ["#473E40", "#211C1E"] },
+  },
+  fill: ["#FFFFFF", "#ECEBE8"],
+  nightFill: ["#2E2E31", "#161617"],
+  // touche principale graphite le jour (icône blanche), perle la nuit (icône graphite)
+  onSolid: ["#FFFFFF", "#1C1C1E"],
+  onSolidDepth: "rgba(0, 0, 0, 0.3)",
+};
+
+const NEUTRAL_PAL = {
+  ...p(
+    { bg: "#F5F4F2", bg2: "#E8E7E4", surf: "#FFFFFF", ink: "#1D1C1B", ink2: "#6B6966", line: "#161514", a: "#232221", a2: "#5A5754", on: "#FFFFFF", soft: "#ECEBE8" },
+    { bg: "#161617", bg2: "#0C0C0D", surf: "#1E1E20", ink: "#EEEDEB", ink2: "#A3A19D", line: "#040404", a: "#E9E6E1", a2: "#FFFFFF", on: "#141413", soft: "#2A2A2C" },
+    0,
+  ),
+  ...iconVars(NEUTRAL_ICONS),
+};
+
+/** Famille de bonbon : mêmes teintes jour et nuit (seul l'intérieur des icônes change la nuit). */
+const candy = (face: readonly string[], depth: readonly string[]): IconFamily => ({ face, depth, night: face, nightDepth: depth });
+
+/**
+ * The Cutest (décembre 2026, maquette `docs/design/palettes/the-cutest.html`) : la palette girly et
+ * mignonne, sans rose bébé. Bonbons pastel autour du rose et du lilas, chaque famille garde sa
+ * confiserie pour rester reconnaissable (barbe à papa, framboise, menthe sucrée, pervenche, pêche
+ * rosée, orchidée, lilas, bonbon). Fond blanc rosé vers le lilas le jour, prune profond la nuit ;
+ * touches glossy (reflet blanc sur le haut).
+ */
+const CUTEST_ICONS: IconPalette = {
+  families: {
+    nav: candy(["#F3E8FF", "#C9AEF7", "#8A68DA"], ["#B79AF0", "#7A5CCB"]),
+    red: candy(["#FFD0DE", "#FF7FA6", "#E33D7B"], ["#F2709A", "#BE2F68"]),
+    green: candy(["#E2FFF4", "#9DEBD0", "#45BBA8"], ["#7CD8BF", "#3BA7A2"]),
+    blue: candy(["#E6EEFF", "#B3C6FF", "#7380EE"], ["#98A6F5", "#6466D2"]),
+    play: candy(["#FFE0EE", "#FF9BC9", "#F0529E"], ["#F47FB6", "#C93E86"]),
+    gold: candy(["#FFF1DC", "#FFC8A8", "#F7868F"], ["#F6AE8E", "#DC6E7C"]),
+    violet: candy(["#F8DFFF", "#DA9BFF", "#9F55EC"], ["#C27EF2", "#8441C9"]),
+    pink: candy(["#FFE6F3", "#FFB0D8", "#F665AC"], ["#F98BC1", "#D04C93"]),
+  },
+  fill: ["#FFFFFF", "#FFF0F7"],
+  // la nuit, intérieur prune : les bonbons ressortent sans éblouir
+  nightFill: ["#5A4468", "#3E2C4C"],
+  onSolid: ["#FFFFFF", "#5A1A3E"],
+  onSolidDepth: "rgba(160, 30, 90, 0.3)",
+};
+
+// plus clair depuis la version glossy : nacre blanche le jour, crépuscule lilas la nuit (au lieu du prune)
+const CUTEST_PAL = {
+  ...p(
+    { bg: "#FFFAFC", bg2: "#FFF1F8", bg3: "#F6F0FF", surf: "#FFFFFF", ink: "#4A2B45", ink2: "#946A88", line: "#C98AAE", a: "#F98CC0", a2: "#FFB6D8", on: "#FFFFFF", soft: "#FFE3F0" },
+    { bg: "#4A3762", bg2: "#3B2A50", bg3: "#4A2F54", surf: "#5A4472", ink: "#FFF0F8", ink2: "#DCC6E6", line: "#2A1C38", a: "#FFAED4", a2: "#FFD2E8", on: "#4A1C3C", soft: "#6A5284" },
+  ),
+  "--ibox-backdrop": `radial-gradient(60% 70% at 0% 0%, ${ld("#FFE4F1", "#6A4A84")} 0%, transparent 70%), radial-gradient(55% 65% at 100% 10%, ${ld("#F0E6FF", "#7E4A78")} 0%, transparent 70%), radial-gradient(60% 60% at 60% 110%, ${ld("#FFEFE8", "#4A2F54")} 0%, transparent 70%), linear-gradient(170deg, ${ld("#FFFAFC", "#4A3762")}, ${ld("#FFF6FB", "#3B2A50")})`,
+  ...iconVars(CUTEST_ICONS),
+};
+
+/**
+ * Nature (décembre 2026, maquette `docs/design/palettes/nature.html`) : une forêt un matin d'été.
+ * Quatre verts portent tout (feuille, sapin, sauge, eucalyptus), du pastel au foncé ; le soleil, le
+ * miel, la rouille d'automne et la fleur de pommier réchauffent. Valider reste vert, fermer devient
+ * rouille. Fond crème du vert tendre au jaune soleil le jour, vert forêt profond la nuit.
+ */
+const NATURE_ICONS: IconPalette = {
+  families: {
+    nav: candy(["#F1F7E8", "#B3CDA2", "#62895C"], ["#8DB283", "#456F49"]),
+    red: candy(["#FFE0C2", "#EE8A4E", "#BE4E2A"], ["#D2693A", "#8C3A20"]),
+    green: candy(["#EBFFCF", "#93D85E", "#2F9C4E"], ["#62B64A", "#1F773D"]),
+    blue: candy(["#E0F6EE", "#82CCB5", "#2E8C80"], ["#5FB09D", "#1F6A64"]),
+    play: candy(["#FFF5B8", "#FFCB4C", "#F0892C"], ["#E6A231", "#B8621E"]),
+    gold: candy(["#FFF1C6", "#F2BE58", "#C4862A"], ["#D7A143", "#96621F"]),
+    violet: candy(["#DDF2D2", "#5FAA6A", "#22603F"], ["#3F8A55", "#18442D"]),
+    pink: candy(["#FFEAE0", "#F5AE92", "#D86E5C"], ["#E38E76", "#A9483D"]),
+  },
+  fill: ["#FFFFFF", "#F2F8E8"],
+  // la nuit, intérieur sous-bois
+  nightFill: ["#2C4634", "#16261C"],
+  // touche principale vert sapin le jour (icône blanche), vert pousse la nuit (icône sapin)
+  onSolid: ["#FFFFFF", "#1E4A2C"],
+  onSolidDepth: "rgba(10, 50, 25, 0.35)",
+};
+
+const NATURE_PAL = {
+  ...p(
+    { bg: "#FBFCF4", bg2: "#EEF6E2", bg3: "#FFF6DE", surf: "#FFFFFF", ink: "#22382A", ink2: "#5F7A63", line: "#3E6A48", a: "#2D7A45", a2: "#5FB55A", on: "#FFFFFF", soft: "#E3F0D6" },
+    { bg: "#1D3024", bg2: "#15241B", bg3: "#22281A", surf: "#243A2C", ink: "#EAF2E2", ink2: "#B4C9AA", line: "#0E1A12", a: "#8FD65A", a2: "#C6EC9A", on: "#13281A", soft: "#2E4A37" },
+  ),
+  "--ibox-backdrop": `radial-gradient(45% 55% at 100% 0%, ${ld("#FFF0B8", "#3E5A3A")} 0%, transparent 70%), radial-gradient(70% 60% at 0% 100%, ${ld("#D6EBC2", "#1C3A2A")} 0%, transparent 70%), linear-gradient(165deg, ${ld("#FBFCF2", "#243B2C")} 0%, ${ld("#EFF6E2", "#1A2D21")} 55%, ${ld("#F7F3DE", "#24301E")} 100%)`,
+  ...iconVars(NATURE_ICONS),
+};
+
 export const APP_THEMES: AppTheme[] = [
   { id: "ibox", name: "iBox", note: "Neutre, en noir et blanc", colors: ["#EEF0F3", "#2F3339", "#5E646E", "#FFFFFF"], vars: GRAPHITE },
-  { id: "fraise", name: "Fraise", note: "Rose poudré et fraise douce", colors: ["#FFE9EC", "#EE6F7E", "#FFB8BF", "#FFE4E7"], vars: p(
-    { bg: "#FFF7F5", bg2: "#FFE9EC", surf: "#FFFFFF", ink: "#3E2A31", ink2: "#7D6068", line: "#3E2A31", a: "#EE6F7E", a2: "#FFB8BF", on: "#FFFFFF", soft: "#FFE4E7" },
-    { bg: "#211A1C", bg2: "#171214", surf: "#2A2124", ink: "#F8EEEF", ink2: "#C4AEB3", line: "#0C0809", a: "#FF8E9A", a2: "#FFC4CA", on: "#2A0E14", soft: "#3A2A2E" },
-  ) },
-  { id: "peche", name: "Pêche", note: "Abricot et miel pastel", colors: ["#FFEBDC", "#F2915E", "#FFD2A6", "#FFE9DA"], vars: p(
-    { bg: "#FFF9F3", bg2: "#FFEBDC", surf: "#FFFFFF", ink: "#3D2A1E", ink2: "#7E6352", line: "#3D2A1E", a: "#F2915E", a2: "#FFD2A6", on: "#3A1D0E", soft: "#FFE9DA" },
-    { bg: "#211C18", bg2: "#161310", surf: "#2A2420", ink: "#FAF0E8", ink2: "#C8B5A6", line: "#0B0806", a: "#FFAA7A", a2: "#FFD8B5", on: "#2E1608", soft: "#3A2F27" },
-  ) },
-  { id: "menthe", name: "Menthe", note: "Vert d'eau et menthe fraîche", colors: ["#E2F5EE", "#45C29A", "#AEEBD3", "#DDF4EA"], vars: p(
-    { bg: "#F6FCF9", bg2: "#E2F5EE", surf: "#FFFFFF", ink: "#1E3730", ink2: "#587269", line: "#1E3730", a: "#45C29A", a2: "#AEEBD3", on: "#0D3326", soft: "#DDF4EA" },
-    { bg: "#18201D", bg2: "#101513", surf: "#1E2724", ink: "#EAF6F1", ink2: "#A2BAB1", line: "#050807", a: "#6FD8B2", a2: "#BDF1DC", on: "#0A2A1E", soft: "#24352F" },
-  ) },
-  { id: "ciel", name: "Ciel", note: "Bleu ciel pastel", colors: ["#E2EEFC", "#4A93E0", "#B2D6FA", "#E0ECFB"], vars: p(
-    { bg: "#F7FAFF", bg2: "#E2EEFC", surf: "#FFFFFF", ink: "#1E2C3E", ink2: "#5A6B80", line: "#1E2C3E", a: "#4A93E0", a2: "#B2D6FA", on: "#FFFFFF", soft: "#E0ECFB" },
-    { bg: "#181C24", bg2: "#101318", surf: "#1E232C", ink: "#EAF1FA", ink2: "#A0AEC0", line: "#05070A", a: "#7DB6F2", a2: "#C6E0FC", on: "#0B1C30", soft: "#243142" },
-  ) },
-  { id: "lavande", name: "Lavande", note: "Lilas et pervenche pastel", colors: ["#ECE6FB", "#8B76E3", "#D2C6FF", "#ECE6FC"], vars: p(
-    { bg: "#FAF8FF", bg2: "#ECE6FB", surf: "#FFFFFF", ink: "#2C2645", ink2: "#686282", line: "#2C2645", a: "#8B76E3", a2: "#D2C6FF", on: "#FFFFFF", soft: "#ECE6FC" },
-    { bg: "#1C1924", bg2: "#121017", surf: "#23202D", ink: "#F0EDFA", ink2: "#ABA5C2", line: "#06050A", a: "#AE9CF5", a2: "#DCD3FF", on: "#1A1235", soft: "#2E2A40" },
-  ) },
-  { id: "aurore", name: "Aurore", note: "Dégradé rose, lilas et bleu pastel", colors: ["#F3EEFE", "#B57BE0", "#FFB3CC", "#F1E7FA"], vars: p(
-    { bg: "#FFF1F5", bg2: "#F3EEFE", bg3: "#E9F3FF", surf: "#FFFFFF", ink: "#2F2840", ink2: "#6E6682", line: "#2F2840", a: "#B57BE0", a2: "#FFB3CC", on: "#FFFFFF", soft: "#F1E7FA" },
-    { bg: "#201820", bg2: "#191722", bg3: "#141A22", surf: "#24212D", ink: "#F4EEFA", ink2: "#ADA5C0", line: "#06050A", a: "#CDA0F2", a2: "#FFC2D6", on: "#24103A", soft: "#30293F" },
-  ) },
+  { id: "neutral", name: "Neutral", note: "Noir, blanc et gris, icônes en métal", colors: ["#161617", "#E9E6E1", "#53535B", "#F5F4F2"], vars: NEUTRAL_PAL },
+  { id: "cutest", name: "The Cutest", note: "Bonbons pastel, rose et lilas, touches glossy", colors: ["#FFF6FA", "#FF7EB6", "#C9AEF7", "#9DEBD0"], vars: CUTEST_PAL },
+  { id: "nature", name: "Nature", note: "Verts de forêt, touches de soleil et de miel", colors: ["#FBFCF4", "#2D7A45", "#93D85E", "#FFCB4C"], vars: NATURE_PAL },
   { id: "wii", name: "Wii", note: "", colors: ["#F2F4F6", "#34BEED", "#FFFFFF", "#C6CDD4", "#3A434C"], vars: WII, full: true, home: "channels", packOnly: true },
   { id: "wiiu", name: "Wii U", note: "", colors: ["#EEF2F0", "#00A5C8", "#FFFFFF", "#EF7D1A", "#3FA82F"], vars: WIIU, full: true, home: "pad", packOnly: true },
   { id: "ps3", name: "PS3", note: "", colors: ["#14171C", "#4C8FD6", "#FFFFFF", "#B9C0CA", "#A91A1F"], vars: PS3, full: true, home: "xmb", scheme: "dark", packOnly: true },
@@ -345,11 +467,14 @@ export const APP_THEMES: AppTheme[] = [
 export const PALETTES: AppTheme[] = APP_THEMES.filter((t) => !t.packOnly);
 
 /**
- * Palettes retirées en décembre 2026 (sept palettes pastel au lieu de quatorze) : chacune mène à la
- * plus proche. Lu à chaque usage, pour les réglages, les profils et les accueils partagés.
+ * Palettes retirées en décembre 2026 (les quatorze, puis les six pastel le 10/12) : chacune mène au défaut iBox.
+ * Lu à chaque usage, pour les réglages, les profils et les accueils partagés.
  */
 export const RETIRED_PALETTES: Record<string, string> = {
-  sakura: "fraise", agrume: "peche", sable: "peche", lagon: "menthe", foret: "menthe", ocean: "ciel", brume: "ciel", bonbon: "aurore",
+  // palettes disparues (anciennes, puis pastel retirées le 10/12/2026 pour les palettes faites main) :
+  // l'utilisateur retombe sur Neutral
+  sakura: "neutral", agrume: "neutral", sable: "neutral", lagon: "neutral", foret: "neutral", ocean: "neutral", brume: "neutral", bonbon: "neutral",
+  fraise: "neutral", peche: "neutral", menthe: "neutral", ciel: "neutral", lavande: "neutral", aurore: "neutral",
 };
 export const paletteId = (id: string): string => RETIRED_PALETTES[id] ?? id;
 

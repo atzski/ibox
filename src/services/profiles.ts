@@ -10,10 +10,10 @@ import { isTauri } from "./native";
  */
 export const PROFILE_PREF_KEYS = [
   "theme", "appTheme", "themePack", "themePackDark", "themePackTheme", "paletteBeforePack", "uiScale", "motion", "animatedBackground", "backgroundStyle", "customBackground", "backdropVisibility", "clearSheet",
-  "homeBackground", "collectionBackground", "homeBlocks", "homeLayout", "homeProfileActive", "homeProfileDecor", "libraryView", "coverZoom", "librarySort", "consoleFrames", "classicCases",
+  "homeBackground", "homeBackgroundScreens", "collectionBackground", "homeBlocks", "homeLayout", "homeProfileActive", "homeProfileDecor", "libraryView", "coverZoom", "librarySort", "consoleFrames", "classicCases",
   "avatarFavorites", "riotAvatars", "raUsername", "soundEnabled", "soundVolume",
   "ambienceEnabled", "ambienceVolume", "jingleVolume", "gameSounds", "clock12h", "friendAlerts",
-  "doNotDisturb", "downloadPopups", "favorites", "launchAnimation", "discordPresence",
+  "doNotDisturb", "downloadPopups", "noticeDisplay", "favorites", "launchAnimation", "launchSplash", "discordPresence",
   // carte suivie par le compte iNetbox du joueur (services/profileSync.ts)
   "profileCardUpdatedAt", "profileCardAccount",
 ] as const satisfies readonly (keyof SettingsState)[];

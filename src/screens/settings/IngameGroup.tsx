@@ -19,6 +19,7 @@ import { Group, Row, Toggle } from "./ui";
 export function IngameGroup() {
   const saved = useSettings((s) => s.androidIngame);
   const set = useSettings((s) => s.set);
+  const ingameMenu = useSettings((s) => s.ingameMenu !== false);
   const status = useAndroidNotify((s) => s.status);
   const p = ingamePrefs(saved);
   const change = (key: keyof IngamePrefs, value: boolean) => set("androidIngame", { ...p, [key]: value });
@@ -51,11 +52,18 @@ export function IngameGroup() {
       <Row label="Activité et invitations des amis" note="Ami qui lance un jeu, demandes d'ami, invitations, mentions">
         <Toggle checked={p.friends} onChange={(v) => change("friends", v)} label="Activité et invitations des amis" />
       </Row>
+      {/* même réglage que le menu en jeu du PC (`ingameMenu`) ; docs/ANDROID.md §36 */}
+      <Row label="Menu en jeu" note="Pause, états de RetroArch, capture et Quitter le jeu : sur l'écran du bas de la Thor, et en boutons dans la notification Partie en cours. Pour RetroArch, iBox ouvre ses commandes réseau le temps de la partie : un réglage changé dans ses menus pendant cette partie n'est pas gardé.">
+        <Toggle checked={ingameMenu} onChange={(v) => set("ingameMenu", v)} label="Menu en jeu" />
+      </Row>
       <Row label="Partie en cours" note="Temps de jeu et retour à iBox dans les notifications. Garde iBox éveillé pendant la partie, pour les succès et les messages.">
         <Toggle checked={p.session} onChange={(v) => change("session", v)} label="Partie en cours" />
       </Row>
-      <Row label="Capture d'écran" note="Capture du système : Marche + Volume bas, ou le bouton de capture de la console. Les images vont dans Pictures/Screenshots.">
-        <span />
+      <Row label="Captures dans iBox" note="Capture du système pendant la partie (Marche + Volume bas, ou le bouton de capture de la console) : au retour, elle rejoint Mes captures, prête pour le mur.">
+        <Toggle checked={p.captures} onChange={(v) => change("captures", v)} label="Captures dans iBox" />
+      </Row>
+      <Row label="Compteur d'images" note="RetroArch affiche les images par seconde en haut de l'image. Sur l'écran du bas de la Thor, le panneau Performances montre batterie et températures.">
+        <Toggle checked={p.fps} onChange={(v) => change("fps", v)} label="Compteur d'images" />
       </Row>
     </Group>
   );

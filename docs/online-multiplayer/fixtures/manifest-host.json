@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "os": "windows",
+  "retroarch": "1.22.2",
+  "core": { "file": "snes9x_libretro", "name": "Snes9x", "version": "1.62.3", "installed": true },
+  "game": {
+    "found": true,
+    "fingerprint": { "crc": "1A2B3C4D", "size": 1048576, "data": null, "patch": null }
+  },
+  "status": "ready",
+  "problems": []
+}

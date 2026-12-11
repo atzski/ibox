@@ -8,10 +8,13 @@ import { Bouge, Quartier, SectionTitle } from "@/components/community/Quartier";
 import { captureHome, HomeComposer, useHomeCapture, WallCard } from "@/components/community/Wall";
 import { ImportHomeDialog } from "@/components/home/HomeShareDialog";
 import { useHomeLayout } from "@/components/home/HomeTiles";
-import { takePendingShare } from "@/services/links";
+import { takePendingSection, takePendingShare } from "@/services/links";
 import { useReducedMotion, useScreenChrome } from "@/app/shellState";
+import { usePlatform } from "@/services/platform";
+import { openSteps } from "@/services/homeShortcuts";
 import { useHomeTab } from "@/app/homeTab";
-import { Button, Segmented } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
+import { FloatTabs } from "@/components/community/FloatTabs";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { BrandIcon } from "@/components/ui/BrandIcon";
 import { Modal } from "@/components/ui/Modal";
@@ -28,8 +31,10 @@ import { DEFAULT_KEYS } from "@/services/shortcuts";
 import { capabilities, useCapability } from "@/services/capabilities";
 import { Shortcut } from "@/components/ui/Shortcut";
 import { PostComposer } from "@/components/community/PostComposer";
+import { COMMUNITY_SECTION } from "@/app/split";
+import { RoomsTab } from "@/components/netplay/RoomsTab";
 
-type Tab = "feed" | "mine" | "moderation";
+type Tab = "feed" | "rooms" | "mine" | "moderation";
 
 /**
  * iBox Community en un seul écran : le quartier (maisons des amis), « Ça bouge » (parties, partages,
@@ -53,11 +58,21 @@ export function CommunityScreen() {
  * (`embedded` : la page de l'accueil défile déjà et garde ses propres aides ; le fond est celui de l'accueil).
  */
 export function CommunityBody({ embedded = false }: { embedded?: boolean }) {
-  const [tab, setTab] = useState<Tab>("feed");
+  const [tab, setTab] = useState<Tab>(() => takePendingSection() ?? "feed");
+  // deux écrans, menu en bas : les cases « Le quartier » et « Salons » choisissent la section (`app/split.ts`)
+  useEffect(() => {
+    const onSection = (e: Event) => { const v = (e as CustomEvent<Tab>).detail; if (v) setTab(v); };
+    window.addEventListener(COMMUNITY_SECTION, onSection);
+    return () => window.removeEventListener(COMMUNITY_SECTION, onSection);
+  }, []);
   // Android : rien n'est capturé sur l'appareil, seul le fil de la communauté reste
   const local = useCapability("localCaptures");
   const { role, open: waiting } = useModeration();
-  const shown: Tab = tab === "moderation" && !role ? "feed" : tab;
+  // salons en ligne : seulement dans l'application (RetroArch lancé par le natif), et là où le
+  // jeu en ligne existe (pas encore sur Android, docs/ANDROID.md §35)
+  const netplay = useCapability("netplay");
+  const rooms = isTauri() && netplay;
+  const shown: Tab = (tab === "moderation" && !role) || (tab === "rooms" && !rooms) ? "feed" : tab;
   // rôle et suspension suivent le compte connecté ; le fil les relit
   const account = useInetbox((s) => s.user?.id);
   useEffect(() => () => useModeration.setState(NO_MODERATION), [account]);
@@ -66,7 +81,8 @@ export function CommunityBody({ embedded = false }: { embedded?: boolean }) {
   const [posted, setPosted] = useState(0);
   return (
     <div className={embedded ? "px-[3rem] pb-10" : "h-full overflow-y-auto px-[3rem] pb-10"}>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-5">
+      {/* le grand titre, puis ses onglets juste dessous, alignés à gauche : on voit d'un coup d'œil qu'il y a des onglets */}
+      <div className="mt-2 flex flex-col items-start gap-3">
         <div className="flex min-w-0 items-center gap-3.5">
           <motion.span aria-hidden initial={{ opacity: 0, scale: 0.6, rotate: -14 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={SPRING.pop}
             // l'icône de l'onglet iBox Community, en couleur (dégradé vert), sur une touche de la barre
@@ -76,14 +92,16 @@ export function CommunityBody({ embedded = false }: { embedded?: boolean }) {
           <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={SPRING.smooth}
             className="font-display text-ink text-[2.3rem] leading-tight font-semibold">iBox Community</motion.h1>
         </div>
-        {(local || role) && <Segmented<Tab>
+        {/* onglets en logos flottants, comme sur l'écran du bas de la Thor (FloatTabs) */}
+        {(local || role || rooms) && <FloatTabs<Tab>
           label="iBox Community"
           value={shown}
-          onChange={(v) => { sound.play("tab"); setTab(v); }}
+          onChange={setTab}
           options={[
-            { value: "feed", label: "Le quartier", icon: "community" },
-            ...(local ? [{ value: "mine" as const, label: "Mes captures", icon: "front" as const }] : []),
-            ...(role ? [{ value: "moderation" as const, label: waiting > 0 ? `Modération (${waiting})` : "Modération", icon: "alert" as const }] : []),
+            { value: "feed", label: "Le quartier", icon: "community", tint: "#6FD3AE" },
+            ...(rooms ? [{ value: "rooms" as const, label: "Salons", icon: "gamepad" as const, tint: "#79C2F7" }] : []),
+            ...(local ? [{ value: "mine" as const, label: "Mes captures", icon: "front" as const, tint: "#F49AC1" }] : []),
+            ...(role ? [{ value: "moderation" as const, label: "Modération", icon: "alert" as const, tint: "#FFB08A", count: waiting }] : []),
           ]}
         />}
       </div>
@@ -92,6 +110,7 @@ export function CommunityBody({ embedded = false }: { embedded?: boolean }) {
         <motion.div key={shown} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={TWEEN.fast} className="mt-5">
           {shown === "feed"
             ? <Neighborhood version={posted} embedded={embedded} onMoment={local ? () => { sound.play("open"); setCompose({ start: null }); } : undefined} onPosted={() => setPosted((n) => n + 1)} />
+            : shown === "rooms" ? <RoomsTab />
             : shown === "mine" ? <Mine onCompose={(c) => setCompose({ start: c })} /> : <ModerationPanel />}
         </motion.div>
       </AnimatePresence>
@@ -105,18 +124,18 @@ export function CommunityBody({ embedded = false }: { embedded?: boolean }) {
 }
 
 /**
- * Comment capturer (C5) : le raccourci réel de l'overlay et la durée réelle des clips, lus dans
- * les réglages, jamais écrits en dur.
+ * Comment capturer (C5) : le menu en jeu, avec son raccourci réel lu dans les réglages, jamais
+ * écrit en dur.
  */
 function OverlayLine() {
-  const enabled = useSettings((s) => s.captureHotkey !== false);
-  const keys = useSettings((s) => s.captureKeys ?? DEFAULT_KEYS.capture);
+  const enabled = useSettings((s) => s.ingameMenu !== false);
+  const keys = useSettings((s) => s.ingameKeys ?? DEFAULT_KEYS.ingame);
   const chip = "flex items-center gap-2 rounded-full bg-[var(--ibox-white)] px-3.5 py-1.5 text-[0.88rem] font-bold text-ink shadow-xs ring-1 ring-ink/5";
-  if (!enabled) return <span className={chip}><Icon name="image" size="1.1em" />Le raccourci de l’overlay est désactivé : Paramètres › Système › Overlay et clips.</span>;
+  if (!enabled) return <span className={chip}><Icon name="image" size="1.1em" />Le menu en jeu est désactivé : Paramètres › Système › Menu en jeu et clips.</span>;
   return (
     <span className={chip}>
       <Icon name="image" size="1.1em" className="text-accent-text" />
-      Capturer un moment
+      Capturer un moment : menu en jeu
       <Shortcut combo={keys} />
     </span>
   );
@@ -130,6 +149,7 @@ const seeded = (seed: number) => { let x = Math.floor(seed * 233280); return () 
 /** Le quartier, « Ça bouge » et le mur, l'un sous l'autre. */
 function Neighborhood({ version, embedded, onMoment, onPosted }: { version: number; embedded: boolean; onMoment?: () => void; onPosted: () => void }) {
   const user = useInetbox((s) => s.user);
+  const status = useInetbox((s) => s.status);
   const blocks = useInetbox((s) => s.blocks);
   const friends = useInetbox((s) => s.friends);
   const { supported, role } = useModeration();
@@ -163,7 +183,8 @@ function Neighborhood({ version, embedded, onMoment, onPosted }: { version: numb
   const draft = useHomeDraft((s) => s.draft);
   const capture = useHomeCapture();
   // partager son accueil : sur PC (photo de la fenêtre), depuis l'onglet de l'accueil
-  const canShareHome = embedded && isTauri() && capabilities().capture;
+  // partout (§39) : capture de la fenêtre sous Windows, photo faite dans la page ailleurs
+  const canShareHome = embedded && isTauri();
   const patch = (id: string, change: Partial<SharedCapture>) =>
     setWall((w) => (w ? { ...w, items: w.items.map((x) => (x.id === id ? { ...x, ...change } : x)) } : w));
   // réaction affichée tout de suite, puis corrigée par la réponse du serveur
@@ -209,13 +230,8 @@ function Neighborhood({ version, embedded, onMoment, onPosted }: { version: numb
     else window.dispatchEvent(new CustomEvent<FriendsTarget>("ibox:open-friends", { detail: { view: "profile", friendId: h.whoId } }));
   };
 
-  if (!user) {
-    return (
-      <Empty icon="globe" title="Connectez-vous à iNetbox" body="Retrouvez vos amis, leurs parties et leurs plus beaux moments.">
-        <Button variant="primary" icon="user" onClick={() => useInetbox.getState().show()}>Se connecter</Button>
-      </Empty>
-    );
-  }
+  // hors ligne ou pas connecté : un écran clair qui dit quoi faire (docs/ANDROID.md §47)
+  if (!user || status === "offline" || status === "connecting") return <CommunityGate />;
   const now = Date.now();
   const featured = items ? momentOfTheWeek(items, now) : null;
   const ordered = items && featured ? [items.find((x) => x.id === featured)!, ...items.filter((x) => x.id !== featured)] : items;
@@ -290,8 +306,9 @@ function Neighborhood({ version, embedded, onMoment, onPosted }: { version: numb
 }
 
 function Mine({ onCompose }: { onCompose: (capture: LocalCapture) => void }) {
-  const captureKeys = useSettings((s) => s.captureKeys ?? DEFAULT_KEYS.capture);
   const user = useInetbox((s) => s.user);
+  // Android : captures du système prises pendant les parties, rapatriées au retour (§32)
+  const android = useCapability("systemNotifications");
   const [items, setItems] = useState<LocalCapture[] | null>(null);
   const [open, setOpen] = useState<LocalCapture | null>(null);
   const [caption, setCaption] = useState("");
@@ -304,6 +321,14 @@ function Mine({ onCompose }: { onCompose: (capture: LocalCapture) => void }) {
   const loadQuota = useCallback(() => { if (user) community.quota().then(setQuota).catch(() => undefined); }, [user]);
   const load = useCallback(() => void captures.list().then(setItems).catch(() => setItems([])), []);
   useEffect(load, [load]);
+  // captures arrivées pendant que l'onglet est ouvert (retour d'une partie)
+  useEffect(() => {
+    if (!android) return;
+    let off: (() => void) | undefined;
+    let gone = false;
+    void import("@tauri-apps/api/event").then(({ listen }) => listen("captures://imported", load)).then((f) => { if (gone) f(); else off = f; });
+    return () => { gone = true; off?.(); };
+  }, [android, load]);
   const full = quotaFull(quota, Date.now());
   const quotaLine = quotaText(quota, Date.now());
 
@@ -312,14 +337,16 @@ function Mine({ onCompose }: { onCompose: (capture: LocalCapture) => void }) {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-[1.3rem] font-semibold text-ink">Sur ce PC <span className="text-[1rem] text-ink-soft">({items.length})</span></h2>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <OverlayLine />
-          <Button icon="folder" onClick={() => void captures.folder()}>Ouvrir le dossier</Button>
-        </div>
+        <h2 className="font-display text-[1.3rem] font-semibold text-ink">{android ? "Sur cette console" : "Sur ce PC"} <span className="text-[1rem] text-ink-soft">({items.length})</span></h2>
+        {!android && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <OverlayLine />
+            <Button icon="folder" onClick={() => void captures.folder()}>Ouvrir le dossier</Button>
+          </div>
+        )}
       </div>
       {items.length === 0 ? (
-        <Empty icon="front" title="Aucune capture pour l’instant" body={!capabilities().capture ? "Sur Steam Deck, les captures se font avec Steam (bouton Steam + R1)." : `Appuyez sur ${captureKeys} au bon moment, en jeu ou non.`} />
+        <Empty icon="front" title="Aucune capture pour l’instant" body={android ? "Pendant une partie, prenez une capture avec la console (Marche + Volume bas, ou son bouton de capture) : elle arrive ici au retour dans iBox." : !capabilities().capture ? "Sur Steam Deck, les captures se font avec Steam (bouton Steam + R1)." : "Pendant une partie, ouvrez le menu en jeu (bouton Guide, PS ou Home) au bon moment, puis « Garder une capture »."} />
       ) : (
         <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4" data-nav-group="community-mine">
           {items.map((it, i) => <LocalCard key={it.name} item={it} index={i} onOpen={() => { setOpen(it); setCaption(""); setStatus(null); picked.current = new Map(); loadQuota(); }} />)}
@@ -331,6 +358,12 @@ function Mine({ onCompose }: { onCompose: (capture: LocalCapture) => void }) {
             <p className="flex flex-1 items-center gap-2 text-[0.88rem] font-semibold text-ink-soft">
               <Icon name="lock" size="1rem" />
               Les clips vidéo restent sur ce PC : la Communauté n’accepte que les images pour le moment.
+            </p>
+          ) : open.name.endsWith(".jpeg") ? (
+            // capture du système en JPEG : l'outil de publication la repasse en PNG pour le mur
+            <p className="flex flex-1 items-center gap-2 text-[0.88rem] font-semibold text-ink-soft">
+              <Icon name="marker" size="1rem" />
+              Pour la publier, ouvrez-la avec « Dessiner dessus ».
             </p>
           ) : user ? (
             <form className="flex flex-1 items-center gap-2" onSubmit={async (e) => {
@@ -464,6 +497,68 @@ function Burst() {
         );
       })}
     </div>
+  );
+}
+
+/** Suit la connexion du navigateur (Wi-Fi coupé, mode avion). */
+function useOnline(): boolean {
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+  }, []);
+  return online;
+}
+
+/**
+ * Hors ligne, en cours de connexion ou sans compte : le logo d'iBox Community, une phrase qui dit
+ * quoi faire, un seul bouton principal (focus de la manette dessus). Jamais « Mur indisponible ».
+ */
+function CommunityGate() {
+  const { status, user, busy } = useInetbox();
+  const online = useOnline();
+  const android = usePlatform((p) => !!p.android);
+  const reduced = useReducedMotion();
+  const [retrying, setRetrying] = useState(false);
+  const offline = !online || status === "offline";
+  const connecting = online && status === "connecting";
+  const retry = async () => {
+    sound.play("select");
+    setRetrying(true);
+    try { await useInetbox.getState().restore(); } finally { setRetrying(false); }
+  };
+  const title = offline ? "Vous êtes hors ligne" : connecting ? "Connexion à iNetbox…" : "Retrouvez vos amis";
+  // le titre dit l'essentiel ; une phrase courte, seulement si elle dit quoi faire
+  const body = offline
+    ? (android ? "Connectez la console au Wi-Fi, puis réessayez." : "Vérifiez la connexion, puis réessayez.")
+    : connecting ? null
+    : "Connectez-vous à iNetbox, c'est gratuit.";
+  return (
+    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={SPRING.smooth}
+      className="relative mt-4 overflow-hidden rounded-[2rem] bg-white px-6 py-10 text-center shadow-[var(--shadow-slab)]">
+      <motion.span aria-hidden className="mx-auto block w-fit"
+        animate={reduced || !connecting ? undefined : { y: [0, -5, 0] }}
+        transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}>
+        <span className={`block transition-[filter,opacity] duration-500 ${offline ? "opacity-80 grayscale-[0.55]" : ""}`}>
+          <BrandIcon name="community" size="5.5rem" />
+        </span>
+      </motion.span>
+      <h3 className="mt-3 font-display text-[1.6rem] leading-tight font-semibold text-ink">{title}</h3>
+      {body && <p className="mx-auto mt-1.5 max-w-[32rem] text-[0.95rem] font-semibold text-ink-soft">{body}</p>}
+      <div className="mt-6 flex flex-wrap justify-center gap-2">
+        {offline ? (
+          <>
+            <Button variant="primary" icon="reset" autoFocusScreen disabled={retrying} onClick={() => void retry()}>{retrying ? "Connexion…" : "Réessayer"}</Button>
+            {android && <Button icon="globe" onClick={() => void openSteps([{ kind: "settings", value: "panelInternet" }, { kind: "settings", value: "wifi" }], "Wi-Fi")}>Wi-Fi</Button>}
+          </>
+        ) : connecting ? null : (
+          <Button variant="primary" icon="user" autoFocusScreen disabled={busy || !!user} onClick={() => useInetbox.getState().show()}>Se connecter</Button>
+        )}
+      </div>
+    </motion.div>
   );
 }
 

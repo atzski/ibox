@@ -390,7 +390,7 @@ part quand même.
   n'est écrasé sans copie. À la manette, « Garder les deux » a le focus (il ne perd rien) ; les
   flèches passent d'un bouton à l'autre.
 - **Image du jeu** : à l'envoi, `capture.jpg` (miniature JPEG de 256 Ko au plus) est jointe à la
-  copie (`Meta.capture`) : dernière capture iBox de ce jeu (Alt+X), sinon image laissée par
+  copie (`Meta.capture`) : dernière capture iBox de ce jeu (menu en jeu), sinon image laissée par
   l'émulateur à côté de la sauvegarde (`Jeu.state.png` de RetroArch, `PIC1.PNG`/`ICON0.PNG` des
   dossiers PSP ; jamais pour une carte mémoire partagée). Les copies sans image (iBox plus
   ancien, rien trouvé) montrent un cadre vide. Google Drive l'emporte dans l'archive de la copie.
@@ -424,7 +424,7 @@ essayés. Noter l'heure des deux appareils avant de commencer.
    - PC : jouer, sauvegarder dans le jeu, quitter. Fiche › Sauvegardes : une copie « Fin de
      partie » ; « Synchroniser maintenant » dans les réglages.
    - Deck : lancer le même jeu. Attendu : « Sauvegarde plus récente » avec l'appareil du PC, sa
-     date, sa taille (et son image si une capture Alt+X a été prise). « Remettre et jouer » :
+     date, sa taille (et son image si une capture a été prise depuis le menu en jeu). « Remettre et jouer » :
      la partie reprend où elle était sur le PC.
    - Deck : avancer, sauvegarder, quitter. PC : lancer. Attendu : la même question, dans
      l'autre sens ; la partie reprend où elle était sur le Deck.

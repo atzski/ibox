@@ -1,6 +1,6 @@
 import { saved } from "@/services/saved";
 import { SPRING, TWEEN } from "@/motion/tokens";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { input } from "@/input/InputController";
@@ -19,10 +19,15 @@ import { pcApi } from "@/services/pc";
 import { metadataApi } from "@/services/metadata";
 import { HELP, shellApi } from "@/services/shell";
 import { isTauri } from "@/services/native";
+import { keysLead, useKeyStorage } from "@/services/keyStorage";
 import { sound } from "@/services/sound";
 import { usePlatform } from "@/services/platform";
+import { ANDROID_STEPS, closeSetupWizard, type StepId } from "@/services/androidSetup";
+import { Step } from "./wizardUi";
+import { ButtonsStep, ConsolesStep, HomeStep, PermissionsStep, ScreensStep, StorageStep } from "./AndroidSetupSteps";
 
-type StepId = "welcome" | "profile" | "games" | "emulators" | "pc" | "keys" | "achievements" | "saves" | "background" | "done";
+
+
 const ALL_STEPS: { id: StepId; label: string }[] = [
   { id: "welcome", label: "Bienvenue" },
   { id: "profile", label: "Profil" },
@@ -42,15 +47,16 @@ const ALL_STEPS: { id: StepId; label: string }[] = [
  * chemin exact pour les obtenir), Google Drive pour les sauvegardes de jeu, comportement dans Windows. Tout est modifiable
  * ensuite dans les Paramètres ; chaque étape peut être passée.
  */
-export function SetupWizard() {
+export function SetupWizard({ only = null }: { only?: StepId | null } = {}) {
   const navRoot = useNavRoot();
   // Linux (Steam Deck) : pas d'étape « iBox et Windows » (ni zone de notification, ni démarrage automatique)
   const linux = usePlatform((p) => p.os === "linux");
   // Android : ni émulateurs pour PC, ni jeux PC, ni clés (pas de coffre), ni étape Windows
   const android = usePlatform((p) => p.android === true);
-  const STEPS = android
-    ? ALL_STEPS.filter((s) => s.id !== "background" && s.id !== "emulators" && s.id !== "pc" && s.id !== "keys" && s.id !== "achievements" && s.id !== "saves")
-    : linux ? ALL_STEPS.filter((s) => s.id !== "background") : ALL_STEPS;
+  const all = android ? ANDROID_STEPS : linux ? ALL_STEPS.filter((s) => s.id !== "background") : ALL_STEPS;
+  // une seule étape, ouverte depuis les Paramètres : sans « Bienvenue » ni « Prêt »
+  const single = only ? all.filter((s) => s.id === only) : [];
+  const STEPS = single.length > 0 ? single : all;
   const [i, setI] = useState(0);
   const [dir, setDir] = useState(1);
   const step = STEPS[i];
@@ -61,6 +67,7 @@ export function SetupWizard() {
   };
   const finish = () => {
     sound.play("success");
+    closeSetupWizard();
     useSettings.getState().set("setupDone", true);
     useSession.getState().choose();
     // première actualisation : les jeux des dossiers ajoutés, puis leurs jaquettes
@@ -70,7 +77,11 @@ export function SetupWizard() {
   // écran au premier plan : la manette et le clavier y restent, « Retour » ne le ferme pas
   useEffect(() => {
     const id = requestAnimationFrame(() => input.focusInitial());
-    const off = input.onBack(() => true);
+    // une étape seule se ferme avec Retour ; l'assistant entier, non
+    const off = input.onBack(() => {
+      if (single.length > 0) closeSetupWizard();
+      return true;
+    });
     return () => {
       cancelAnimationFrame(id);
       off();
@@ -96,7 +107,7 @@ export function SetupWizard() {
               <div className="h-1.5 overflow-hidden rounded-full bg-ink/8">
                 <div className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-300" style={{ width: n <= i ? "100%" : "0%" }} />
               </div>
-              <span className={`truncate text-[0.7rem] font-extrabold ${n === i ? "text-ink" : "text-ink-faint"}`}>{s.label}</span>
+              <span className={`truncate text-[0.7rem] font-extrabold ${n === i ? "text-ink" : "text-ink-faint"} ${STEPS.length > 8 && n !== i ? "max-[900px]:invisible" : ""}`}>{s.label}</span>
             </div>
           ))}
         </div>
@@ -113,8 +124,22 @@ export function SetupWizard() {
             >
               {step.id === "welcome" && <Welcome />}
               {step.id === "profile" && <ProfileStep />}
+              {step.id === "buttons" && <ButtonsStep />}
+              {step.id === "screens" && <ScreensStep />}
+              {step.id === "permissions" && <PermissionsStep />}
+              {step.id === "home" && <HomeStep />}
+              {step.id === "consoles" && <ConsolesStep />}
+              {step.id === "storage" && <StorageStep />}
               {step.id === "games" && (
-                <Step icon="folder" title="Où sont vos jeux ?" lead="Ajoutez les dossiers qui contiennent vos jeux de console. iBox les lit sans jamais les déplacer ni les modifier.">
+                <Step
+                  icon="folder"
+                  title="Où sont vos jeux ?"
+                  lead={
+                    android
+                      ? "Le dossier des jeux d'iBox y est déjà si vous l'avez créé. Ajoutez les autres dossiers qui contiennent des jeux : iBox les lit sans jamais les déplacer ni les modifier."
+                      : "Ajoutez les dossiers qui contiennent vos jeux de console. iBox les lit sans jamais les déplacer ni les modifier."
+                  }
+                >
                   <FoldersPanel />
                 </Step>
               )}
@@ -134,40 +159,40 @@ export function SetupWizard() {
         </div>
 
         <div className="flex items-center justify-between gap-3 border-t border-ink/8 px-8 py-5">
-          {i > 0 ? (
-            <Button icon="back" cue="back" onClick={() => go(i - 1)}>
-              Retour
-            </Button>
+          {single.length > 0 ? (
+            <>
+              <span />
+              <Button variant="primary" size="lg" icon="check" onClick={closeSetupWizard} data-autofocus>
+                Terminé
+              </Button>
+            </>
           ) : (
-            <Button variant="ghost" cue="back" onClick={finish}>
-              Passer la configuration
-            </Button>
-          )}
-          {step.id === "done" ? (
-            <Button variant="primary" size="lg" icon="play" onClick={finish}>
-              C'est parti
-            </Button>
-          ) : (
-            <Button variant="primary" size="lg" onClick={() => go(i + 1)} data-autofocus>
-              {i === 0 ? "Commencer" : "Continuer"}
-              <Icon name="chevronRight" />
-            </Button>
+            <>
+              {i > 0 ? (
+                <Button icon="back" cue="back" onClick={() => go(i - 1)}>
+                  Retour
+                </Button>
+              ) : (
+                <Button variant="ghost" cue="back" onClick={finish}>
+                  Passer la configuration
+                </Button>
+              )}
+              {step.id === "done" ? (
+                <Button variant="primary" size="lg" icon="play" onClick={finish}>
+                  C'est parti
+                </Button>
+              ) : (
+                <Button variant="primary" size="lg" onClick={() => go(i + 1)} data-autofocus>
+                  {i === 0 ? "Commencer" : "Continuer"}
+                  <Icon name="chevronRight" />
+                </Button>
+              )}
+            </>
           )}
         </div>
       </div>
     </motion.div>,
     document.body,
-  );
-}
-
-function Step({ icon, title, lead, children }: { icon: IconName; title: string; lead: string; children?: ReactNode }) {
-  return (
-    <div>
-      <Icon name={icon} size={36} className="text-ink" />
-      <h2 id="ibox-wizard-step" className="mt-4 font-display text-[1.9rem] leading-tight font-semibold text-ink">{title}</h2>
-      <p className="mt-2 max-w-[40rem] text-[1rem] font-semibold text-ink-soft">{lead}</p>
-      {children && <div className="mt-6">{children}</div>}
-    </div>
   );
 }
 
@@ -241,6 +266,8 @@ function Welcome() {
 function ProfileStep() {
   const s = useSettings();
   const [editing, setEditing] = useState(false);
+  // Android et Linux n'ont pas l'étape « iBox et Windows » : le choix « Qui joue ? » vient ici
+  const noBackgroundStep = usePlatform((p) => p.android === true || p.os === "linux");
   return (
     <Step icon="user" title="Votre profil" lead="Votre nom et votre avatar apparaissent sur l'accueil et, si vous utilisez iNetbox, chez vos amis.">
       <div className="flex items-center gap-6">
@@ -264,6 +291,11 @@ function ProfileStep() {
           </div>
         </div>
       </div>
+      {noBackgroundStep && (
+        <div className="mt-4">
+          <Switch checked={s.askProfileOnStart} onChange={(v) => s.set("askProfileOnStart", v)} label="Demander « Qui joue ? » au démarrage" note="Choix du profil à chaque ouverture d'iBox." />
+        </div>
+      )}
       {editing && <ProfileModal onClose={() => setEditing(false)} />}
     </Step>
   );
@@ -430,16 +462,12 @@ function SavesStep() {
 }
 
 function KeysStep() {
-  const linux = usePlatform((p) => p.os === "linux");
+  const keys = useKeyStorage();
   return (
     <Step
       icon="key"
       title="Images et stickers"
-      lead={
-        linux
-          ? "Des clés gratuites et facultatives pour aller plus loin. Elles restent sur cet appareil, jamais envoyées ailleurs."
-          : "Des clés gratuites et facultatives pour aller plus loin. Elles restent dans le coffre de Windows, jamais en clair."
-      }
+      lead={keysLead(keys)}
     >
       <div className="flex flex-col divide-y-2 divide-[var(--ibox-cream)]">
         <KeyCard

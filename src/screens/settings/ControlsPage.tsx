@@ -1,10 +1,37 @@
+import { useState } from "react";
 import { ControlsSheet } from "@/components/shell/QuickMenu";
 import { useSettings } from "@/services/settings";
 import { Segmented } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { padLabels, useGamepad, type ConfirmSide, type PadFamily } from "@/input/gamepad";
 import { useInteractionMode, type InteractionPreference } from "@/services/interactionMode";
+import { Button } from "@/components/ui/Button";
+import { PressAPrompt, usePressA } from "@/components/shell/PressA";
+import { confirmButton } from "@/input/gamepad";
 import { Group, Row } from "./ui";
+
+/** Ancien réglage par position (« Bas », « Droite ») lu comme « A valide » ou « B valide ». */
+export function confirmChoice(side: ConfirmSide, family: PadFamily): "auto" | "swap" {
+  if (side === "auto" || side === "swap") return side;
+  return side === confirmButton(family, "auto") ? "auto" : "swap";
+}
+
+/** « Appuyez sur A » à la demande : iBox se trompe de bouton sur cette console. */
+function PressARow() {
+  const [on, setOn] = useState(false);
+  const { done, again, restart } = usePressA(on);
+  return (
+    <Row label="Reconnaître le bouton A" note={on ? undefined : "Si A et B sont inversés"}>
+      {on && !done ? (
+        <PressAPrompt done={false} again={again} />
+      ) : (
+        <Button variant="soft" onClick={() => { restart(); setOn(true); }}>
+          {done ? "Recommencer" : "Commencer"}
+        </Button>
+      )}
+    </Row>
+  );
+}
 
 // ——— Manette ———
 
@@ -17,6 +44,7 @@ export function ControlsPage() {
     playstation: "manette type PlayStation",
     nintendo: "manette type Nintendo",
     deck: "commandes du Steam Deck",
+    handheld: "commandes de la console",
     generic: "manette standard",
   };
   return (
@@ -40,17 +68,17 @@ export function ControlsPage() {
       <InteractionGroup />
       <Group title="Boutons" icon="motion">
         <Row label="Bouton de validation" note={`Valider : ${labels.confirm} · Retour : ${labels.back}`}>
-          <Segmented<ConfirmSide>
+          <Segmented<"auto" | "swap">
             label="Bouton de validation"
-            value={s.gamepadConfirm}
+            value={confirmChoice(s.gamepadConfirm, pad.family)}
             onChange={(v) => s.set("gamepadConfirm", v)}
             options={[
-              { value: "auto", label: "Auto" },
-              { value: "south", label: "Bas" },
-              { value: "east", label: "Droite" },
+              { value: "auto", label: "A valide" },
+              { value: "swap", label: "B valide" },
             ]}
           />
         </Row>
+        <PressARow />
       </Group>
       <Group title="Commandes" icon="grid" note="Les mêmes partout dans iBox. Valider un champ de texte à la manette ouvre le clavier virtuel ; dans la fiche d'un jeu, les gâchettes zooment sur le boîtier.">
         <div className="border-none py-1">

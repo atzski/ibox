@@ -18,17 +18,32 @@ pub struct PadDriver {
     pub installed: bool,
     /// Une manette d'invité est arrivée alors que le pilote manquait.
     pub guest_pad_waiting: bool,
+    /// Un jeu lancé par iBox dans RetroArch écoute le Network RetroPad : le pilote n'est pas utile.
+    pub retroarch: bool,
+    /// Joueurs de RetroArch tenus par des invités (Network RetroPad), 2, 3…
+    pub retropad_players: Vec<u8>,
 }
 
 pub fn status() -> PadDriver {
     PadDriver {
         installed: installed(),
         guest_pad_waiting: super::input::GUEST_PAD_WAITING.load(std::sync::atomic::Ordering::Relaxed),
+        retroarch: super::retropad::running(),
+        retropad_players: super::retropad::players(),
     }
 }
 
+/// Vrai seulement si le bus répond vraiment : une clé de service restée après une désinstallation
+/// incomplète, ou un pilote qui attend un redémarrage, ne compte pas (sinon la manette de l'invité
+/// restait muette sans que rien ne soit proposé).
 #[cfg(windows)]
 pub fn installed() -> bool {
+    crate::remote_play::input::pads::vigem_status().is_ok()
+}
+
+/// Service ViGEmBus inscrit dans Windows, qu'il réponde ou non.
+#[cfg(windows)]
+fn registered() -> bool {
     winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
         .open_subkey(r"SYSTEM\CurrentControlSet\Services\ViGEmBus")
         .is_ok()
@@ -105,6 +120,8 @@ pub fn install() -> Result<PadDriver, String> {
         Ok(status())
     } else if refused(&out) {
         Err("installation refusée dans l'invite de Windows".into())
+    } else if registered() {
+        Err("le pilote est installé mais ne répond pas encore : redémarrez l'ordinateur".into())
     } else {
         Err(format!("le pilote n'a pas pu être installé (code {})", out.status.code().unwrap_or(-1)))
     }

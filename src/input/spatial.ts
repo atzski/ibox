@@ -77,13 +77,19 @@ export function pickNext(from: Rect, candidates: Rect[], dir: NavDirection, opts
   const aligned = !horizontal && !!opts.overlapFirst && candidates.some((c) => ahead(c) && overlapOf(c) > 0);
   const eligible = (c: Rect) => ahead(c) && (!aligned || overlapOf(c) > 0);
   let band = Infinity;
+  /** Étendue (dans l'axe du déplacement) des éléments de la rangée la plus proche. */
+  let rows: Array<[number, number]> = [];
   if (!horizontal) {
     let nearest = Infinity;
     candidates.forEach((c) => {
       if (eligible(c)) nearest = Math.min(nearest, gapOf(c));
     });
     band = nearest + Math.max(24, (fromEnd - fromStart) * 0.5);
+    rows = candidates.filter((c) => eligible(c) && gapOf(c) <= band).map((c) => [c.y, c.y + c.h]);
   }
+  // Un élément plus court posé dans cette rangée en fait partie : sur l'accueil, une petite case
+  // (application) à côté d'une grande (étagère) était sautée, la grande finissant plus près.
+  const inBand = (c: Rect) => gapOf(c) <= band || rows.some(([s, e]) => Math.min(e, c.y + c.h) - Math.max(s, c.y) > 0);
 
   candidates.forEach((c, i) => {
     if (!eligible(c)) return;
@@ -92,7 +98,7 @@ export function pickNext(from: Rect, candidates: Rect[], dir: NavDirection, opts
     const cCenter = (cStart + cEnd) / 2;
 
     const gap = gapOf(c);
-    if (gap > band) return;
+    if (!inBand(c)) return;
     const centerGap = Math.abs(cCenter - fromCenter);
 
     const oStart = horizontal ? c.y : c.x;

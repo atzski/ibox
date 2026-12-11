@@ -315,7 +315,7 @@ fn phase1c_browser_bridge() {
     *super::host::TEST_LINK.lock().unwrap() = link;
     let opts = HostOptions {
         network: if std::env::var("IBOX_RP_INTERNET").is_ok_and(|v| v == "1") {
-            super::host::Network::Internet { stun: crate::remote_play::config::Config::default().stun_servers }
+            super::host::Network::Internet { stun: crate::remote_play::config::Config::default().stun_servers, upnp: false }
         } else if std::env::var("IBOX_RP_LAN").is_ok_and(|v| v == "1") {
             super::host::Network::Lan
         } else {

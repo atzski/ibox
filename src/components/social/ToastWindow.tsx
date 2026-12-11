@@ -132,6 +132,8 @@ export function Toast({ toast, onDone }: { toast: ToastPayload; dark?: boolean; 
 
   const line =
     toast.kind === "game" ? <>lance <b className="font-bold text-white">{toast.gameTitle}</b></>
+    : toast.kind === "invite" && toast.netplay && toast.joinRequest ? <>demande à rejoindre votre partie de <b className="font-bold text-white">{toast.gameTitle}</b>. Cliquez pour répondre.</>
+    : toast.kind === "invite" && toast.netplay ? <>vous invite à jouer à <b className="font-bold text-white">{toast.gameTitle}</b> en ligne. Cliquez pour répondre.</>
     : toast.kind === "invite" && toast.remotePlay ? <>{toast.mode === "play" ? "vous invite à jouer sur son PC (Remote Play)." : "vous invite à regarder son écran (Remote Play)."} Cliquez pour répondre.</>
     : toast.kind === "invite" ? <>vous invite à <b className="font-bold text-white">{toast.gameTitle}</b></>
     : toast.kind === "request" ? <>vous a ajouté en ami. Cliquez pour accepter.</>
@@ -150,7 +152,7 @@ export function Toast({ toast, onDone }: { toast: ToastPayload; dark?: boolean; 
       onMouseLeave={() => setPaused(false)}
       onClick={() => click(toast.kind === "request")}
       // verre sombre teinté, contour blanc épais (voir RIM)
-      className="ibox-toast-card group relative flex min-h-[6.4rem] w-[24rem] cursor-pointer items-center gap-3.5 overflow-hidden rounded-[1.6rem] p-3 pr-5 pb-4 text-white backdrop-blur-xl backdrop-saturate-150"
+      className="ibox-toast-card ibox-on-dark group relative flex min-h-[6.4rem] w-[24rem] cursor-pointer items-center gap-3.5 overflow-hidden rounded-[1.6rem] p-3 pr-5 pb-4 text-white backdrop-blur-xl backdrop-saturate-150"
       style={{ background: glass(look), boxShadow: RIM }}
     >
       {/* reflet du verre : haut éclairci, bord intérieur clair */}

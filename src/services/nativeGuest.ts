@@ -5,6 +5,9 @@
  * H.264 arrivent ici par un `Channel` Tauri binaire, puis WebCodecs (`VideoDecoder`) les décode
  * et elles sont dessinées dans un `<canvas>`. Trame : voir `remote_play/guest/mod.rs`.
  */
+import { usePlatform } from "./platform";
+
+const isAndroid = () => !!usePlatform.getState().android;
 
 /** En-tête binaire d'une trame (16 octets). */
 export const HEADER = 16;
@@ -423,7 +426,7 @@ let engineKnown: GuestEngine | null = null;
  * N de Windows sans Media Feature Pack, WebView trop ancien) : WebRTC du WebView.
  */
 export function guestEngine(linux: boolean): Promise<GuestEngine> {
-  if (linux) return Promise.resolve("native"); // WebKitGTK n'a pas de WebRTC
+  if (linux && !isAndroid()) return Promise.resolve("native"); // WebKitGTK n'a pas de WebRTC
   engineProbe ??= (async (): Promise<GuestEngine> => {
     try {
       const forced = localStorage.getItem(ENGINE_KEY);
@@ -431,6 +434,9 @@ export function guestEngine(linux: boolean): Promise<GuestEngine> {
     } catch {
       /* stockage indisponible */
     }
+    // Android : WebRTC de la WebView (Chromium, décodage matériel) d'abord ; l'invité natif ferait
+    // passer chaque image par le pont Tauri d'Android. Natif si la WebView n'a pas WebRTC (§31).
+    if (isAndroid()) return typeof RTCPeerConnection === "undefined" ? "native" : "webview";
     if (typeof VideoDecoder === "undefined" || typeof EncodedVideoChunk === "undefined") return "webview";
     for (const codec of [PROBE_CODECS.high51, PROBE_CODECS.high, PROBE_CODECS.main]) {
       try {
@@ -446,7 +452,7 @@ export function guestEngine(linux: boolean): Promise<GuestEngine> {
 
 /** Résultat déjà connu (sondé plus tôt), sans attendre. */
 export function knownGuestEngine(linux: boolean): GuestEngine | null {
-  return linux ? "native" : engineKnown;
+  return linux && !isAndroid() ? "native" : engineKnown;
 }
 
 // ——— Session d'invité native (Steam Deck, puis Windows), même interface que `GuestSession` ———

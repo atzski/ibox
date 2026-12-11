@@ -59,6 +59,9 @@ pub struct Config {
     pub invite_ttl_secs: u32,
     pub idle_timeout_mins: u32,
     pub lan_discovery: bool,
+    /// « Ouvrir le port sur la box (UPnP) » : pendant une session Internet, l'hôte demande à sa
+    /// box d'ouvrir le port UDP de la session, refermé à la fin.
+    pub upnp: bool,
     pub stun_servers: Vec<String>,
     pub show_stats: bool,
     pub blocked_accounts: Vec<String>,
@@ -94,6 +97,7 @@ impl Default for Config {
             invite_ttl_secs: 120,
             idle_timeout_mins: 30,
             lan_discovery: false,
+            upnp: true,
             stun_servers: vec!["stun:stun.cloudflare.com:3478".into(), "stun:stun.l.google.com:19302".into()],
             show_stats: false,
             blocked_accounts: Vec::new(),

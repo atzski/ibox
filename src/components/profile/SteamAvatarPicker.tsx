@@ -5,9 +5,24 @@ import { requirePlatform } from "@/domain/platforms";
 import { useMemo, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/Button";
-import { useGameSearch } from "./useGameSearch";
-import { CatalogHits } from "./BannerFromGame";
 import { humanError } from "@/services/humanError";
+import { ArtSearchPanel } from "@/components/assets/ArtSearchPanel";
+import type { ArtPic } from "@/services/artSearch";
+
+/** Image (octets) → avatar carré 256 px, l'image entière centrée (une jaquette n'est pas étirée). */
+async function squareAvatar(buffer: ArrayBuffer): Promise<string> {
+  const bitmap = await createImageBitmap(new Blob([buffer]));
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 256;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Impossible de préparer l’avatar.");
+    const scale = Math.min(256 / bitmap.width, 256 / bitmap.height);
+    const w = bitmap.width * scale, h = bitmap.height * scale;
+    context.drawImage(bitmap, (256 - w) / 2, (256 - h) / 2, w, h);
+    return canvas.toDataURL("image/webp", 0.9);
+  } finally { bitmap.close(); }
+}
 
 type Hit = { id: number; name: string };
 type Artwork = { url: string; thumb: string };
@@ -25,7 +40,6 @@ export function SteamAvatarPicker({ games, onChoose, riotPortraits }: { games: G
   const library = useMemo(() => games.filter((game) => matchesQuery(
     `${game.title} ${requirePlatform(game.platformId).name}`, filter,
   )).sort((a, b) => a.sortTitle.localeCompare(b.sortTitle)), [games, filter]);
-  const catalog = useGameSearch(filter);
 
   async function loadImages(hit: Hit) {
     setImages([]);
@@ -47,12 +61,17 @@ export function SteamAvatarPicker({ games, onChoose, riotPortraits }: { games: G
           <input data-focusable aria-label="Chercher n'importe quel jeu" placeholder="Chercher n'importe quel jeu"
             value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(48); }}
             className="ibox-focusable w-full rounded-lg bg-white px-3 py-2" />
-          <CatalogHits query={filter} {...catalog} onPick={(hit) => {
-            setSelected({ title: hit.name });
-            setQuery(hit.name);
-            setHits([hit]);
-            void run(() => loadImages(hit));
-          }} />
+          {filter.trim().length >= 2 && (
+            <ArtSearchPanel want="avatar" query={filter} onPicked={async (p: ArtPic) => {
+              // aperçu léger d'abord (toujours lisible), sinon l'original
+              let buffer: ArrayBuffer | null = null;
+              for (const url of [p.url, p.thumb]) {
+                try { buffer = await invoke<ArrayBuffer>("image_fetch", { url }); break; } catch { /* suivant */ }
+              }
+              if (!buffer) throw new Error("Image indisponible.");
+              onChoose(await squareAvatar(buffer));
+            }} />
+          )}
           {filter.trim().length >= 2 && library.length > 0 && <h4 className="text-[0.75rem] font-extrabold text-ink-soft">Ma collection</h4>}
           <div data-nav-group="avatar-library" className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-3">
             {library.slice(0, limit).map((game) => (
@@ -110,15 +129,7 @@ export function SteamAvatarPicker({ games, onChoose, riotPortraits }: { games: G
           className="ibox-focusable ibox-lift aspect-square overflow-hidden rounded-xl bg-white"
           onClick={() => void run(async () => {
             const buffer = await invoke<ArrayBuffer>("avatar_steam_download", { url: image.url });
-            const bitmap = await createImageBitmap(new Blob([buffer]));
-            try {
-              const canvas = document.createElement("canvas");
-              canvas.width = canvas.height = 256;
-              const context = canvas.getContext("2d");
-              if (!context) throw new Error("Impossible de préparer l’avatar.");
-              context.drawImage(bitmap, 0, 0, 256, 256);
-              onChoose(canvas.toDataURL("image/webp", 0.9));
-            } finally { bitmap.close(); }
+            onChoose(await squareAvatar(buffer));
           })}>
           <img src={image.thumb} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" />
         </button>)}

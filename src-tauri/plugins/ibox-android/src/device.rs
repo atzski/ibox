@@ -35,6 +35,18 @@ struct FrameRate {
     hz: u32,
 }
 
+#[derive(Serialize)]
+struct ConsolePermission<'a> {
+    kind: &'a str,
+}
+
+#[derive(Serialize)]
+struct LightsColor {
+    r: u8,
+    g: u8,
+    b: u8,
+}
+
 #[derive(Deserialize)]
 struct Refresh {
     refresh: u32,
@@ -43,6 +55,32 @@ struct Refresh {
 impl<R: Runtime> IboxAndroid<R> {
     pub fn device_state(&self) -> Result<DeviceState> {
         self.call("deviceState", ())
+    }
+
+    /// Paramètres console (`ConsoleState.kt`, docs/ANDROID.md §51) : Wi-Fi, Bluetooth, manettes,
+    /// écran, son, heure. Les changements arrivent aussi par l'événement `console`. Forme décrite
+    /// par `src/services/consoleState.ts` : passée telle quelle à l'interface.
+    pub fn console_state(&self) -> Result<serde_json::Value> {
+        self.call("consoleState", ())
+    }
+
+    /// Autorisation facultative de l'onglet Console : `location` (nom du réseau Wi-Fi) ou
+    /// `bluetooth` (appareils appairés). Répond l'état après le dialogue d'Android.
+    pub fn console_permission(&self, kind: &str) -> Result<serde_json::Value> {
+        if kind != "location" && kind != "bluetooth" {
+            return Err(crate::Error::Android(format!("Autorisation inconnue : {kind}")));
+        }
+        self.call("consolePermission", ConsolePermission { kind })
+    }
+
+    /// Lumières des sticks (`Lights.kt`) : `{ available, zones }`.
+    pub fn lights_probe(&self) -> Result<serde_json::Value> {
+        self.call("lightsProbe", ())
+    }
+
+    /// Couleur des lumières des sticks (0, 0, 0 : éteintes) ; `{ zones }` écrites.
+    pub fn lights_set(&self, r: u8, g: u8, b: u8) -> Result<serde_json::Value> {
+        self.call("lightsSet", LightsColor { r, g, b })
     }
 
     /// Fréquence d'affichage voulue (0 : choix du système) ; renvoie celle obtenue.

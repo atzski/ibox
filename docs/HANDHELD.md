@@ -369,3 +369,86 @@ reconnu, son palier de performance et la taille du texte ; ni clé ni mot de pas
 **À renvoyer** (Discord, salon des bêta-testeurs) : le rapport de problème, vos réponses numérotées,
 une capture de chaque écran qui déborde ou se lit mal, et si possible une courte vidéo d'une
 saccade.
+
+## 7. Linux et Steam Deck : ce qui rejoint Windows (alignement L4, L5, L6, L11)
+
+Écarts de `docs/design/alignement-plateformes.md` comblés le 10/12/2026 (session
+linux-alignement). Rien n'a encore été essayé sur un vrai Deck : voir « Essais » plus bas.
+
+### Music in the Box pendant la partie (L4)
+
+- **Combo Vue + Y** : manettes lues en natif par evdev (`src-tauri/src/linux_pad.rs`,
+  `/dev/input/event*` sans bloquer, `libc` seulement), comme XInput sous Windows. Le fil de la
+  manette (`music/overlay.rs`) est le même sur les deux systèmes. Lecture partagée, jamais
+  `EVIOCGRAB` : le jeu garde sa manette.
+- **Bouton du haut** : `xpad`, Steam Input et le Deck envoient X sous 0x133 et Y sous 0x134 ;
+  `hid-playstation` et `hid-nintendo` font l'inverse (0x133 = bouton du haut, comme la
+  documentation du noyau). Le choix se fait d'après le pilote (sysfs) et le fabricant
+  (Microsoft 0x045e, Valve 0x28de), comme SDL.
+- **Fenêtre du jeu, focus et position** : X11 par `src-tauri/src/x11win.rs` (x11rb, Rust pur,
+  pas de libX11 ni de gestionnaire d'erreurs global qui gênerait GTK). La fenêtre active à
+  l'ouverture (`_NET_ACTIVE_WINDOW`) est retenue, son centre choisit l'écran du lecteur, et le
+  panneau prend puis rend le focus par une demande `_NET_ACTIVE_WINDOW` « d'outil » (source 2),
+  que KWin ne bloque pas. Souris (`XQueryPointer`) : « Rester affiché » laisse passer les clics
+  à côté de la carte.
+- **Mode Jeu (gamescope)** : pas de gestionnaire de fenêtres EWMH ; `x11win` s'efface. Le combo
+  ouvre le lecteur, qui prend la manette (`has_focus` répond « oui » faute de mieux) ; gamescope
+  choisit seul la fenêtre affichée. Sous Wayland (bureau), même repli : le lecteur s'ouvre sur
+  l'écran d'iBox.
+- **Alt+C** reste absent (pas de raccourcis globaux, L7 imposé).
+
+### Jeux lancés hors d'iBox (L5)
+
+`game_watch.rs` tournait déjà sous Linux, mais ne trouvait rien : `pc::running::pick` comparait
+un chemin à « / » avec des dossiers normalisés en « \ », et l'exécutable d'un jeu Proton est
+celui de Wine. Désormais :
+
+- **Jeux Steam** (natifs et Proton) : reconnus au `reaper SteamLaunch AppId=<id>` de Steam, lu
+  dans `/proc` (`steam_games` : seule la ligne de commande des processus nommés `reaper` est
+  lue), rapproché de `pc_installs` (source `steam`). Marche aussi en Mode Jeu. Le suivi tient le
+  `reaper`, qui vit jusqu'à la fin du jeu : temps de jeu, veille de l'interface, musique coupée.
+- **Autres jeux** : exécutable dans le dossier d'installation (chemins Linux), ou chemin Windows
+  `Z:\…` que Wine met en tête de la ligne de commande (Heroic, Lutris, Bottles).
+- **Plein écran d'une autre application** : `_NET_WM_STATE_FULLSCREEN` de la fenêtre active
+  (X11), sur l'écran d'iBox ; en Mode Jeu, rien à lire, le `reaper` suffit pour les jeux Steam.
+
+### Clés des services (L6)
+
+`metadata/keys.rs`, commande `keys_storage`, `src/services/keyStorage.ts` :
+
+| Système | Rangement | Texte de Paramètres |
+|---|---|---|
+| Windows | Gestionnaire d'identifiants (repli DPAPI) | « coffre Windows » |
+| Linux de bureau | Secret Service (GNOME Keyring, KWallet), crate `zbus-secret-service-keyring-store` (Rust pur), s'il répond en 3 s | « trousseau du système » |
+| SteamOS et dérivés (Mode Jeu **et** Mode Bureau), gamescope | fichier 0600 dans un dossier 0700, non chiffré | « sur cet appareil, dans un fichier que vous seul pouvez lire » |
+| Android | `android-native-keyring-store` (SharedPreferences chiffrées par une clé du Keystore) | « trousseau du système » |
+
+SteamOS reste au fichier : en Mode Jeu, KWallet n'est pas ouvert et sa demande de mot de passe
+serait invisible derrière gamescope ; une clé rangée en Mode Bureau y disparaîtrait. Une clé
+restée dans le fichier passe dans le trousseau à sa première lecture, dès qu'il répond.
+Android : la crate lit le contexte de l'application par `ndk-context`, déjà rempli par Tauri ;
+en cas d'échec (ou de panique), repli sur le fichier, comme avant.
+
+### Relance d'un iBox figé (L11)
+
+`hang.rs` : la surveillance du fil principal écrit à chaque passage (5 s) « processus, dernière
+réponse » dans `$XDG_RUNTIME_DIR/ibox-veille`, en horloge monotone (la veille du Deck ne compte
+pas). Au lancement suivant, avant l'instance unique : même nom de programme (`/proc/<pid>/comm`,
+car une AppImage change de chemin à chaque lancement) et fil principal muet depuis plus de 20 s :
+l'ancien iBox est arrêté (`SIGKILL`) et la relance démarre ; entre 10 et 20 s, elle attend au plus
+8 s. Un iBox qui répond n'est jamais touché.
+
+### Essais à faire sur le Deck
+
+1. Mode Jeu, jeu Steam lancé depuis Steam (pas depuis iBox) : la partie compte-t-elle dans le
+   temps de jeu ? iBox se met-il en veille ?
+2. Mode Jeu, jeu lancé depuis iBox : Vue + Y (tenus 0,4 s) ouvre-t-il le lecteur ? La croix et A
+   le pilotent-ils ? Le jeu reçoit-il aussi ces boutons ?
+3. Mode Bureau : même combo par-dessus un jeu en fenêtre et en plein écran. Le lecteur s'ouvre-t-il
+   sur l'écran du jeu, prend-il le focus, et le rend-il à la fermeture ?
+4. Manette DualSense branchée : Share + triangle ouvre-t-il le lecteur ?
+5. Clés : Paramètres › Services dit-il « fichier que vous seul pouvez lire » sur le Deck, et
+   « trousseau du système » sur un Linux de bureau ? La clé enregistrée est-elle retrouvée après
+   un redémarrage d'iBox ?
+6. Android : après la mise à jour, les clés déjà enregistrées sont-elles toujours là, et
+   Paramètres dit-il « trousseau du système » ?

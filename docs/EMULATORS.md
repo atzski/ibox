@@ -35,3 +35,65 @@ Marqueurs : `{rom}` (fichier du jeu, argument entier), `{fullscreen}` (options d
   d'erreur de l'émulateur (ex. « PCSX2 s'est fermé aussitôt (code 3) : « BIOS introuvable » »).
 - Une partie compte à partir de 15 secondes (temps de jeu et nombre de parties).
 - L'ambiance des menus s'efface pendant la partie et revient ensuite.
+
+## Catalogue par console (10/12/2026)
+
+Nombre d'émulateurs et de cœurs proposés par console (Windows et Linux : paquets d'iBox Platforms, cœurs
+libretro compris ; Android : émulateurs distincts de la table d'ES-DE, RetroArch compté une fois).
+Sources officielles seulement : dépôts GitHub ou forges des projets, buildbot de libretro, Flathub, Play Store.
+
+| Console | Windows avant | Windows après | Linux avant | Linux après | Android avant | Android après |
+|---|---|---|---|---|---|---|
+| nes | 1 | 3 | 1 | 3 | 4 | 4 |
+| snes | 1 | 3 | 1 | 3 | 2 | 2 |
+| n64 | 1 | 2 | 1 | 2 | 3 | 3 |
+| gamecube | 1 | 1 | 1 | 1 | 4 | 4 |
+| wii | 1 | 1 | 1 | 1 | 4 | 4 |
+| wiiu | 1 | 1 | 1 | 1 | 2 | 2 |
+| switch | 2 | 2 | 2 | 2 | 5 | 5 |
+| switch2 | 2 | 2 | 2 | 2 | 0 | 0 |
+| gb | 2 | 4 | 2 | 4 | 6 | 6 |
+| gbc | 2 | 4 | 2 | 4 | 6 | 6 |
+| gba | 1 | 2 | 1 | 2 | 7 | 7 |
+| ds | 1 | 2 | 1 | 2 | 8 | 8 |
+| 3ds | 1 | 2 | 1 | 2 | 9 | 9 |
+| ps1 | 2 | 3 | 2 | 3 | 6 | 6 |
+| ps2 | 2 | 2 | 2 | 2 | 7 | 7 |
+| ps3 | 1 | 1 | 1 | 1 | 3 | 3 |
+| ps4 | 2 | 2 | 2 | 2 | 0 | 1 |
+| ps5 | 2 | 2 | 2 | 2 | 0 | 0 |
+| psp | 1 | 1 | 1 | 1 | 2 | 2 |
+| vita | 1 | 1 | 1 | 1 | 0 | 2 |
+| xbox | 1 | 1 | 1 | 1 | 3 | 3 |
+| xbox360 | 1 | 1 | 1 | 1 | 3 | 3 |
+| xboxseries | 3 | 3 | 0 | 0 | 0 | 0 |
+| mastersystem | 1 | 2 | 1 | 2 | 4 | 4 |
+| megadrive | 1 | 2 | 1 | 2 | 3 | 3 |
+| gamegear | 1 | 2 | 1 | 2 | 3 | 3 |
+| saturn | 2 | 2 | 2 | 2 | 3 | 3 |
+| dreamcast | 1 | 2 | 1 | 2 | 3 | 3 |
+| atari2600 | 1 | 2 | 1 | 2 | 2 | 2 |
+| jaguar | 1 | 2 | 0 | 1 | 2 | 2 |
+| arcade | 2 | 3 | 2 | 3 | 0 | 5 |
+| pc | 0 | 0 | 0 | 0 | 0 | 6 |
+
+Sans aucun émulateur : Xbox Series sous Linux et sur Android (XSEmu, VIctory et Foxhound sont des programmes
+Windows), Switch 2 et PS5 sur Android. PC sous Windows et Linux : jeux lancés directement, sans émulateur.
+PS4 sur Android : BachataS4 seul, expérimental.
+
+Ajouts : quinze cœurs libretro (Snes9x, bsnes, Mesen, Nestopia UE, Mupen64Plus-Next, Gambatte, mGBA,
+melonDS DS, Citra, Beetle PSX HW, PicoDrive, Flycast, Stella, Virtual Jaguar, MAME 2003-Plus), installés tout
+seuls avec RetroArch ; sur Android, arcade (MAME4droid, NEO.emu, SUPER3, cœurs MAME et FBNeo), Vita (Vita3K,
+EmuCoreV), PS4 (BachataS4) et PC (Winlator, GameNative, GameHub Lite, WinNative), d'après la table d'ES-DE
+(`scripts/android-emulators.mjs`, variable `%INJECT%` prise en charge).
+
+### Cœurs RetroArch installés tout seuls
+
+- Windows et Linux : un cœur absent au lancement d'un jeu, ou à l'ouverture d'un salon en ligne, se
+  télécharge depuis buildbot.libretro.com sans clic, puis le jeu démarre. Le cœur extrait est comparé au
+  CRC32 publié par libretro (`.index-extended`, même vérification que la mise à jour en ligne de RetroArch).
+- Android : impossible sans le joueur. Les cœurs vivent dans le dossier privé de RetroArch, et aucun intent
+  officiel ne permet à une autre application de les y installer (la demande libretro/RetroArch#18402, qui
+  l'ajouterait, n'est pas fusionnée). iBox retient chaque cœur qui a fait tourner un jeu
+  (`android-retroarch-cores.json`) : la console passe alors à « prête », et l'état « cœur à vérifier »
+  n'est plus qu'une information.

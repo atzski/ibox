@@ -112,7 +112,13 @@ impl Link {
     /// Se connecte, vérifie que le PC détient bien sa clé (et, s'il est connu, que c'est la
     /// même), prouve la nôtre, puis lit l'accueil signé.
     pub fn connect(addr: SocketAddr, key: Arc<DeviceKey>, my_name: &str, expected: Option<&str>, on_ended: OnEnded) -> Res<Arc<Link>> {
-        let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|_| "PC injoignable : est-il allumé, iBox ouvert et « Jouer depuis mes autres appareils » activé ?".to_string())?;
+        Self::connect_with(addr, key, my_name, expected, on_ended, "PC injoignable : est-il allumé, iBox ouvert et « Jouer depuis mes autres appareils » activé ?")
+    }
+
+    /// Même lien pour un autre service du PC (Remote Play en réseau local) : seul le message
+    /// d'un PC injoignable change.
+    pub fn connect_with(addr: SocketAddr, key: Arc<DeviceKey>, my_name: &str, expected: Option<&str>, on_ended: OnEnded, unreachable: &str) -> Res<Arc<Link>> {
+        let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|_| unreachable.to_string())?;
         let _ = stream.set_nodelay(true);
         let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
         let mut reader = FrameReader::default();

@@ -1,7 +1,7 @@
 import { compat } from "@/theme/cssCompat";
 import { logUiError } from "@/services/crashLog";
-import { EASE, SPRING, tf } from "@/motion/tokens";
-import { AnimatePresence, motion } from "motion/react";
+import { EASE, SPRING } from "@/motion/tokens";
+import { motion } from "motion/react";
 import { CollectionsHost, GamesOrderModal } from "@/components/extras/CollectionsRow";
 import { JacketStageLayer, ShelfView } from "@/three/lazy";
 import { JacketStageContext } from "@/three/jacketStage";
@@ -26,6 +26,7 @@ import { useLibrary, countByPlatform, isFavorite, lastPlayed, orderFavorites, re
 import { useSettings } from "@/services/settings";
 import { useHomeShotCache } from "@/services/community";
 import { useNav } from "@/app/navigation";
+import { ON_BOTTOM_PAGE } from "@/services/screenBackground";
 import { useScreenChrome, focusAmbientGame, useReducedMotion, useScreenActive } from "@/app/shellState";
 import { PLATFORMS, requirePlatform } from "@/domain/platforms";
 import type { Game } from "@/domain/types";
@@ -37,7 +38,7 @@ import { usePlayState } from "@/components/library/PlayControls";
 import { CoverImage } from "@/components/game/CoverImage";
 import { getArtUrl } from "@/art/covers";
 import { useMediaUrl } from "@/art/useMediaUrl";
-import { PlatformCard } from "@/components/platform/PlatformCard";
+import { ConsoleIcon } from "@/components/consoles/ConsoleIcon";
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -48,146 +49,36 @@ import { usePerformanceMode } from "@/services/performance";
 import { useSoftenedImage } from "@/art/soften";
 import { capabilities, platformOnDevice } from "@/services/capabilities";
 import { PlatformsLogo } from "@/components/home/PlatformsLogo";
+import { SplitStage } from "@/components/home/SplitStage";
+import { TabStage } from "@/components/shell/TabStage";
+import { ShortcutHost } from "@/components/home/ShortcutTile";
+import { currentSplitLayout, customizeBottomHome, useSplitLayout } from "@/services/secondScreen";
+import { CUSTOMIZE_CONSOLES } from "@/components/consoles/tileLook";
 
 // onglets iBox Community et Succès : chargés à la demande, comme l'écran du même nom (`App`)
 const CommunityBody = preloadable(() => import("@/screens/CommunityScreen"), (m) => m.CommunityBody).Component;
 const AchievementsBody = preloadable(() => import("@/screens/AchievementsScreen"), (m) => m.AchievementsBody).Component;
 
-export function HomeScreen() {
+/**
+ * Cases propres à l'accueil (Ma collection, Lancé récemment, Ajoutés récemment, Favoris, Consoles) :
+ * le même rendu pour l'accueil de l'écran du haut et celui de l'écran du bas (deux écrans,
+ * `components/second/BottomHome.tsx`, docs/ANDROID.md §34).
+ */
+export function useHomeRenderTile(editing: boolean) {
   const games = useLibrary((s) => s.games);
   const native = useLibrary((s) => s.native);
   const folders = useLibrary((s) => s.folders);
   const status = useLibrary((s) => s.status);
   const favorites = useSettings((s) => s.favorites);
   const favoriteOrder = useSettings((s) => s.favoriteOrder);
-  const [orderingFavs, setOrderingFavs] = useState(false);
-  // « Changer l'ordre » des favoris : dans les outils de leur case, en personnalisant l'accueil
-  useEffect(() => {
-    const open = () => setOrderingFavs(true);
-    window.addEventListener(ORDER_FAVORITES, open);
-    return () => window.removeEventListener(ORDER_FAVORITES, open);
-  }, []);
   const collectionStyle = useSettings((s) => s.collectionStyle ?? "vitrine");
   const go = useNav((s) => s.go);
-  const [editing, setEditing] = useState(false);
-  const tab = useHomeTab((s) => s.tab);
-  const setTab = useHomeTab((s) => s.set);
-  // changer d'onglet remonte la page en douceur : sinon la page plus courte qui arrive
-  // ramènerait le défilement d'un coup (saut) en remplaçant la longue grille
-  const scroller = useRef<HTMLDivElement>(null);
-  const reducedMotion = useReducedMotion();
-  const shownTab = useRef(tab);
-  useEffect(() => {
-    // seulement à un vrai changement d'onglet, et seulement si la page est défilée : au montage
-    // de l'écran, lire ou fixer le défilement forçait une mise en page complète (mesuré : ~50 ms
-    // par écran, processeur bridé)
-    if (shownTab.current === tab) return;
-    shownTab.current = tab;
-    const el = scroller.current;
-    if (el && el.scrollTop > 0) el.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
-  }, [tab, reducedMotion]);
-  const search = useCommands((s) => s.search);
-  const setSearch = useCommands((s) => s.setSearch);
-  const collectionsReady = useCollections((s) => s.loaded);
-  // le crayon « Personnaliser » vit à côté des onglets (barre du haut)
-  useEffect(() => { useHomeTab.setState({ customizing: editing, canCustomize: collectionsReady }); }, [editing, collectionsReady]);
-  useEffect(() => () => useHomeTab.setState({ customizing: false, canCustomize: false }), []);
-  // diagnostic : l'accueil démonté en pleine personnalisation (elle se perd avec lui)
-  const editingRef = useRef(editing);
-  editingRef.current = editing;
-  useEffect(() => () => { if (editingRef.current) logUiError("home-edit:unmounted", new Error("unmount")); }, []);
-  // thème complet en chaînes (Wii) ou en icônes (Wii U) : même disposition, autre mise en page
-  const homeKind = useAppTheme().home ?? "tiles";
-  const channels = homeKind === "channels" || homeKind === "pad";
-  // en croix (PS3) : elle se personnalise sur la grille en cases, dont elle suit l'ordre
-  const xmb = homeKind === "xmb";
-  const padView = usePadView((s) => s.view);
-  // accueil gardé en vie sous une fiche (`App`, `keptHome`) : ses touches globales se taisent
-  const shown = useScreenActive();
-  // photo de l'accueil gardée pour « Partager mon accueil » (iBox Community), sans changer d'onglet
-  const homeLayout = useSettings((s) => s.homeLayout);
-  useHomeShotCache(shown && tab === "home" && !editing && capabilities().capture, homeLayout);
-  useEffect(() => {
-    if (editing || search || !shown) return;
-    const open = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.key.toLowerCase() !== "x" ||
-          (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]")) ||
-          document.querySelector('[aria-modal="true"]')) return;
-      event.preventDefault();
-      setSearch(true);
-    };
-    window.addEventListener("keydown", open);
-    return () => window.removeEventListener("keydown", open);
-  }, [editing, search, shown]);
-
-  // Paramètres › Accueil › Personnaliser
-  useEffect(() => {
-    const open = () => { setTab("home"); setEditing(true); };
-    window.addEventListener(CUSTOMIZE_HOME, open);
-    return () => window.removeEventListener(CUSTOMIZE_HOME, open);
-  }, [setTab]);
-
-  // LB / RB (Q / E) : onglets Accueil, Consoles, iBox Community et Succès (en boucle)
-  useEffect(() => {
-    // en croix, LB / RB changent de catégorie (`XmbHome`)
-    if (editing || !shown || (xmb && tab === "home")) return;
-    return input.onTab((delta) => {
-      const at = HOME_TABS.indexOf(useHomeTab.getState().tab);
-      const next = HOME_TABS[(at + delta + HOME_TABS.length) % HOME_TABS.length];
-      playHomeTabSound(next);
-      setTab(next);
-      return "quiet";
-    });
-  }, [editing, setTab, shown, xmb, tab]);
-
-  // X : sur un jeu d'une rangée, il le lance (GameCard) ; partout ailleurs (onglet Consoles,
-  // chaînes, cases), il ouvre la recherche, comme / et Select. L'aide suit l'élément choisi.
-  const [onGame, setOnGame] = useState(false);
-  useEffect(() => {
-    if (!shown) return;
-    const sync = () => {
-      const el = document.activeElement;
-      setOnGame(!!el && el instanceof HTMLElement && !!el.closest("[data-nav-main]") && (el.dataset.focusId ?? "").startsWith("game:"));
-    };
-    sync();
-    window.addEventListener("focusin", sync);
-    return () => window.removeEventListener("focusin", sync);
-  }, [shown]);
-
-  useScreenChrome({
-    hints: editing
-      ? [
-          { keys: ["↑", "↓", "←", "→"], label: "Choisir une case" },
-          { keys: ["Entrée"], label: "Saisir, poser" },
-          // les chaînes (thème Wii) et les icônes (thème Wii U) ont toutes la même taille
-          ...(channels ? [] : [{ keys: ["[", "]"], label: "Taille" }]),
-          { keys: ["Suppr"], label: "Retirer" },
-          { keys: ["Échap"], label: "Terminé" },
-        ]
-      : [
-          { keys: ["Q", "E"], label: xmb && tab === "home" ? "Catégorie" : "Accueil, Consoles, iBox Community, Succès" },
-          { keys: ["Entrée"], label: "Ouvrir" },
-          ...(homeKind === "pad" && tab === "home" ? [{ keys: ["F"], label: padView === "plaza" ? "Retour au menu" : "La place" }] : []),
-          ...(onGame
-            ? [{ keys: ["X"], label: "Jouer" }, ...(xmb ? [{ keys: ["F"], label: "Favori" }] : []), { keys: ["/"], label: "Recherche" }]
-            : [{ keys: ["X", "/"], label: "Recherche" }]),
-        ],
-  });
-
   const last = lastPlayed(games);
   // assez de jaquettes pour remplir la rangée sur un écran large (21:9) ; elle défile au-delà
   const recent = recentlyAdded(games, 16);
   // Sans historique de jeu, on met en avant le dernier ajout
   const hero = last ?? recent[0];
-
-  // L'accueil prend les couleurs et le fond du jeu mis en avant ; au repos, vitrine
-  const reduced = useReducedMotion();
   const realGames = useMemo(() => games.filter((g) => !g.isDemo), [games]);
-  useAttractMode(realGames.length >= 2 ? realGames : games, shown && !reduced && !editing && !xmb && tab === "home");
-  useEffect(() => {
-    if (hero) focusAmbientGame(hero);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hero?.id]);
   const welcome = native && status === "ready" && folders.length === 0;
   const favs = orderFavorites(games.filter((g) => isFavorite(g, favorites)), favoriteOrder);
   // les grandes cases du haut (étagère qui défile, illustrations qui dérivent) s'arrêtent
@@ -211,22 +102,159 @@ export function HomeScreen() {
       case "recent":
         return <RowTile icon="clock" label="Ajoutés récemment" games={recent} fill={8} empty="Les jeux ajoutés arriveront ici." />;
       case "favorites":
-        return <RowTile icon="star" label="Favoris" games={favs} empty={<span className="flex items-center gap-2"><Icon name="star" /> Étoilez un jeu depuis sa fiche.</span>} />;
+        return <RowTile icon="star" label="Favoris" games={favs} drift empty={<span className="flex items-center gap-2"><Icon name="star" /> Étoilez un jeu depuis sa fiche.</span>} />;
       case "consoles":
         return <ConsolesStrip />;
       default:
         return null;
     }
   };
+  return { renderTile, hero, games, realGames, favs };
+}
 
-  // page affichée (la personnalisation ramène toujours la grille) et sens du glissement : la page
-  // arrive du côté de l'onglet choisi (ordre de `HOME_TABS`, Succès tout à droite)
+export function HomeScreen() {
+  const [orderingFavs, setOrderingFavs] = useState(false);
+  // « Changer l'ordre » des favoris : dans les outils de leur case, en personnalisant l'accueil
+  useEffect(() => {
+    const open = () => setOrderingFavs(true);
+    window.addEventListener(ORDER_FAVORITES, open);
+    return () => window.removeEventListener(ORDER_FAVORITES, open);
+  }, []);
+  const [editing, setEditing] = useState(false);
+  const tab = useHomeTab((s) => s.tab);
+  const setTab = useHomeTab((s) => s.set);
+  // changer d'onglet remonte la page en douceur : sinon la page plus courte qui arrive
+  // ramènerait le défilement d'un coup (saut) en remplaçant la longue grille
+  const scroller = useRef<HTMLDivElement>(null);
+  const reducedMotion = useReducedMotion();
+  const shownTab = useRef(tab);
+  useEffect(() => {
+    // seulement à un vrai changement d'onglet, et seulement si la page est défilée : au montage
+    // de l'écran, lire ou fixer le défilement forçait une mise en page complète (mesuré : ~50 ms
+    // par écran, processeur bridé)
+    if (shownTab.current === tab) return;
+    shownTab.current = tab;
+    const el = scroller.current;
+    if (el && el.scrollTop > 0) el.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+  }, [tab, reducedMotion]);
+  const setSearch = useCommands((s) => s.setSearch);
+  const collectionsReady = useCollections((s) => s.loaded);
+  // le crayon « Personnaliser » vit à côté des onglets (barre du haut)
+  useEffect(() => { useHomeTab.setState({ customizing: editing, canCustomize: collectionsReady }); }, [editing, collectionsReady]);
+  useEffect(() => () => useHomeTab.setState({ customizing: false, canCustomize: false }), []);
+  // diagnostic : l'accueil démonté en pleine personnalisation (elle se perd avec lui)
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  useEffect(() => () => { if (editingRef.current) logUiError("home-edit:unmounted", new Error("unmount")); }, []);
+  // thème complet en chaînes (Wii) ou en icônes (Wii U) : même disposition, autre mise en page
+  const homeKind = useAppTheme().home ?? "tiles";
+  const channels = homeKind === "channels" || homeKind === "pad";
+  // en croix (PS3) : elle se personnalise sur la grille en cases, dont elle suit l'ordre
+  const xmb = homeKind === "xmb";
+  const padView = usePadView((s) => s.view);
+  // deux écrans, accueil en bas (AYN Thor) : en haut, les jeux de ce qui est choisi en bas
+  // (`app/split.ts`) ; accueil en haut : l'accueil habituel, la fiche du jeu en bas (§34)
+  const split = useSplitLayout() === "bottom";
+  // accueil gardé en vie sous une fiche (`App`, `keptHome`) : ses touches globales se taisent
+  const shown = useScreenActive();
+  // photo de l'accueil gardée pour « Partager mon accueil » (iBox Community), sans changer d'onglet
+  const homeLayout = useSettings((s) => s.homeLayout);
+  useHomeShotCache(shown && tab === "home" && !editing && capabilities().capture, homeLayout);
+
+  // Paramètres › Accueil › Personnaliser
+  useEffect(() => {
+    // deux écrans, accueil en bas : la personnalisation s'ouvre en bas, où est l'accueil (§39)
+    // onglet Consoles (un écran) : le crayon choisit le fond des cases (§46.8)
+    const open = () => {
+      if (useHomeTab.getState().tab === "consoles" && currentSplitLayout() !== "bottom") return void window.dispatchEvent(new Event(CUSTOMIZE_CONSOLES));
+      if (customizeBottomHome()) return;
+      setTab("home");
+      setEditing(true);
+    };
+    window.addEventListener(CUSTOMIZE_HOME, open);
+    return () => window.removeEventListener(CUSTOMIZE_HOME, open);
+  }, [setTab]);
+
+  // LB / RB (Q / E) : onglets Accueil, Consoles, iBox Community et Succès (en boucle)
+  useEffect(() => {
+    // en croix, LB / RB changent de catégorie (`XmbHome`)
+    if (editing || !shown || (xmb && tab === "home")) return;
+    return input.onTab((delta) => {
+      const at = HOME_TABS.indexOf(useHomeTab.getState().tab);
+      const next = HOME_TABS[(at + delta + HOME_TABS.length) % HOME_TABS.length];
+      playHomeTabSound(next);
+      setTab(next);
+      return "quiet";
+    });
+  }, [editing, setTab, shown, xmb, tab]);
+
+  // X : sur un jeu d'une rangée, il le lance (GameCard) ; partout ailleurs (onglet Consoles,
+  // chaînes, cases), il ouvre la recherche, comme / et Select. L'aide suit l'élément choisi.
+  // croix sur un jeu (« game: ») ou sur l'étagère de Ma collection : leurs touches dans l'aide
+  const [onGame, setOnGame] = useState<"game" | "shelf" | null>(null);
+  useEffect(() => {
+    if (!shown) return;
+    const sync = () => {
+      const el = document.activeElement;
+      const id = el instanceof HTMLElement && el.closest("[data-nav-main]") ? (el.dataset.focusId ?? "") : "";
+      // étagère de la case (un écran, mode inversé) ou du haut de la Thor : data-nav-capture ; le bouton
+      // de l'écran du bas, non
+      setOnGame(id.startsWith("game:") ? "game" : (id === "collection-tile" || id === "shelf") && el instanceof HTMLElement && el.dataset.navCapture ? "shelf" : null);
+    };
+    sync();
+    window.addEventListener("focusin", sync);
+    return () => window.removeEventListener("focusin", sync);
+  }, [shown]);
+
+  useScreenChrome({
+    hints: editing
+      ? [
+          { keys: ["Entrée"], label: "Saisir, poser" },
+          // à la manette, Y (F) ouvre les options de la case : taille, retirer (avec confirmation) ;
+          // au clavier, [ ] et Suppr restent (sans bouton : la barre ne les montre pas à la manette)
+          ...(channels ? [] : [{ keys: ["[", "]"], label: "Taille" }]),
+          { keys: ["Suppr"], label: "Retirer" },
+          { keys: ["F"], label: "Options" },
+          { keys: ["Échap"], label: "Terminé" },
+        ]
+      : [
+          // trois indications au plus, ce qui n'est pas évident (docs/design/touches-manette.md §3.2)
+          // étagère de Ma collection : Haut et Bas quittent la case, LT et RT changent de console (§55)
+          onGame === "shelf" ? { keys: ["Pg↑", "Pg↓"], label: "Console" } : { keys: ["Q", "E"], label: xmb && tab === "home" ? "Catégorie" : "Onglets" },
+          ...(onGame
+            ? [{ keys: ["X"], label: "Jouer" }, { keys: ["F"], label: "Options" }]
+            : homeKind === "pad" && tab === "home" ? [{ keys: ["F"], label: padView === "plaza" ? "Retour au menu" : "La place" }] : [{ keys: ["/"], label: "Recherche" }, { keys: ["F2"], label: "Amis" }]),
+        ],
+  });
+
+  const { renderTile, hero, games, realGames, favs } = useHomeRenderTile(editing);
+
+  // L'accueil prend les couleurs et le fond du jeu mis en avant ; au repos, vitrine
+  const reduced = useReducedMotion();
+  useAttractMode(realGames.length >= 2 ? realGames : games, shown && !reduced && !editing && !xmb && !split && tab === "home");
+  useEffect(() => {
+    if (hero) focusAmbientGame(hero);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hero?.id]);
+
+  // page affichée (la personnalisation ramène toujours la grille) ; le passage d'une page à l'autre
+  // suit l'ordre des onglets (`TabStage`, components/shell)
   const page = editing ? "home" : tab;
-  const lastPage = useRef(page);
-  const slide = useRef<1 | -1>(1);
-  if (lastPage.current !== page) {
-    slide.current = HOME_TABS.indexOf(page) > HOME_TABS.indexOf(lastPage.current) ? 1 : -1;
-    lastPage.current = page;
+
+  // deux écrans, accueil en bas : Accueil et Consoles montrent en haut la case choisie en bas ;
+  // Community et Succès gardent leur page. Une seule scène d'onglets pour les quatre : on passe de
+  // l'une à l'autre avec la même transition qu'ailleurs (avant : changement sec vers Community)
+  if (split && !editing) {
+    return (
+      <div className="relative h-full">
+        <WhatsNew />
+        <CollectionsHost />
+        <ShortcutHost />
+        <TabStage page={page} className="h-full">
+          {page === "home" || page === "consoles" ? <SplitStage tab={page} /> : scrollPage(page)}
+        </TabStage>
+      </div>
+    );
   }
 
   if (xmb && !editing && tab === "home") {
@@ -234,6 +262,7 @@ export function HomeScreen() {
       <div className="h-full">
         <WhatsNew />
         <CollectionsHost />
+        <ShortcutHost />
         <XmbHome onSearch={() => setSearch(true)} canCustomize={collectionsReady} />
       </div>
     );
@@ -245,22 +274,42 @@ export function HomeScreen() {
       <div className="h-full">
         <WhatsNew />
         <CollectionsHost />
+        <ShortcutHost />
         <Themed onSearch={() => setSearch(true)} editing={editing} onEditingChange={setEditing} canCustomize={collectionsReady} />
       </div>
     );
   }
 
-  return (
-    // `overflow-x-hidden` : Accueil ↔ Consoles glisse de 90 px ; sans lui, une barre de défilement
+  // corps d'une page d'onglet
+  function pageBody(p: typeof page) {
+    return p === "consoles" ? (
+      <ConsolesView />
+    ) : p === "community" ? (
+      // suspendu sur place au premier chargement : le reste de l'accueil ne s'efface pas
+      <Suspense fallback={null}><CommunityBody embedded /></Suspense>
+    ) : p === "achievements" ? (
+      <Suspense fallback={null}><AchievementsBody embedded /></Suspense>
+    ) : (
+      <HomeGrid renderTile={renderTile} editing={editing} onEditingChange={setEditing} />
+    );
+  }
+
+  // la page qui défile (grille, Consoles, Community, Succès) ; `only` : une seule page, sans scène
+  // d'onglets ni hôtes (deux écrans : c'est la scène du dessus qui fait la transition)
+  function scrollPage(only?: typeof page) {
+    return (
+    // `overflow-x-hidden` : la page d'un onglet glisse en arrivant (`TabStage`) ; sans lui, une barre de défilement
     // horizontale apparaissait en bas de l'accueil le temps du glissement
     // jaquettes 3D des cases Jeu : une seule scène par-dessus la grille (sans gestes), même fondu en haut et en bas
     <JacketStageContext.Provider value>
-    <div className="relative h-full">
+    {/* un seul écran : la page remonte sous la barre et y défile derrière son verre (§43.29) */}
+    <div className={`relative h-full ${only ? "" : "ibox-home-page"}`}>
     {/* Consoles, écrans plus larges que le 21:9 : la page déborde de la scène jusqu'aux bords de l'écran
         (contenu inchangé, marges égales) pour que le carrousel se fonde dans le décor (.ibox-stage-bleed) */}
-    <div ref={scroller} className={`relative h-full overflow-x-hidden overflow-y-auto pb-8 no-scrollbar [mask-image:linear-gradient(to_bottom,transparent_0,black_1.1rem,black_calc(100%-1.5rem),transparent)] ${page === "consoles" ? "-mx-[var(--stage-inset)] px-[var(--stage-inset)]" : ""}`}>
-      <WhatsNew />
-      <CollectionsHost />
+    <div ref={scroller} className={`ibox-home-scroll relative h-full overflow-x-hidden overflow-y-auto pb-8 no-scrollbar ${only ? "[mask-image:linear-gradient(to_bottom,transparent_0,black_1.1rem,black_calc(100%-1.5rem),transparent)]" : "[mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]"} ${(only ?? page) === "consoles" ? "-mx-[var(--stage-inset)] px-[var(--stage-inset)]" : ""}`}>
+      {!only && <WhatsNew />}
+      {!only && <CollectionsHost />}
+      {!only && <ShortcutHost />}
       {orderingFavs && (
         <GamesOrderModal
           title="Ordre des favoris"
@@ -270,32 +319,7 @@ export function HomeScreen() {
         />
       )}
       {/* Accueil ↔ Consoles ↔ iBox Community ↔ Succès : la page glisse du côté de l'onglet choisi */}
-      <AnimatePresence mode="popLayout" initial={false} custom={slide.current}>
-        <motion.div
-          key={page}
-          custom={slide.current}
-          variants={{
-            // transformation écrite en entier : animation native (voir `tf`, motion/tokens.ts)
-            enter: (d: number) => (reduced ? { opacity: 0 } : { opacity: 0, transform: tf(d * 90, 0, 0.985) }),
-            show: { opacity: 1, transform: tf(), transitionEnd: { transform: "none" }, transition: { type: "spring", stiffness: 300, damping: 32, mass: 0.9 } },
-            leave: (d: number) => (reduced ? { opacity: 0, transition: { duration: 0.12 } } : { opacity: 0, transform: [tf(), tf(d * -70, 0, 0.985)], transition: { duration: 0.24, ease: [0.4, 0, 0.6, 1] } }),
-          }}
-          initial="enter"
-          animate="show"
-          exit="leave"
-        >
-          {page === "consoles" ? (
-            <ConsolesView />
-          ) : page === "community" ? (
-            // suspendu sur place au premier chargement : le reste de l'accueil ne s'efface pas
-            <Suspense fallback={null}><CommunityBody embedded /></Suspense>
-          ) : page === "achievements" ? (
-            <Suspense fallback={null}><AchievementsBody embedded /></Suspense>
-          ) : (
-            <HomeGrid renderTile={renderTile} editing={editing} onEditingChange={setEditing} />
-          )}
-        </motion.div>
-      </AnimatePresence>
+      {only ? pageBody(only) : <TabStage page={page}>{pageBody(page)}</TabStage>}
       {/* boîtiers 3D des cases Jeu : dans la zone qui défile, ils glissent avec leurs cases
           (hauteur et place tenues par la scène, `JacketStage` › `Anchor`) */}
       <div data-jacket-wrap aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-20 h-full">
@@ -304,10 +328,17 @@ export function HomeScreen() {
     </div>
     </div>
     </JacketStageContext.Provider>
-  );
+    );
+  }
+
+  return scrollPage();
 }
 
-/** Rangée des consoles (case de l'accueil) : iBox Platforms puis chaque console. */
+/**
+ * Rangée des consoles (case de l'accueil) : iBox Platforms puis chaque console, par leur icône iiDB
+ * seule (docs/ANDROID.md §55), sans nom ni carte de couleur. Les photos de consoles restent dans
+ * iBox Platforms. Même rangée sur Windows, Steam Deck et Android (écran du haut comme du bas).
+ */
 function ConsolesStrip() {
   const games = useLibrary((s) => s.games);
   const go = useNav((s) => s.go);
@@ -319,33 +350,37 @@ function ConsolesStrip() {
   // case plus haute que deux rangées de consoles (taille libre) : elles passent sur plusieurs lignes,
   // centrées, et la case défile en hauteur ; sinon une rangée qui défile en largeur
   const [box, size] = useBoxSize<HTMLDivElement>();
-  const wrap = size.h > 23.5 * rootRem();
+  const wrap = size.h > 19 * rootRem();
   // rangée : fondu sur les bords et molette au survol (pas en plusieurs lignes, qui défilent en hauteur)
   useScrollRow(box, !wrap);
   return (
-    <div ref={box} data-nav-group="home-platforms" className={`h-full gap-5 px-1 [scrollbar-width:none] ${wrap ? "flex flex-wrap content-center items-center justify-center overflow-x-hidden overflow-y-auto py-2" : "flex items-center overflow-x-auto"}`}>
-      <PlatformsTile onOpen={() => go({ name: "platforms" })} />
+    <div ref={box} data-nav-group="home-platforms" className={`ibx-strip h-full px-2 [scrollbar-width:none] ${wrap ? "flex flex-wrap content-center items-center justify-center overflow-x-hidden overflow-y-auto py-2" : "flex items-center overflow-x-auto"}`}>
+      <StripIcon label="iBox Platforms" focusId="all-platforms" onOpen={() => go({ name: "platforms" })}>
+        <PlatformsLogo className="ibx-strip-platforms" />
+      </StripIcon>
       {platforms.map((p) => {
         const count = counts.get(p.id) ?? 0;
-        const card = <PlatformCard key={p.id} platform={p} count={count} onOpen={() => go({ name: "library", platformId: p.id })} />;
-        return count > 0 ? card : <div key={p.id} className="ibox-quiet shrink-0">{card}</div>;
+        return (
+          <StripIcon key={p.id} label={`${p.name}, ${count === 1 ? "1 jeu" : `${count} jeux`}`} focusId={`platform:${p.id}`} quiet={count === 0} onOpen={() => go({ name: "library", platformId: p.id })}>
+            <ConsoleIcon platformId={p.id} />
+          </StripIcon>
+        );
       })}
     </div>
   );
 }
 
-/** iBox Platforms : la porte d'entrée des émulateurs, aux couleurs de la marque. */
-function PlatformsTile({ onOpen, wide }: { onOpen: () => void; wide?: boolean }) {
+/** Une icône de la rangée : seule, sans plaque ; elle se soulève au focus. */
+function StripIcon({ label, focusId, quiet = false, onOpen, children }: { label: string; focusId: string; quiet?: boolean; onOpen: () => void; children: ReactNode }) {
   return (
     <button
       data-focusable
-      data-focus-id="all-platforms"
+      data-focus-id={focusId}
       onClick={() => { sound.play("enter"); onOpen(); }}
-      aria-label="iBox Platforms"
-      className={`ibox-focusable ibox-lift group relative flex shrink-0 items-center gap-5 rounded-tile bg-[var(--brand)] text-[var(--brand-on)] shadow-[inset_0_0_0_var(--key-stroke-plus)_var(--key-line),0_6px_0_var(--key-line)] [--ring-radius:var(--radius-tile)] ${wide ? "w-full px-7 py-5" : "h-[11rem] w-[11rem] flex-col justify-center"}`}
+      aria-label={label}
+      className={`ibox-focusable ibx-strip-item [--ring-radius:22%]${quiet ? " is-quiet" : ""}`}
     >
-      <PlatformsLogo className={`${wide ? "size-20" : "size-16"} drop-shadow-[0_4px_0_color-mix(in_srgb,var(--key-line)_25%,transparent)] transition-transform duration-500 ease-[var(--ease-spring)] group-hover:scale-110`} />
-      <span className="font-display text-[1.25rem] font-semibold">iBox Platforms</span>
+      {children}
     </button>
   );
 }
@@ -421,7 +456,10 @@ function LastAdventureTile({ game, label }: { game: Game; label: string }) {
           transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
           // la jaquette grandit avec la case (taille libre), sans écraser le texte ; case large (21:9) :
           // elle prend toute la hauteur libre au lieu de rester petite au milieu d'une grande zone vide
-          className={`shrink-0 [transform:rotateZ(-2deg)] ${tall ? "" : "h-full min-h-[7.5rem] self-end"}`}
+          // au doigt (et à la souris), la jaquette ouvre la fiche comme « Voir le jeu » : c'était la plus
+          // grande cible de la case et elle ne faisait rien. Pas d'arrêt de plus pour la manette.
+          onClick={() => go({ name: "game", gameId: game.id })}
+          className={`shrink-0 cursor-pointer [transform:rotateZ(-2deg)] ${tall ? "" : "h-full min-h-[7.5rem] self-end"}`}
           style={
             tall
               ? { width: "clamp(5.6rem, min(34cqh, 62cqw), 13rem)" }
@@ -468,26 +506,48 @@ function LastAdventureTile({ game, label }: { game: Game; label: string }) {
 
 /**
  * « Ma collection » : la vraie étagère 3D en vitrine. Elle vit seule (une petite scène de temps en
- * temps) ; un appui ouvre la bibliothèque.
+ * temps) ; la croix, le doigt et la souris s'y promènent dès l'arrivée, A ouvre la fiche du jeu du
+ * milieu (§43.21). Sur l'accueil de l'écran du bas, c'est un bouton : son étagère s'ouvre en haut.
  */
 function CollectionShelfTile({ games, paused, onOpen }: { games: Game[]; paused: boolean; onOpen: () => void }) {
   const reduced = useReducedMotion();
+  const go = useNav((s) => s.go);
   const count = games.filter((g) => !g.isDemo).length || games.length;
+  const label = `Ma collection, ${count} jeu${count > 1 ? "x" : ""}`;
+  const tag = (
+    <span className="pointer-events-none absolute top-4 left-5 z-10 flex items-center gap-2 rounded-full bg-white/90 py-1.5 pr-3.5 pl-2.5 font-display text-[1.05rem] font-semibold text-ink shadow-[0_3px_0_color-mix(in_srgb,var(--key-line)_18%,transparent)]">
+      <Icon name="shelf" size="1.1em" />
+      Ma collection
+      <span className="font-clock text-ink-soft tabular-nums">{count}</span>
+    </span>
+  );
+  if (!ON_BOTTOM_PAGE && games.length > 1) {
+    return (
+      <div className="relative isolate block h-full w-full overflow-hidden rounded-tile shadow-[var(--shadow-slab)]">
+        <ShelfView
+          ambient
+          steer={{ label: `${label}. Gauche et droite pour parcourir, gâchettes pour changer de console, A pour ouvrir le jeu.` }}
+          // une rangée par console, comme l'étagère du haut de la Thor : LT et RT en changent (§55)
+          games={games}
+          reduced={reduced}
+          paused={paused}
+          onOpen={(g) => go({ name: "game", gameId: g.id, siblings: games.map((x) => x.id) }, "collection-tile")}
+        />
+        {tag}
+      </div>
+    );
+  }
   return (
     <button
       data-focusable
       data-focus-id="collection-tile"
       data-autofocus="fallback"
       onClick={() => { sound.play("select"); onOpen(); }}
-      aria-label={`Ma collection, ${count} jeu${count > 1 ? "x" : ""}`}
+      aria-label={label}
       className="ibox-focusable ibox-lift relative isolate block h-full w-full overflow-hidden rounded-tile text-left shadow-[var(--shadow-slab)] [--ring-radius:var(--radius-tile)]"
     >
       {games.length > 0 && <ShelfView ambient mixed games={games} reduced={reduced} paused={paused} onOpen={onOpen} />}
-      <span className="pointer-events-none absolute top-4 left-5 z-10 flex items-center gap-2 rounded-full bg-white/90 py-1.5 pr-3.5 pl-2.5 font-display text-[1.05rem] font-semibold text-ink shadow-[0_3px_0_color-mix(in_srgb,var(--key-line)_18%,transparent)]">
-        <Icon name="shelf" size="1.1em" />
-        Ma collection
-        <span className="font-clock text-ink-soft tabular-nums">{count}</span>
-      </span>
+      {tag}
     </button>
   );
 }

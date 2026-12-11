@@ -23,6 +23,8 @@ import {
 } from "@/services/plugins";
 import { useSettings, type AvatarChoice } from "@/services/settings";
 import { sound } from "@/services/sound";
+import { usePlatform } from "@/services/platform";
+import { AndroidPluginsPage } from "./AndroidPluginsPage";
 import { Group, Toggle } from "./ui";
 
 /**
@@ -40,6 +42,12 @@ const PLUGIN_SETTINGS: Record<string, LazyExoticComponent<ComponentType>> = {
  * profil iBox.
  */
 export function PluginsPage() {
+  // Android : pas de plugins à installer, Music in the Box est intégré (docs/ANDROID.md §38)
+  const android = usePlatform((p) => !!p.android);
+  return android ? <AndroidPluginsPage /> : <DesktopPluginsPage />;
+}
+
+function DesktopPluginsPage() {
   const [list, setList] = useState<PluginList | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

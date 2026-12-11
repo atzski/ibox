@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "kind": "ibox-netplay-ticket",
+  "lobbyId": "5b0f3c1e-8a6d-4c2b-9f1e-2d3c4b5a6f70",
+  "hostAccountId": "0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a",
+  "hostDeviceId": "7c6b5a49-3827-4615-a4b3-c2d1e0f9a8b7",
+  "issuedAt": 1765140000000,
+  "expiresAt": 1765161600000,
+  "game": {
+    "platformId": "snes",
+    "title": "Super Bomberman",
+    "fingerprint": { "crc": "1A2B3C4D", "size": 1048576, "data": null, "patch": null }
+  },
+  "core": { "file": "snes9x_libretro", "name": "Snes9x", "version": "1.62.3" },
+  "retroarch": "1.22.2",
+  "maxPlayers": 4,
+  "password": "q0LxN3vYb2pW8sKd1aZr",
+  "probeToken": "c2VjcmV0LXByb2JlLXRvaw",
+  "direct": ["192.168.1.20:51734", "[2a01:e0a::1]:51734", "88.12.34.56:51734"],
+  "relay": { "server": "madrid", "addr": "europe-west1.relay.retroarch.com", "port": 55435, "session": "AAECAwQFBgcICQoL" }
+}

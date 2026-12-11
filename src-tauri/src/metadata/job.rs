@@ -13,7 +13,7 @@
 use super::http::Http;
 use super::matching::{best_variant, decide, Decision};
 use super::media::{MediaStore, MAX_IMAGE_BYTES};
-use super::{gametdb, launchbox, libretro_meta, libretro_system, libretro_thumbs, steam_art, steamgriddb, FetchOptions, MediaKind, MetaError, Result};
+use super::{gametdb, launchbox, libretro_meta, libretro_system, libretro_thumbs, screenscraper, steam_art, steamgriddb, FetchOptions, MediaKind, MetaError, Result};
 use crate::library::{now_iso, repo::sort_title};
 use crate::scanner::Region;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -79,8 +79,9 @@ impl Job<'_> {
         let mut summary = JobSummary::default();
         let games = load_games(conn, ids)?;
         // jeux déjà traités à qui il manque la jaquette complète (synchro ordinaire)
-        let jacket_only = if ids.is_none() && (self.options.uses("gametdb") || self.options.uses("launchbox")) {
-            load_jacket_candidates(conn)?
+        let screenscraper_on = self.options.uses(screenscraper::PROVIDER) && screenscraper::available();
+        let jacket_only = if ids.is_none() && (self.options.uses("gametdb") || self.options.uses("launchbox") || screenscraper_on) {
+            load_jacket_candidates(conn, screenscraper_on)?
         } else {
             Vec::new()
         };
@@ -376,7 +377,7 @@ impl Job<'_> {
             }
         }
 
-        // Jeu en dossier (PS5, PS4, Xbox Series) : images livrées avec le jeu, en secours de ce
+        // Jeu en dossier (PS5, PS4, PS3, Xbox Series) : images livrées avec le jeu, en secours de ce
         // que les sources n'ont pas trouvé (fond : pic0.png ; jaquette : icon0.png ou logo)
         let local = crate::scanner::folder_game::local_images(std::path::Path::new(&game.path));
         if !local.is_empty() {
@@ -462,7 +463,58 @@ impl Job<'_> {
                 }
             }
         }
+        // ScreenScraper : ce qui manque encore (une tranche dédiée passe devant la découpe d'un scan)
+        if self.options.uses(screenscraper::PROVIDER) && screenscraper::available() && !screenscraper::gate::resting() {
+            n += self.screenscraper(conn, game, pref, &wants)?;
+        }
         conn.execute("UPDATE games SET jacket_checked_at = ?2 WHERE id = ?1", params![game.id, now_iso()])?;
+        Ok(n)
+    }
+
+    /// Images de boîte ScreenScraper : tranche, dos, texture complète, face si elle manque. Le jeu
+    /// est reconnu par son fichier (CRC et taille, ou numéro de série), sinon par un nom quasi
+    /// identique. Un refus du service (quota, saturation) n'arrête pas la récupération.
+    fn screenscraper(&self, conn: &Connection, game: &GameInfo, pref: Region, wants: &dyn Fn(MediaKind) -> Result<bool>) -> Result<usize> {
+        let mut kinds = Vec::new();
+        for kind in [MediaKind::Spine, MediaKind::Back, MediaKind::Full, MediaKind::Front] {
+            if wants(kind)? {
+                kinds.push(kind);
+            }
+        }
+        if kinds.is_empty() {
+            return Ok(0);
+        }
+        self.check()?;
+        let crc = self.crc(conn, game)?;
+        let path = Path::new(&game.path);
+        let file_name = path.is_file().then(|| path.file_name().map(|f| f.to_string_lossy().into_owned())).flatten();
+        let lookup = screenscraper::Lookup {
+            platform: &game.platform,
+            title: &game.title,
+            file_name: file_name.as_deref(),
+            size: file_name.as_ref().map(|_| game.size),
+            crc32: crc.as_deref(),
+            serial: game.serial.as_deref(),
+        };
+        let jeu = match screenscraper::find(self.http, conn, &lookup) {
+            Ok(Some(j)) => j,
+            Ok(None) | Err(MetaError::Http { .. }) | Err(MetaError::Invalid(_)) | Err(MetaError::MissingKey(_)) | Err(MetaError::BadKey(_)) => return Ok(0),
+            Err(e) => return Err(e),
+        };
+        let order = screenscraper::region_order(pref, self.options.french());
+        let mut n = 0;
+        for kind in kinds {
+            let Some(media) = screenscraper::pick(&jeu, kind, &order) else { continue };
+            self.check()?;
+            match screenscraper::download(self.http, media) {
+                Ok(bytes) => {
+                    self.store.save(conn, game.id, kind, 0, &bytes, screenscraper::PROVIDER, Some(&media.reference(&jeu.id)))?;
+                    n += 1;
+                }
+                Err(MetaError::Http { .. }) | Err(MetaError::Invalid(_)) | Err(MetaError::ForbiddenUrl(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
         Ok(n)
     }
 
@@ -626,9 +678,12 @@ fn disc_platform(platform: &str) -> bool {
 
 /// Jeux déjà traités sans dos ni scan complet, sur une console qui a des
 /// jaquettes complètes, pas recherchés depuis 30 jours.
-fn load_jacket_candidates(conn: &Connection) -> Result<Vec<GameInfo>> {
+/// `spines` : ScreenScraper actif, les jeux sans tranche dédiée sont aussi repris (une tranche
+/// dédiée vaut mieux que la découpe d'un scan complet).
+fn load_jacket_candidates(conn: &Connection, spines: bool) -> Result<Vec<GameInfo>> {
     // identifiants de consoles : constantes du code, sans guillemet
     let discs = DISC_PLATFORMS.map(|p| format!("'{p}'")).join(", ");
+    let spine = if spines { "OR NOT EXISTS (SELECT 1 FROM media s WHERE s.game_id = g.id AND s.kind = 'spine')" } else { "" };
     let mut stmt = conn.prepare(&format!(
         "SELECT g.id, g.platform_id, g.title, g.serial, g.user_locked, m.id, m.path, m.size, m.crc32
          FROM games g JOIN game_files m ON m.game_id = g.id AND m.role = 'main'
@@ -636,7 +691,8 @@ fn load_jacket_candidates(conn: &Connection) -> Result<Vec<GameInfo>> {
            AND (g.jacket_checked_at IS NULL OR julianday('now') - julianday(g.jacket_checked_at) > 30)
            AND (NOT EXISTS (SELECT 1 FROM media x WHERE x.game_id = g.id AND x.kind IN ('back', 'full'))
                 OR (g.platform_id IN ({discs})
-                    AND NOT EXISTS (SELECT 1 FROM media d WHERE d.game_id = g.id AND d.kind = 'disc')))
+                    AND NOT EXISTS (SELECT 1 FROM media d WHERE d.game_id = g.id AND d.kind = 'disc'))
+                {spine})
          ORDER BY g.sort_title"
     ))?;
     let rows = stmt.query_map([], |r| {
@@ -736,6 +792,66 @@ mod tests {
         apply_text(&conn, 2, &f, "gametdb", true).unwrap();
         let title: String = conn.query_row("SELECT title FROM games WHERE id = 2", [], |r| r.get(0)).unwrap();
         assert_eq!(title, "Mon titre");
+    }
+
+    /// De bout en bout, sur le vrai service (identifiants compilés) : un jeu qui a un scan complet
+    /// mais pas de tranche est repris par la synchronisation et reçoit la tranche ScreenScraper.
+    /// `cargo test --lib vraie_tranche_screenscraper -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn vraie_tranche_screenscraper() {
+        if !screenscraper::available() {
+            eprintln!("pas d'identifiants ScreenScraper dans cette compilation");
+            return;
+        }
+        let conn = crate::db::open_in_memory().unwrap();
+        conn.execute_batch(
+            "INSERT INTO games (id, platform_id, title, sort_title, serial, added_at, id_method, id_confidence, user_locked, meta_fetched_at)
+             VALUES (1, 'wii', 'Super Mario Galaxy', 'super mario galaxy', 'RMGP01', 'x', 'header', 1, 0, '2026-12-01T00:00:00Z');
+             INSERT INTO game_files (id, game_id, path, size, role, status, last_seen_at)
+             VALUES (1, 1, 'Z:/absent/Super Mario Galaxy (Europe).iso', 4699979776, 'main', 'present', 'x');
+             INSERT INTO media (game_id, kind, slot, source, source_ref, file, added_at, pinned)
+             VALUES (1, 'full', 0, 'gametdb', 'https://art.gametdb.com/x.png', '1/full-0.png', 'x', 0),
+                    (1, 'disc', 0, 'gametdb', 'https://art.gametdb.com/d.png', '1/disc-0.png', 'x', 0);",
+        )
+        .unwrap();
+        // repris pour la tranche seulement quand ScreenScraper est actif
+        assert!(load_jacket_candidates(&conn, false).unwrap().is_empty());
+        let games = load_jacket_candidates(&conn, true).unwrap();
+        assert_eq!(games.len(), 1);
+
+        let root = std::env::temp_dir().join(format!("ibox-ss-e2e-{}", std::process::id()));
+        let store = MediaStore::new(root.clone());
+        let http = Http::new().unwrap();
+        let options = FetchOptions { providers: vec!["screenscraper".into()], region: "PAL".into(), language: Some("fr".into()) };
+        let cancel = AtomicBool::new(false);
+        let job = Job { http: &http, store: &store, options: &options, force: false, refresh_refs: false, cancel: &cancel };
+        let n = job.jackets(&conn, &games[0], options.preferred_region()).unwrap();
+        let (source, reference, file): (String, String, String) = conn
+            .query_row("SELECT source, source_ref, file FROM media WHERE game_id = 1 AND kind = 'spine'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap();
+        let bytes = std::fs::read(root.join(&file)).unwrap();
+        eprintln!("{n} image(s) ; tranche {reference} ({} octets)", bytes.len());
+        assert_eq!(source, "screenscraper");
+        assert!(reference.starts_with("screenscraper://") && reference.contains("/box-2D-side/"));
+        assert!(!reference.contains("devid") && !reference.contains("password"));
+        assert!(bytes.len() > 1000);
+        // le scan complet déjà là n'est pas remplacé
+        let full: String = conn.query_row("SELECT source FROM media WHERE game_id = 1 AND kind = 'full'", [], |r| r.get(0)).unwrap();
+        assert_eq!(full, "gametdb");
+        let cached: i64 = conn.query_row("SELECT count(*) FROM ss_cache", [], |r| r.get(0)).unwrap();
+        assert!(cached >= 1);
+
+        // fenêtre « Images du jeu » : vignettes en data:, choix rendu par l'adresse nettoyée
+        let lookup = screenscraper::Lookup { platform: "wii", title: "Super Mario Galaxy", file_name: None, size: None, crc32: None, serial: Some("RMGP01") };
+        let order = screenscraper::region_order(options.preferred_region(), true);
+        let list = screenscraper::candidates(&http, &conn, &lookup, MediaKind::Spine, &order).unwrap();
+        eprintln!("{} vignette(s) : {:?}", list.len(), list.iter().map(|(m, t, _)| (m.region.clone(), t.len())).collect::<Vec<_>>());
+        assert!(!list.is_empty() && list.len() <= 4);
+        assert!(list.iter().all(|(m, t, _)| t.starts_with("data:image/") && !m.url.contains("devid")));
+        let chosen = screenscraper::media_from_url(&list[0].0.url).unwrap();
+        assert!(screenscraper::download(&http, &chosen).unwrap().len() > 1000);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

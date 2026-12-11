@@ -24,9 +24,15 @@
 # scripts/linux-build.sh release) et son entrée linux-x86_64 dans le même latest.json.
 # Une fois une version Linux publiée, toutes les suivantes doivent l'inclure : sinon la mise à
 # jour automatique du Deck échoue. Le script refuse donc de construire sans -Linux dans ce cas.
+#
+# -Android ajoute la version Android (APK arm64 signé par la clé d'iBox, scripts/android-release.ps1,
+# docs/ANDROID.md §12.2) et son entrée `android` dans latest.json. Clé créée une seule fois par
+# scripts\android-cle.ps1 ; mot de passe demandé à la construction. Sans -Android, une version
+# Android déjà publiée n'est pas remplacée : les consoles restent sur leur version (avertissement).
 param(
   [switch]$Publish,
   [switch]$Linux,
+  [switch]$Android,
   [string]$Distro = "Ubuntu-22.04",
   [switch]$NoBridge,
   # saute tsc, vitest et cargo test avant la construction (correctif d'urgence seulement)
@@ -127,6 +133,9 @@ $out = Join-Path $root "release\$tag"
 $highlights = Get-Highlights $version
 $linuxName = "iBox_${version}_amd64.AppImage"
 $linuxUrl = "https://github.com/$Repo/releases/download/$tag/$linuxName"
+$androidName = "iBox_${version}_android-arm64.apk"
+$androidUrl = "https://github.com/$Repo/releases/download/$tag/$androidName"
+. (Join-Path $PSScriptRoot "android-release.ps1")
 
 # Application Google (sauvegardes sur Google Drive) : google.txt à côté de la clé, deux lignes
 # (identifiant client, secret client d'application de bureau). Jamais dans les sources.
@@ -140,6 +149,36 @@ function Set-GoogleClient {
   Write-Host "Google Drive : identifiant d'application fourni."
 }
 
+# Identifiants développeur ScreenScraper (manuels, images de boîte) : fichier hors du projet,
+# lignes « # » et vides ignorées, puis devid, devpassword et softname (facultatif, « iBox » par
+# défaut). Brouillés dans l'exécutable par build.rs, jamais dans les sources. Les compilations
+# locales (essai-android.ps1, cargo) lisent le même fichier directement dans build.rs.
+function Set-ScreenScraper {
+  $ssFile = Join-Path (Split-Path -Parent $KeyPath) "screenscraper.txt"
+  if (Test-Path -LiteralPath $ssFile) {
+    $ss = @(Get-Content -LiteralPath $ssFile | Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith("#") })
+    if ($ss.Count -ge 2) {
+      $env:IBOX_SS_DEVID = $ss[0].Trim()
+      $env:IBOX_SS_DEVPASSWORD = $ss[1].Trim()
+      $env:IBOX_SS_SOFTNAME = if ($ss.Count -ge 3) { $ss[2].Trim() } else { "iBox" }
+      Write-Host "ScreenScraper : identifiants développeur fournis."
+    } else { Write-Warning "$ssFile doit contenir deux lignes (devid, devpassword) : ScreenScraper indisponible dans cette version." }
+  } else { Write-Warning "Pas d'identifiants ScreenScraper ($ssFile) : source indisponible dans cette version." }
+}
+
+# Serveur iNetbox et clé des iBox officiels : inetbox.txt à côté de la clé, deux lignes (adresse,
+# puis `id:secret` de CLIENT_KEYS sur Render). Jamais dans les sources : un iBox recompilé depuis le
+# code public n'a ni l'adresse ni la clé. Obligatoire : sans lui, la version publiée serait coupée d'iNetbox.
+function Set-INetbox {
+  $file = Join-Path (Split-Path -Parent $KeyPath) "inetbox.txt"
+  if (-not (Test-Path -LiteralPath $file)) { throw "Fichier iNetbox introuvable : $file (adresse, puis id:secret). Rien n'est construit." }
+  $lines = @(Get-Content -LiteralPath $file | Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith("#") })
+  if ($lines.Count -lt 2 -or $lines[1] -notmatch '^[A-Za-z0-9_-]{1,16}:.{16,}$') { throw "$file doit contenir deux lignes (adresse, puis id:secret). Rien n'est construit." }
+  $env:IBOX_INETBOX_URL = $lines[0].Trim()
+  $env:IBOX_CLIENT_KEY = $lines[1].Trim()
+  Write-Host "iNetbox : adresse et clé des iBox officiels fournies."
+}
+
 # Construit la version Linux dans WSL ; secrets transmis par l'environnement (WSLENV), jamais
 # en argument. Le script est recopié sans retours chariot (fichier Windows).
 function Build-Linux([string]$dest) {
@@ -147,7 +186,7 @@ function Build-Linux([string]$dest) {
   if (-not $wsl) { throw "WSL est introuvable : la version Linux se construit dans $Distro (docs/STEAMDECK.md)." }
   $toWsl = { param($p) "/mnt/" + $p.Substring(0, 1).ToLowerInvariant() + ($p.Substring(2) -replace '\\', '/') }
   $saved = @{}
-  $vars = "WSLENV", "IBOX_OUT", "IBOX_SRC", "IBOX_SKIP_TESTS", "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "IBOX_UPDATE_URL", "IBOX_SS_DEVID", "IBOX_SS_DEVPASSWORD", "IBOX_GOOGLE_CLIENT_ID", "IBOX_GOOGLE_CLIENT_SECRET"
+  $vars = "WSLENV", "IBOX_OUT", "IBOX_SRC", "IBOX_SKIP_TESTS", "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "IBOX_UPDATE_URL", "IBOX_SS_DEVID", "IBOX_SS_DEVPASSWORD", "IBOX_SS_SOFTNAME", "IBOX_GOOGLE_CLIENT_ID", "IBOX_GOOGLE_CLIENT_SECRET", "IBOX_INETBOX_URL", "IBOX_CLIENT_KEY"
   foreach ($var in $vars) { $saved[$var] = [Environment]::GetEnvironmentVariable($var) }
   try {
     $env:IBOX_SRC = & $toWsl $root
@@ -156,7 +195,8 @@ function Build-Linux([string]$dest) {
     $env:TAURI_SIGNING_PRIVATE_KEY = & $toWsl (Resolve-Path -LiteralPath $KeyPath).Path
     $env:IBOX_UPDATE_URL = $updateUrl
     Set-GoogleClient
-    $env:WSLENV = "IBOX_SRC/u:IBOX_OUT/u:IBOX_SKIP_TESTS/u:TAURI_SIGNING_PRIVATE_KEY/u:TAURI_SIGNING_PRIVATE_KEY_PASSWORD/u:IBOX_UPDATE_URL/u:IBOX_SS_DEVID/u:IBOX_SS_DEVPASSWORD/u:IBOX_GOOGLE_CLIENT_ID/u:IBOX_GOOGLE_CLIENT_SECRET/u"
+    Set-INetbox
+    $env:WSLENV = "IBOX_SRC/u:IBOX_OUT/u:IBOX_SKIP_TESTS/u:TAURI_SIGNING_PRIVATE_KEY/u:TAURI_SIGNING_PRIVATE_KEY_PASSWORD/u:IBOX_UPDATE_URL/u:IBOX_SS_DEVID/u:IBOX_SS_DEVPASSWORD/u:IBOX_SS_SOFTNAME/u:IBOX_GOOGLE_CLIENT_ID/u:IBOX_GOOGLE_CLIENT_SECRET/u:IBOX_INETBOX_URL/u:IBOX_CLIENT_KEY/u"
     $script = (& $toWsl "$root\scripts\linux-build.sh")
     & $wsl -d $Distro -u root -- bash -lc "tr -d '\r' < '$script' > /root/ibox-release.sh && bash /root/ibox-release.sh release"
     if ($LASTEXITCODE -ne 0) { throw "Échec de la construction Linux (code $LASTEXITCODE). Rien n'est publié." }
@@ -177,6 +217,18 @@ if (-not $Publish) {
     if ($current -and $current.platforms."linux-x86_64") {
       throw "La version $($current.version) publiée inclut Linux : ajoutez -Linux, sinon la mise à jour du Steam Deck échouera."
     }
+  }
+  if (-not $Android) {
+    $online = $null
+    try { $online = Invoke-RestMethod -Uri $updateUrl -Headers @{ "User-Agent" = "ibox-release" } -TimeoutSec 15 } catch { }
+    if ($online -and $online.android) {
+      Write-Warning "La version $($online.android.version) pour Android est publiée : sans -Android, les consoles Android restent sur elle."
+    }
+  } else {
+    # avant les longues compilations : la clé et son empreinte sont là
+    $androidKeyDir = Split-Path -Parent $KeyPath
+    if (-not (Test-Path -LiteralPath (Join-Path $androidKeyDir "ibox-android.jks"))) { throw "Clé Android introuvable dans $androidKeyDir : .\scripts\android-cle.ps1 (une seule fois)." }
+    [void](Get-AndroidExpectedDigest $androidKeyDir)
   }
 
   # ——— Vérifications : une version dont un contrôle échoue n'est jamais construite ———
@@ -201,7 +253,7 @@ if (-not $Publish) {
   }
 
   $saved = @{}
-  foreach ($var in "TAURI_SIGNING_PRIVATE_KEY", "IBOX_UPDATE_URL", "CARGO_ENCODED_RUSTFLAGS", "CARGO_TARGET_DIR", "IBOX_SS_DEVID", "IBOX_SS_DEVPASSWORD", "IBOX_GOOGLE_CLIENT_ID", "IBOX_GOOGLE_CLIENT_SECRET") {
+  foreach ($var in "TAURI_SIGNING_PRIVATE_KEY", "IBOX_UPDATE_URL", "CARGO_ENCODED_RUSTFLAGS", "CARGO_TARGET_DIR", "IBOX_SS_DEVID", "IBOX_SS_DEVPASSWORD", "IBOX_SS_SOFTNAME", "IBOX_GOOGLE_CLIENT_ID", "IBOX_GOOGLE_CLIENT_SECRET", "IBOX_INETBOX_URL", "IBOX_CLIENT_KEY") {
     $saved[$var] = [Environment]::GetEnvironmentVariable($var)
   }
   $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
@@ -220,18 +272,9 @@ if (-not $Publish) {
     $env:IBOX_UPDATE_URL = $updateUrl
     $env:CARGO_ENCODED_RUSTFLAGS = $remaps -join [char]0x1f
     $env:CARGO_TARGET_DIR = $target   # dossier séparé : n'oblige pas à tout recompiler en développement
-    # Identifiants développeur ScreenScraper (manuels) : fichier hors du projet, deux lignes
-    # (devid puis devpassword). Brouillés dans l'exécutable par build.rs, jamais dans les sources.
-    $ssFile = Join-Path (Split-Path -Parent $KeyPath) "screenscraper.txt"
-    if (Test-Path -LiteralPath $ssFile) {
-      $ss = @(Get-Content -LiteralPath $ssFile | Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith("#") })
-      if ($ss.Count -ge 2) {
-        $env:IBOX_SS_DEVID = $ss[0].Trim()
-        $env:IBOX_SS_DEVPASSWORD = $ss[1].Trim()
-        Write-Host "ScreenScraper : identifiants développeur fournis."
-      } else { Write-Warning "$ssFile doit contenir deux lignes (devid, devpassword) : ScreenScraper indisponible dans cette version." }
-    } else { Write-Warning "Pas d'identifiants ScreenScraper ($ssFile) : source indisponible dans cette version." }
+    Set-ScreenScraper
     Set-GoogleClient
+    Set-INetbox
 
     # Vosk (« Clip ça ! ») livré par l'installeur : versions officielles vérifiées par SHA-256
     & (Join-Path $PSScriptRoot "get-vosk.ps1")
@@ -269,6 +312,14 @@ if (-not $Publish) {
     $platforms["linux-x86_64"] = [ordered]@{ signature = $linuxSig; url = $linuxUrl }
     $sums += "$((Get-FileHash -LiteralPath $appimage -Algorithm SHA256).Hash.ToLowerInvariant())  $linuxName"
   }
+  $androidEntry = $null
+  if ($Android) {
+    $apk = Build-AndroidRelease -Root $root -Dest $out -Version $version -UpdateUrl $updateUrl -KeyDir (Split-Path -Parent $KeyPath) -Remaps $remaps `
+      -SetSecrets { Set-ScreenScraper; Set-GoogleClient; Set-INetbox } -AssertNoLeak { param($f) Assert-NoLeak $f }
+    $apkHash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+    $androidEntry = [ordered]@{ version = $version; url = $androidUrl; sha256 = $apkHash; size = (Get-Item -LiteralPath $apk).Length }
+    $sums += "$apkHash  $androidName"
+  }
 
   # notes de la mise à jour : français, puis « English: » et l'anglais ; iBox affiche la partie
   # de sa langue (`notesIn`, services/updater.ts), les versions plus anciennes montrent les deux
@@ -281,6 +332,8 @@ if (-not $Publish) {
     pub_date = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
     platforms = $platforms
   }
+  # entrée Android de premier niveau, hors de `platforms` (pas de signature minisign) : §12.1
+  if ($androidEntry) { $manifest["android"] = $androidEntry }
   $utf8 = [Text.UTF8Encoding]::new($false)
   [IO.File]::WriteAllText("$out\latest.json", ($manifest | ConvertTo-Json -Depth 5), $utf8)
 
@@ -303,6 +356,12 @@ if (-not $Publish) {
     if (-not $deckNotes.Contains("VERSION")) { throw "docs/STEAMDECK-NOTES.en.md doit citer le fichier iBox_VERSION_amd64.AppImage." }
     $notes += @("", $deckNotes.Replace("iBox_VERSION_amd64.AppImage", $linuxName).TrimEnd())
   }
+  if ($Android) {
+    # notes de la version Android : docs/ANDROID-NOTES.en.md (français : docs/ANDROID-NOTES.md)
+    $androidNotes = Get-Content -Raw -Encoding UTF8 "$root\docs\ANDROID-NOTES.en.md"
+    if (-not $androidNotes.Contains("VERSION")) { throw "docs/ANDROID-NOTES.en.md doit citer le fichier iBox_VERSION_android-arm64.apk." }
+    $notes += @("", $androidNotes.Replace("iBox_VERSION_android-arm64.apk", $androidName).TrimEnd())
+  }
   $notes += @("", "## Nouveautés (français)", "") + ($highlights | ForEach-Object { "- **$($_.Title)** : $($_.Text)" })
   $notes += @("", "SHA-256 checksums: see SHA256SUMS.txt (Windows: ``$hash``).")
   [IO.File]::WriteAllText("$out\NOTES.md", ($notes -join "`n"), $utf8)
@@ -318,6 +377,8 @@ if (-not $Publish) {
 $files = @("$out\$name", "$out\$name.sig", "$out\latest.json", "$out\SHA256SUMS.txt")
 $withLinux = Test-Path -LiteralPath "$out\$linuxName"
 if ($withLinux) { $files += @("$out\$linuxName", "$out\$linuxName.sig") }
+$withAndroid = Test-Path -LiteralPath "$out\$androidName"
+if ($withAndroid) { $files += "$out\$androidName" }
 foreach ($file in $files + "$out\NOTES.md") {
   if (-not (Test-Path -LiteralPath $file)) { throw "Fichier manquant : $file. Lancez d'abord .\scripts\release.ps1" }
 }
@@ -326,8 +387,13 @@ if ($manifest.version -ne $version -or $manifest.platforms."windows-x86_64".url 
   throw "latest.json ne correspond pas à la version $version sur $Repo."
 }
 if ($withLinux -and $manifest.platforms."linux-x86_64".url -ne $linuxUrl) { throw "latest.json n'annonce pas l'AppImage $linuxName." }
+if ($withAndroid) {
+  if ($manifest.android.url -ne $androidUrl -or $manifest.android.version -ne $version) { throw "latest.json n'annonce pas l'APK $androidName." }
+  if ($manifest.android.sha256 -ne (Get-FileHash -LiteralPath "$out\$androidName" -Algorithm SHA256).Hash.ToLowerInvariant()) { throw "$androidName ne correspond pas à la somme de latest.json." }
+  if ($manifest.android.size -ne (Get-Item -LiteralPath "$out\$androidName").Length) { throw "$androidName n'a pas la taille annoncée dans latest.json." }
+}
 $sumsText = Get-Content -Raw "$out\SHA256SUMS.txt"
-foreach ($file in @($name) + @(if ($withLinux) { $linuxName })) {
+foreach ($file in @($name) + @(if ($withLinux) { $linuxName }) + @(if ($withAndroid) { $androidName })) {
   $hash = (Get-FileHash -LiteralPath "$out\$file" -Algorithm SHA256).Hash.ToLowerInvariant()
   if ($sumsText -notmatch "(?m)^$hash  $([regex]::Escape($file))$") { throw "$file a changé depuis la construction." }
 }

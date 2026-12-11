@@ -19,6 +19,10 @@
 //! plugin Tauri à part (`ibox-apps`, classe Kotlin `AppsPlugin`), enregistré par [`apps::init`].
 //! Pendant une partie (notifications, service « Partie en cours », retour à iBox) : module
 //! [`ingame`], plugin Tauri `ibox-ingame` (classe Kotlin `IngamePlugin`), enregistré par [`ingame::init`].
+//! Assistant de premier démarrage (rôle « Accueil », installation d'applications) : module
+//! [`setup`], plugin Tauri `ibox-setup` (classe Kotlin `SetupPlugin`), enregistré par [`setup::init`].
+//! Music in the Box (YouTube Music dans une seconde WebView, notification de lecture) : module
+//! [`music`], plugin Tauri `ibox-music` (classe Kotlin `MusicPlugin`), enregistré par [`music::init`].
 //! | [`IboxAndroid::device_state`], [`IboxAndroid::set_frame_rate`] | chaleur, batterie, écran, mémoire ; fréquence d'affichage (`device.rs`, événement `device`) |
 //!
 //! Le bouton Retour d'Android passe par le plugin `app` du cœur de Tauri (`onBackButtonPress`).
@@ -28,7 +32,11 @@ mod second;
 pub use second::{SecondDisplay, SecondStatus};
 pub mod apps;
 pub mod ingame;
+pub mod music;
+pub mod setup;
 mod device;
+#[cfg(feature = "essai")]
+pub mod essai;
 pub use device::DeviceState;
 
 use serde::{Deserialize, Serialize};
@@ -118,6 +126,9 @@ pub struct Installed {
     pub components: Vec<String>,
     /// Paquets installés parmi ceux des activités demandées.
     pub packages: Vec<String>,
+    /// Version affichée (`versionName`) de chaque paquet installé.
+    #[serde(default)]
+    pub versions: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -128,6 +139,14 @@ pub struct Volume {
     pub primary: bool,
     pub removable: bool,
     pub mounted: bool,
+    /// Identifiant d'une carte SD (`1A2B-3C4D`), absent pour la mémoire interne.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uuid: Option<String>,
+    /// Place totale et libre en octets (`StatFs`), absentes si le volume ne répond pas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -191,8 +210,15 @@ fn clean(message: String) -> String {
 
 #[cfg(not(target_os = "android"))]
 impl<R: Runtime> IboxAndroid<R> {
+    #[cfg(not(feature = "essai"))]
     fn call<T>(&self, _: &str, _: impl Serialize) -> Result<T> {
         Err(Error::Unsupported)
+    }
+
+    /// Version d'essai sur PC : réponses d'une AYN Thor simulée (`essai.rs`).
+    #[cfg(feature = "essai")]
+    fn call<T: serde::de::DeserializeOwned>(&self, command: &str, args: impl Serialize) -> Result<T> {
+        crate::essai::call(command, args)
     }
 }
 

@@ -67,7 +67,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Résolution", value: "256 × 240" },
       { label: "Support", value: "Cartouche" },
     ],
-    recommended: "mesen", alternatives: ["retroarch"],
+    recommended: "mesen", alternatives: ["retroarch", "core-mesen", "core-nestopia"],
   }),
   c({
     id: "snes", name: "Super Nintendo", manufacturer: "Nintendo", year: 1990, generation: 4, kind: "home", support: "full",
@@ -85,7 +85,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Support", value: "Cartouche" },
       { label: "Particularité", value: "Mode 7, puces d'appoint dans les cartouches" },
     ],
-    recommended: "mesen", alternatives: ["retroarch"],
+    recommended: "mesen", alternatives: ["retroarch", "core-snes9x", "core-bsnes"],
   }),
   c({
     id: "n64", name: "Nintendo 64", manufacturer: "Nintendo", year: 1996, generation: 5, kind: "home", support: "full",
@@ -102,7 +102,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Résolution", value: "320 × 240 à 640 × 480" },
       { label: "Support", value: "Cartouche" },
     ],
-    recommended: "rmg", alternatives: ["retroarch"],
+    recommended: "rmg", alternatives: ["retroarch", "core-mupen64plus-next"],
   }),
   c({
     id: "gamecube", name: "Nintendo GameCube", manufacturer: "Nintendo", year: 2001, generation: 6, kind: "home", support: "full",
@@ -204,7 +204,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Résolution", value: "160 × 144, 4 nuances" },
       { label: "Support", value: "Cartouche" },
     ],
-    recommended: "sameboy", alternatives: ["mgba", "retroarch"],
+    recommended: "sameboy", alternatives: ["mgba", "retroarch", "core-gambatte", "core-mgba"],
   }),
   c({
     id: "gbc", name: "Game Boy Color", manufacturer: "Nintendo", year: 1998, generation: 5, kind: "handheld", support: "full",
@@ -220,7 +220,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Résolution", value: "160 × 144, 56 couleurs simultanées" },
       { label: "Support", value: "Cartouche" },
     ],
-    recommended: "sameboy", alternatives: ["mgba", "retroarch"],
+    recommended: "sameboy", alternatives: ["mgba", "retroarch", "core-gambatte", "core-mgba"],
   }),
   c({
     id: "gba", name: "Game Boy Advance", manufacturer: "Nintendo", year: 2001, generation: 6, kind: "handheld", support: "full",
@@ -237,7 +237,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Support", value: "Cartouche" },
       { label: "Particularité", value: "Rétrocompatible Game Boy et Game Boy Color" },
     ],
-    recommended: "mgba", alternatives: ["retroarch"],
+    recommended: "mgba", alternatives: ["retroarch", "core-mgba"],
   }),
   c({
     id: "ds", name: "Nintendo DS", manufacturer: "Nintendo", year: 2004, generation: 7, kind: "handheld", support: "full",
@@ -253,7 +253,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Résolution", value: "2 écrans de 256 × 192" },
       { label: "Support", value: "Carte de jeu" },
     ],
-    recommended: "melonds", alternatives: ["retroarch"],
+    recommended: "melonds", alternatives: ["retroarch", "core-melondsds"],
   }),
   c({
     id: "3ds", name: "Nintendo 3DS", manufacturer: "Nintendo", year: 2011, generation: 8, kind: "handheld", support: "full",
@@ -270,7 +270,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Résolution", value: "800 × 240 (relief) et 320 × 240" },
       { label: "Support", value: "Carte de jeu" },
     ],
-    recommended: "azahar", alternatives: [],
+    recommended: "azahar", alternatives: ["core-citra"],
   }),
 
   // ——— Sony ———
@@ -288,7 +288,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Résolution", value: "256 × 224 à 640 × 480" },
       { label: "Support", value: "CD-ROM" },
     ],
-    recommended: "core-pcsx-rearmed", alternatives: ["duckstation"],
+    recommended: "core-pcsx-rearmed", alternatives: ["duckstation", "core-beetle-psx-hw"],
   }),
   c({
     id: "ps2", name: "PlayStation 2", manufacturer: "Sony", year: 2000, generation: 6, kind: "home", support: "full",
@@ -462,7 +462,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Résolution", value: "256 × 192" },
       { label: "Support", value: "Cartouche et Sega Card" },
     ],
-    recommended: "core-genesis-plus-gx", alternatives: [],
+    recommended: "core-genesis-plus-gx", alternatives: ["core-picodrive"],
   }),
   c({
     id: "megadrive", name: "Mega Drive", manufacturer: "Sega", year: 1988, generation: 4, kind: "home", support: "full",
@@ -479,7 +479,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Résolution", value: "320 × 224" },
       { label: "Support", value: "Cartouche" },
     ],
-    recommended: "core-genesis-plus-gx", alternatives: [],
+    recommended: "core-genesis-plus-gx", alternatives: ["core-picodrive"],
   }),
   c({
     id: "gamegear", name: "Game Gear", manufacturer: "Sega", year: 1990, generation: 4, kind: "handheld", support: "full",
@@ -495,7 +495,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Résolution", value: "160 × 144, palette de 4 096 couleurs" },
       { label: "Support", value: "Cartouche" },
     ],
-    recommended: "core-genesis-plus-gx", alternatives: [],
+    recommended: "core-genesis-plus-gx", alternatives: ["core-picodrive"],
   }),
   c({
     id: "saturn", name: "Sega Saturn", manufacturer: "Sega", year: 1994, generation: 5, kind: "home", support: "full",
@@ -528,7 +528,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Résolution", value: "640 × 480" },
       { label: "Support", value: "GD-ROM (1 Go)" },
     ],
-    recommended: "flycast", alternatives: [],
+    recommended: "flycast", alternatives: ["core-flycast"],
   }),
 
   // ——— Atari ———
@@ -546,7 +546,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Mémoire", value: "128 octets" },
       { label: "Support", value: "Cartouche" },
     ],
-    recommended: "stella", alternatives: [],
+    recommended: "stella", alternatives: ["core-stella"],
   }),
   c({
     id: "jaguar", name: "Atari Jaguar", manufacturer: "Atari", year: 1993, generation: 5, kind: "home", support: "full",
@@ -561,7 +561,7 @@ export const CONSOLES: ConsoleInfo[] = [
       { label: "Mémoire", value: "2 Mo" },
       { label: "Support", value: "Cartouche" },
     ],
-    recommended: "bigpemu", alternatives: [],
+    recommended: "bigpemu", alternatives: ["core-virtualjaguar"],
   }),
 
   // ——— PC : ses jeux, et « Depuis mon PC » pour y jouer depuis ses autres appareils ———
@@ -590,7 +590,7 @@ export const CONSOLES: ConsoleInfo[] = [
       en: "Before consoles came the arcades: every cabinet is a different machine, and emulators reproduce thousands of circuit boards.",
     },
     specs: [{ label: "Particularité", value: "Matériel propre à chaque borne" }],
-    recommended: "core-fbneo", alternatives: ["mame"],
+    recommended: "core-fbneo", alternatives: ["mame", "core-mame2003-plus"],
   }),
 ];
 

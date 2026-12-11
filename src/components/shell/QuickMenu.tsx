@@ -12,22 +12,29 @@ import { sound } from "@/services/sound";
 import { PadGlyph, type PadKey } from "./PadGlyph";
 import { PadKeyboard } from "./PadKeyboard";
 import { useCapabilities, useCapability, type Capability } from "@/services/capabilities";
+import { customizeBottomHome, swapScreens, useSplitLayout } from "@/services/secondScreen";
+import { CUSTOMIZE_HOME, useHomeTab } from "@/app/homeTab";
 
-/** Toutes les commandes d'iBox : bouton(s) de manette, touche(s) clavier, effet. */
-export const CONTROLS: { pad: PadKey[]; keys: string; label: string }[] = [
-  { pad: ["dpad", "ls"], keys: "Flèches", label: "Naviguer (maintenir : défilement accéléré)" },
-  { pad: ["confirm"], keys: "Entrée", label: "Valider, ouvrir" },
+/**
+ * Toutes les commandes d'iBox : bouton(s) de manette, touche(s) clavier, effet ; `hold` : bouton maintenu
+ * (docs/design/touches-manette.md).
+ */
+export const CONTROLS: { pad: PadKey[]; keys: string; label: string; hold?: boolean }[] = [
+  { pad: ["dpad", "ls"], keys: "Flèches", label: "Naviguer" },
+  { pad: ["confirm"], keys: "Entrée", label: "Valider" },
   { pad: ["back"], keys: "Échap", label: "Retour" },
-  { pad: ["lb", "rb"], keys: "Q / E", label: "Onglet, vue, catégorie ou jeu précédent / suivant" },
-  { pad: ["lt", "rt"], keys: "Pg↑ / Pg↓", label: "Défilement rapide, page par page" },
+  { pad: ["back"], keys: "H", label: "Accueil", hold: true },
+  { pad: ["west"], keys: "X", label: "Jouer" },
+  { pad: ["north"], keys: "F", label: "Options" },
+  { pad: ["lb", "rb"], keys: "Q / E", label: "Onglet précédent / suivant" },
+  { pad: ["lt", "rt"], keys: "Pg↑ / Pg↓", label: "Page par page" },
   { pad: ["l3", "r3"], keys: "Début / Fin", label: "Début / fin de la liste" },
-  { pad: ["west"], keys: "X", label: "Action rapide : jouer, rechercher" },
-  { pad: ["north"], keys: "F", label: "Option : retourner le boîtier, favori" },
-  { pad: ["rs"], keys: "Molette", label: "Défiler la page, tourner le boîtier" },
+  { pad: ["rs"], keys: "Molette", label: "Défiler, tourner le boîtier" },
   { pad: ["rsH"], keys: "− / +", label: "Jaquettes : reculer / avancer" },
   { pad: ["start"], keys: "F1", label: "Menu rapide" },
+  { pad: ["start"], keys: "F3", label: "Notifications", hold: true },
   { pad: ["select"], keys: "/", label: "Recherche" },
-  { pad: ["guide"], keys: "H", label: "Accueil" },
+  { pad: ["select"], keys: "F2", label: "Amis", hold: true },
 ];
 
 /** Aide-mémoire des commandes, avec les boutons de la manette branchée. */
@@ -37,9 +44,11 @@ export function ControlsSheet({ family, side, compact = false }: { family: PadFa
   return (
     <div className={`grid gap-1.5 ${compact ? "" : "sm:grid-cols-2"}`}>
       {CONTROLS.map((c) => (
-        <div key={c.label} className="flex items-center gap-3 rounded-xl bg-cream-deep/60 px-3 py-2">
-          <span className="flex w-[4.6rem] shrink-0 items-center gap-1">
+        <div key={c.keys + c.label} className="flex items-center gap-3 rounded-xl bg-cream-deep/60 px-3 py-2">
+          {/* au moins 4,6 rem, plus si les touches sont larges (L1 R1 se chevauchaient à 640 × 480) */}
+          <span className="flex min-w-[4.6rem] shrink-0 items-center gap-1">
             {c.pad.map((k) => <PadGlyph key={k} k={k} family={family} side={side} size={compact ? 24 : 28} />)}
+            {c.hold && <span className="text-[0.66rem] font-extrabold text-ink-soft">maintenu</span>}
           </span>
           <span className="min-w-0 flex-1 text-[0.86rem] font-semibold text-ink">{c.label}</span>
           {keyboard && <kbd className="shrink-0 rounded-md bg-white px-2 py-0.5 font-body text-[0.7rem] font-extrabold text-ink-soft shadow-xs">{c.keys}</kbd>}
@@ -58,15 +67,18 @@ const DESTINATIONS: { label: string; icon: IconName; route?: Route; action?: "se
   { label: "SmartConfig", icon: "tune", route: { name: "smartconfig" }, needs: "smartConfig" },
   { label: "Au hasard", icon: "dice", action: "draw" },
   { label: "Recherche", icon: "search", action: "search" },
+  // onglet Console des Paramètres (Android : Wi-Fi, Bluetooth, écran, batterie ; docs/ANDROID.md §51)
+  { label: "Console", icon: "handheld", route: { name: "settings", tab: "console" }, needs: "consoleSettings" },
   { label: "Paramètres", icon: "gear", route: { name: "settings" } },
 ];
 
 /** Menu rapide (Start / F1) : aller partout en deux appuis, et l'aide des commandes. */
 function QuickMenu({ onClose }: { onClose: () => void }) {
   const caps = useCapabilities();
-  const { family, connected } = useGamepad();
+  const { family } = useGamepad();
   const side = useSettings((s) => s.gamepadConfirm);
   const route = useRoute();
+  const split = useSplitLayout();
   const open = (d: (typeof DESTINATIONS)[number]) => {
     // le tirage joue ses propres sons en arrivant sur l'étagère
     if (d.action === "draw") {
@@ -82,8 +94,11 @@ function QuickMenu({ onClose }: { onClose: () => void }) {
     else if (d.route.name !== route.name) nav.go(d.route);
   };
   return (
-    <Modal title="Menu" subtitle={connected ? "Start ou B pour fermer" : "F1 ou Échap pour fermer"} width="58rem" onClose={onClose}>
-      <div className="grid grid-cols-[16rem_minmax(0,1fr)] gap-6">
+    // sans clavier (Android), la manette est la seule façon de fermer
+    // moins de mots : « Start ou B pour fermer » retiré, la croix et la barre d'aide le disent
+    <Modal title="Menu" width="58rem" onClose={onClose}>
+      {/* ibox-quick-menu : deux colonnes de destinations sur un écran bas (styles/android.css) */}
+      <div className="ibox-quick-menu grid grid-cols-[16rem_minmax(0,1fr)] gap-6">
         <nav data-nav-group="quick-menu" aria-label="Aller à" className="flex flex-col gap-1.5">
           {DESTINATIONS.filter((d) => !d.needs || caps[d.needs]).map((d, i) => {
             const here = d.route?.name === route.name;
@@ -96,9 +111,23 @@ function QuickMenu({ onClose }: { onClose: () => void }) {
               </button>
             );
           })}
+          {/* Personnaliser l'accueil, à la manette aussi : sur l'écran où il se trouve (§39) */}
+          <button data-focusable onClick={() => { sound.play("open"); onClose(); customizeHome(); }}
+            className="ibox-focusable mt-1 flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left font-bold text-ink-soft [--ring-radius:1rem] hover:bg-cream-deep/60">
+            <span className="grid size-9 place-items-center rounded-xl bg-white text-ink shadow-xs"><Icon name="edit" size="1.1em" /></span>
+            <span className="min-w-0 flex-1 truncate">Personnaliser l'accueil</span>
+          </button>
+          {/* deux écrans, menu d'iBox (AYN Thor) : l'accueil passe sur l'autre écran (§34) */}
+          {split !== "off" && (
+            <button data-focusable onClick={() => { sound.play("open"); onClose(); swapScreens(); }}
+              className="ibox-focusable mt-1 flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left font-bold text-ink-soft [--ring-radius:1rem] hover:bg-cream-deep/60">
+              <span className="grid size-9 place-items-center rounded-xl bg-white text-ink shadow-xs"><Icon name="sync" size="1.1em" /></span>
+              <span className="min-w-0 flex-1 truncate">{split === "top" ? "Accueil sur l'écran du bas" : "Accueil sur l'écran du haut"}</span>
+            </button>
+          )}
         </nav>
-        <section aria-label="Commandes">
-          <h3 className="mb-2 text-[0.75rem] font-extrabold text-ink-soft">Commandes</h3>
+        {/* ibox-quick-controls : sur un écran bas, l'aide défile et se fond en bas au lieu d'être coupée net */}
+        <section aria-label="Commandes" className="ibox-quick-controls">
           <ControlsSheet family={family} side={side} compact />
         </section>
       </div>
@@ -131,4 +160,13 @@ export function CommandsHost() {
       <PadKeyboard />
     </>
   );
+}
+
+/** Personnaliser l'accueil depuis n'importe quel écran : en bas s'il y est, sinon l'accueil s'ouvre en personnalisation. */
+function customizeHome() {
+  if (customizeBottomHome()) return;
+  useHomeTab.getState().set("home");
+  useNav.getState().home();
+  // l'accueil (gardé en vie ou remonté) écoute l'événement une fois affiché
+  window.setTimeout(() => window.dispatchEvent(new CustomEvent(CUSTOMIZE_HOME)), 250);
 }

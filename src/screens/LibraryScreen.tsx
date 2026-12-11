@@ -1,4 +1,6 @@
 import { SPRING, TWEEN } from "@/motion/tokens";
+import { useScreenOptions } from "@/input/options";
+import { neighborPlatform } from "@/app/libraryNav";
 import { useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLibrary, compareGames, countByPlatform, isFavorite } from "@/services/library";
@@ -16,7 +18,6 @@ import { AddAndroidAppsModal } from "@/components/android/AddAndroidApps";
 import { syncAndroidApps } from "@/services/androidApps";
 import { PC_DEMO_GAMES } from "@/domain/pcDemo";
 import { isInstalled } from "@/services/pc";
-import { usePlatform } from "@/services/platform";
 import type { Game } from "@/domain/types";
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { ConsoleHeader } from "@/components/platform/ConsoleHeader";
@@ -28,6 +29,7 @@ import { EmptyState } from "@/components/ui/Section";
 import { IsoPendingButton } from "@/components/library/IsoConsoleModal";
 import { ShelfView, use3D } from "@/three/lazy";
 import { sound } from "@/services/sound";
+import { usePlatform } from "@/services/platform";
 
 /**
  * Bibliothèque : grille de jaquettes (mode A) ou étagère 3D (mode B).
@@ -56,11 +58,10 @@ export function LibraryScreen({ platformId, shelfGameId, favorites: favoritesOnl
     settings.set("coverZoom", next);
   }, []);
   const [addingPc, setAddingPc] = useState(false);
-  // « Ajouter un jeu » : un fichier choisi ici, sans passer par les Paramètres (pas sur Android, où
-  // les jeux viennent d'un dossier autorisé par le système)
+  // « Ajouter un jeu » : un fichier choisi ici, sans passer par les Paramètres (sur Android, par le
+  // sélecteur de fichiers d'iBox : docs/ANDROID.md §38). Pas dans PC ni Applications Android.
   const [addingGame, setAddingGame] = useState(false);
-  const onAndroid = usePlatform((p) => !!p.android);
-  const canAddGame = useLibrary((s) => s.native) && !isPc && !isAndroid && !onAndroid;
+  const canAddGame = useLibrary((s) => s.native) && !isPc && !isAndroid;
   const [addingApps, setAddingApps] = useState(false);
   const [appsSyncing, setAppsSyncing] = useState(false);
   const reduced = useReducedMotion();
@@ -135,51 +136,57 @@ export function LibraryScreen({ platformId, shelfGameId, favorites: favoritesOnl
     if (!scrolled && top > 32) setScrolled(true);
     else if (scrolled && top < 4) setScrolled(false);
   });
+  // Android (écrans de 540 points de haut) : une seule ligne d'outils, la recherche d'abord. Les
+  // pastilles de consoles (l'onglet Consoles s'en charge) et les raccourcis « Récemment joués,
+  // Favoris, Ajoutés » (le tri et l'étoile font de même) ne tenaient pas sur la ligne : la
+  // recherche y était écrasée en un point (docs/ANDROID.md §48)
+  const android = usePlatform((p) => p.android === true);
   // l'étagère de toute la collection a ses propres onglets de consoles
-  const showPills = !(effView === "shelf" && platformId === "all") && !scrolled;
+  const showPills = !android && !(effView === "shelf" && platformId === "all") && !scrolled;
 
   useScreenChrome({
     title: platform ? platform.name : "Toute la collection",
     platform: platform ?? null,
+    // trois indications au plus (docs/design/touches-manette.md §3.2) ; au clavier, R reste « Au hasard »
     hints: visible.length === 0 ? [
-      ...(isPc ? [] : [{ keys: ["Q", "E"], label: "Changer de vue" }]),
-      { keys: ["Entrée"], label: "Valider" },
-      { keys: ["Échap"], label: "Retour" },
+      { keys: ["Q", "E"], label: "Console" },
+      ...(isPc ? [] : [{ keys: ["F"], label: "Options" }]),
     ] : [
-      ...(isPc ? [] : [{ keys: ["Q", "E"], label: "Changer de vue" }]),
-      ...(effView === "shelf"
-        ? [
-            ...(platformId === "all" ? [{ keys: ["↑", "↓"], label: "Étagère" }] : []),
-            { keys: ["F"], label: threeD ? "Retourner" : "Favori" },
-            { keys: ["X"], label: "Jouer" },
-            ...(visible.length > 1 ? [{ keys: ["R"], label: "Au hasard" }] : []),
-          ]
-        : [
-            { keys: ["X"], label: "Jouer" },
-            { keys: ["F"], label: "Favori" },
-            { keys: ["−", "+"], label: "Reculer / avancer" },
-          ]),
-      { keys: ["Pg↑", "Pg↓"], label: "Défiler vite" },
-      { keys: ["Entrée"], label: "Ouvrir" },
-      { keys: ["Échap"], label: "Retour" },
+      { keys: ["X"], label: "Jouer" },
+      { keys: ["F"], label: "Options" },
+      { keys: ["Q", "E"], label: "Console" },
+      ...(effView === "shelf" && visible.length > 1 ? [{ keys: ["R"], label: "Au hasard" }] : []),
+      ...(effView === "grid" ? [{ keys: ["−", "+"], label: "Reculer / avancer" }] : []),
     ],
   });
 
-  // Q / E (ou L / R à la manette) : bascule de vue (réenregistrée au retour d'une fiche)
+  // Q / E (L1 / R1) : la console voisine, comme on passe d'un onglet à l'autre ; la vue (grille,
+  // étagère) est une option de l'écran, sous Y (docs/design/touches-manette.md)
   const screenActive = useScreenActive();
+  const order = filterPlatforms.map((p) => p.id);
+  const orderKey = order.join();
   useEffect(
     () =>
       screenActive
-        ? input.onTab(() => {
-            if (isPc) return "quiet";
-            // le jeu choisi sur l'étagère reste le jeu sélectionné dans la grille
-            carried.current = document.querySelector('[data-focus-id="shelf"]')?.getAttribute("aria-activedescendant")?.replace(/^shelf-/, "game:");
-            sound.play("view");
-            set("libraryView", view === "grid" ? "shelf" : "grid");
+        ? input.onTab((d) => {
+            const next = neighborPlatform(orderKey.split(","), platformId, d);
+            if (!next || next === platformId) return "quiet";
+            switchPlatform(next);
             return "quiet";
           })
         : undefined,
-    [view, set, isPc, screenActive],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [orderKey, platformId, screenActive],
+  );
+  const toggleView = () => {
+    // le jeu choisi sur l'étagère reste le jeu sélectionné dans la grille
+    carried.current = document.querySelector('[data-focus-id="shelf"]')?.getAttribute("aria-activedescendant")?.replace(/^shelf-/, "game:");
+    sound.play("view");
+    set("libraryView", view === "grid" ? "shelf" : "grid");
+  };
+  useScreenOptions(
+    () => (isPc ? [] : [{ id: "view", label: view === "grid" ? "Voir en étagère" : "Voir en grille", icon: view === "grid" ? "shelf" : "grid", run: toggleView }]),
+    screenActive,
   );
 
   // Changement de vue : l'étagère (ou la grille) qui avait le focus disparaît avec lui. On le
@@ -197,7 +204,8 @@ export function LibraryScreen({ platformId, shelfGameId, favorites: favoritesOnl
     const settle = () => {
       const active = document.activeElement as HTMLElement | null;
       const lost = !active || active === document.body || !active.isConnected;
-      const leaving = !lost && (active.matches('[data-focus-id="shelf"]') ? effView !== "shelf" : !!active.closest('[data-nav-group="library-grid"]') && effView !== "grid");
+      // (vue changée depuis le menu Y : le focus est encore dans le menu qui se ferme)
+      const leaving = !lost && (!active.closest("[data-nav-main]") || (active.matches('[data-focus-id="shelf"]') ? effView !== "shelf" : !!active.closest('[data-nav-group="library-grid"]') && effView !== "grid"));
       if (lost) input.focusInitial(prefer);
       else if (leaving && tries-- > 0) id = requestAnimationFrame(settle);
     };
@@ -317,7 +325,7 @@ export function LibraryScreen({ platformId, shelfGameId, favorites: favoritesOnl
             ))}
           </IconBar>
         )}
-        {scrolled && filterPlatforms.length > 0 && (
+        {scrolled && !android && filterPlatforms.length > 0 && (
           <button data-focusable onClick={() => setScrolled(false)} className="ibox-focusable ml-auto inline-flex h-9 items-center gap-2 rounded-full bg-white px-3.5 shadow-[var(--shadow-slab-sm)] text-[0.85rem] font-bold text-ink-soft [--ring-radius:999px] hover:text-ink">
             <Icon name="grid" size="1em" /> {platform ? platform.shortName : "Toutes les consoles"}
           </button>
@@ -346,7 +354,7 @@ export function LibraryScreen({ platformId, shelfGameId, favorites: favoritesOnl
       {addingApps && <AddAndroidAppsModal onClose={() => setAddingApps(false)} />}
 
       {/* Zone secondaire : raccourcis d'une grande bibliothèque (pas pendant une recherche) */}
-      {effView !== "shelf" && platform && !query && !pcDemo && total >= 8 && !scrolled && <ConsoleHighlights platform={platform} games={pool} />}
+      {effView !== "shelf" && platform && !query && !pcDemo && total >= 8 && !scrolled && !android && <ConsoleHighlights platform={platform} games={pool} />}
       </motion.div>
 
       {/* Contenu */}

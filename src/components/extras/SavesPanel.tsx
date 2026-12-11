@@ -6,6 +6,8 @@ import { Switch } from "@/components/ui/Switch";
 import { relativeDay } from "@/domain/text";
 import { formatSize, savesApi, type RemoteCopy, type SaveCopy, type SaveItem, type SavesReport, type SaveSettings, type CopyReason } from "@/services/extras";
 import { sound } from "@/services/sound";
+import { usePlatform } from "@/services/platform";
+import { androidApi } from "@/services/android";
 
 const REASONS: Record<CopyReason, string> = {
   auto: "Fin de partie",
@@ -52,6 +54,9 @@ export function SavesPanel({ gameId, title, pc = false, onClose }: { gameId: num
   const [restoring, setRestoring] = useState<SaveCopy | null>(null);
   const [deleting, setDeleting] = useState<SaveCopy | null>(null);
   const [taking, setTaking] = useState<RemoteCopy | null>(null);
+  // Android : pas d'explorateur de fichiers à ouvrir, ni de sélecteur de fichier qui rende un
+  // chemin ; un dossier se choisit avec le sélecteur d'iBox (docs/ANDROID.md §33)
+  const android = usePlatform((p) => !!p.android);
 
   const refresh = useCallback(() => {
     savesApi.list(gameId).then(setData, (e) => setMsg({ ok: false, text: errorText(e) }));
@@ -87,6 +92,14 @@ export function SavesPanel({ gameId, title, pc = false, onClose }: { gameId: num
   };
 
   const pick = async (directory: boolean) => {
+    if (android) {
+      // sélecteur d'iBox : un fichier de n'importe quel format (docs/ANDROID.md §38), ou un dossier
+      const path = directory
+        ? await androidApi.pickPlainFolder("Dossier de sauvegarde", null)
+        : await androidApi.pickFile({ title: "Fichier de sauvegarde", exts: ["*"] });
+      if (path) await run(() => savesApi.add(gameId, path), "Sauvegarde ajoutée et copiée.");
+      return;
+    }
     const { open } = await import("@tauri-apps/plugin-dialog");
     const path = await open({ multiple: false, directory, title: directory ? "Dossier de sauvegarde" : "Fichier de sauvegarde" });
     if (typeof path === "string") await run(() => savesApi.add(gameId, path), "Sauvegarde ajoutée et copiée.");
@@ -117,7 +130,9 @@ export function SavesPanel({ gameId, title, pc = false, onClose }: { gameId: num
         <p className="rounded-2xl bg-cream-deep/60 px-5 py-4 text-[0.9rem] font-semibold text-ink-soft">
           {pc
             ? "Aucune sauvegarde trouvée pour ce jeu. Montrez-la à iBox avec « Ajouter un fichier » ou « Ajouter un dossier »."
-            : "Aucune sauvegarde trouvée pour l'instant. Jouez une partie et sauvegardez dans le jeu : iBox reconnaîtra seul la sauvegarde dans les dossiers de votre émulateur, ou vous demandera quels fichiers garder s'il hésite."}
+            : android
+              ? "Aucune sauvegarde trouvée pour l'instant. iBox lit les sauvegardes rangées dans le stockage partagé (RetroArch/saves, PSP, Azahar, DraStic, à côté du jeu). Un émulateur qui les garde dans son dossier privé (Android/data) les cache à iBox : choisissez dans ses réglages un dossier de sauvegarde du stockage partagé, puis « Ajouter un dossier »."
+              : "Aucune sauvegarde trouvée pour l'instant. Jouez une partie et sauvegardez dans le jeu : iBox reconnaîtra seul la sauvegarde dans les dossiers de votre émulateur, ou vous demandera quels fichiers garder s'il hésite."}
         </p>
       ) : (
         <ul className="flex flex-col gap-2" data-nav-group="saves-items">
@@ -144,9 +159,11 @@ export function SavesPanel({ gameId, title, pc = false, onClose }: { gameId: num
                   Retirer
                 </Button>
               )}
-              <Button icon="folder" onClick={() => void savesApi.reveal(gameId, s.path)}>
-                Afficher
-              </Button>
+              {!android && (
+                <Button icon="folder" onClick={() => void savesApi.reveal(gameId, s.path)}>
+                  Afficher
+                </Button>
+              )}
             </li>
           ))}
         </ul>
@@ -183,9 +200,11 @@ export function SavesPanel({ gameId, title, pc = false, onClose }: { gameId: num
                 <Button icon="x" disabled={busy} onClick={() => void run(() => savesApi.candidate(gameId, c.path, false))}>
                   Non
                 </Button>
-                <Button variant="ghost" icon="folder" onClick={() => void savesApi.reveal(gameId, c.path)}>
-                  Afficher
-                </Button>
+                {!android && (
+                  <Button variant="ghost" icon="folder" onClick={() => void savesApi.reveal(gameId, c.path)}>
+                    Afficher
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -233,7 +252,7 @@ export function SavesPanel({ gameId, title, pc = false, onClose }: { gameId: num
 
       <div className="mt-5 flex items-baseline justify-between gap-3">
         <h3 className="text-[0.8rem] font-extrabold tracking-wide text-ink-soft uppercase">Copies gardées par iBox</h3>
-        {!!data?.copies.length && (
+        {!!data?.copies.length && !android && (
           <button type="button" data-focusable className="ibox-focusable rounded-lg px-2 text-[0.8rem] font-bold text-accent-text" onClick={() => void savesApi.reveal(gameId)}>
             Voir les copies
           </button>

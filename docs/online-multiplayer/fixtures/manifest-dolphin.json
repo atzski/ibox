@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "os": "windows",
+  "engine": "dolphin",
+  "retroarch": null,
+  "dolphin": "2512",
+  "core": { "file": "dolphin", "name": "Dolphin", "version": "2512", "installed": true },
+  "game": {
+    "found": true,
+    "fingerprint": { "crc": "B9DCE5A0", "size": 0, "data": "GM4E01.0.0", "patch": null }
+  },
+  "status": "ready",
+  "problems": []
+}

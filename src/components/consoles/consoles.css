@@ -1,0 +1,404 @@
+/*
+ * Onglet Consoles (docs/ANDROID.md §55, maquette docs/design/consoles-refonte.html) et icônes des
+ * consoles. Les logos parlent : une case = l'icône iiDB de la console, rognée et centrée, à la même
+ * taille pour toutes ; la carte montre le logo complet, jamais coupé.
+ *
+ * 120 Hz : seuls transform et opacity s'animent. Pas de flou d'arrière-plan sur les cases (une
+ * vingtaine de couches floues coûtaient cher sur les consoles) : le verre est un voile translucide.
+ */
+
+/* ——— Icône d'une console (cases, rangée de l'accueil) ——— */
+.ibx-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 6px rgba(40, 20, 30, 0.22));
+}
+.ibx-icon.is-plain {
+  display: grid;
+  place-items: center;
+  border-radius: 22%;
+  padding: 8%;
+  background: color-mix(in srgb, var(--ibox-ink) 8%, rgba(255, 255, 255, 0.7));
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9);
+  color: var(--ibox-ink);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(0.62rem, 15cqmin, 1.1rem);
+  line-height: 1.05;
+  text-align: center;
+  filter: none;
+  container-type: size;
+}
+:root[data-theme="dark"] .ibx-icon.is-plain { background: rgba(255, 255, 255, 0.12); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35); color: #fff; }
+
+/* ——— Rangée Consoles de l'accueil : les icônes seules ——— */
+.ibx-strip { gap: clamp(0.9rem, 2.2vw, 1.6rem); }
+.ibx-strip-item {
+  flex: none;
+  width: 7.25rem;
+  height: 7.25rem;
+  padding: 0.3rem;
+  border-radius: 22%;
+  transition: transform 260ms var(--ease-out-soft, cubic-bezier(0.2, 0.9, 0.25, 1)), opacity 200ms ease;
+}
+.ibx-strip-item.is-quiet { opacity: 0.45; }
+.ibx-strip-item:active { transform: scale(0.95); }
+html[data-input="keyboard"] .ibx-strip-item:focus { transform: translateY(-3px) scale(1.07); opacity: 1; }
+@media (hover: hover) { html[data-input="pointer"] .ibx-strip-item:hover { transform: translateY(-2px) scale(1.04); } }
+.ibx-strip-platforms { width: 100%; height: 100%; }
+
+/* ——— Onglet Consoles : les marques, puis les consoles de la marque ——— */
+.ibx-cb {
+  --cb-fill: rgba(255, 255, 255, 0.58);
+  --cb-fill-2: rgba(255, 255, 255, 0.32);
+  --cb-edge: rgba(255, 255, 255, 0.95);
+  --cb-shade: rgba(74, 46, 55, 0.1);
+  --cb-ring: #4a2e37;
+  --cb-ease: cubic-bezier(0.2, 0.9, 0.25, 1);
+  position: relative;
+  display: flex;
+  gap: calc(var(--u) * 1.3);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  color: var(--ibox-ink);
+}
+:root[data-theme="dark"] .ibx-cb {
+  --cb-fill: rgba(255, 255, 255, 0.13);
+  --cb-fill-2: rgba(255, 255, 255, 0.05);
+  --cb-edge: rgba(255, 255, 255, 0.5);
+  --cb-shade: rgba(0, 0, 0, 0.28);
+  --cb-ring: #fff4f1;
+  color: #fff;
+}
+/* fond des cases au crayon (tileLook.ts) ; automatique : le voile neutre ci-dessus */
+.ibx-cb[data-look="glass"] { --cb-fill: rgba(255, 255, 255, 0.26); --cb-fill-2: rgba(255, 255, 255, 0.1); }
+:root[data-theme="dark"] .ibx-cb[data-look="glass"] { --cb-fill: rgba(255, 255, 255, 0.07); --cb-fill-2: rgba(255, 255, 255, 0.02); }
+.ibx-cb[data-look="dark"] { --cb-fill: rgba(28, 18, 26, 0.78); --cb-fill-2: rgba(28, 18, 26, 0.62); --cb-edge: rgba(255, 255, 255, 0.28); }
+.ibx-cb[data-look="light"] { --cb-fill: rgba(255, 255, 255, 0.94); --cb-fill-2: rgba(255, 255, 255, 0.82); }
+
+.ibx-cb-rail {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+  width: calc(var(--brand) * 1.16);
+  padding: calc(var(--brand) * 0.06) 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  transform-origin: 50% 50%;
+  transition: transform 380ms var(--cb-ease), opacity 300ms ease;
+}
+.ibx-cb-rail::-webkit-scrollbar { display: none; }
+.ibx-cb-area {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.ibx-cb-title { align-self: stretch; }
+.ibx-cb-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), var(--tile));
+  grid-auto-rows: calc(var(--tile) * 0.92);
+  gap: var(--gap);
+  max-height: 100%;
+  padding: calc(var(--tile) * 0.06);
+  overflow-y: auto;
+  scrollbar-width: none;
+  transform-origin: 0 50%;
+  transition: transform 380ms var(--cb-ease), opacity 300ms ease;
+}
+.ibx-cb-grid::-webkit-scrollbar { display: none; }
+.ibx-cb-title {
+  margin: 0 0 calc(var(--u) * 0.4) calc(var(--tile) * 0.06);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: calc(var(--u) * 0.78);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+/* deux niveaux (comme iiSU) : la croix sur les marques, les consoles attendent en retrait ; la
+   croix dans les consoles, la colonne des marques s'efface en partie et recule */
+.ibx-cb[data-level="brands"] .ibx-cb-grid { opacity: 0.5; transform: translateX(calc(var(--u) * 0.7)) scale(0.95); }
+.ibx-cb[data-level="consoles"] .ibx-cb-rail { opacity: 0.4; transform: translateX(calc(var(--u) * -0.4)) scale(0.9); }
+/* deux écrans : la croix est sur l'étagère du haut, tout se met en retrait, le choix reste marqué */
+.ibx-cb[data-level="away"] .ibx-cb-rail,
+.ibx-cb[data-level="away"] .ibx-cb-grid { opacity: 0.55; }
+
+/* une case : marque ou console */
+.ibx-cb-brand,
+.ibx-cb-tile {
+  position: relative;
+  flex: none;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 300ms var(--cb-ease);
+}
+.ibx-cb-brand { width: var(--brand); height: calc(var(--brand) * 0.92); }
+.ibx-cb-tile { width: var(--tile); height: calc(var(--tile) * 0.92); }
+.ibx-cb-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 22%;
+  background: linear-gradient(165deg, var(--cb-fill), var(--cb-fill-2) 62%, var(--cb-fill));
+  box-shadow: inset 0 0 0 1.5px var(--cb-edge), inset 0 0 14px var(--cb-shade), 0 8px 18px -12px rgba(30, 15, 25, 0.5);
+}
+.ibx-cb[data-look="color"] .ibx-cb-tile .ibx-cb-face {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--cs-color) 40%, var(--cb-fill)), color-mix(in srgb, var(--cs-color) 22%, var(--cb-fill-2)));
+}
+/* anneau du choix : posé à part, il apparaît en fondu (opacité seule) */
+.ibx-cb-brand::after,
+.ibx-cb-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 22%;
+  box-shadow: inset 0 0 0 2.5px var(--cb-ring), 0 16px 30px -14px rgba(30, 15, 25, 0.65);
+  opacity: 0;
+  transition: opacity 200ms ease;
+  pointer-events: none;
+}
+.ibx-cb-brand.is-sel,
+.ibx-cb-tile.is-sel { transform: scale(1.08); z-index: 2; }
+.ibx-cb-brand.is-sel::after,
+.ibx-cb-tile.is-sel::after { opacity: 1; }
+.ibx-cb[data-level="brands"] .ibx-cb-tile.is-sel { transform: none; }
+.ibx-cb[data-level="brands"] .ibx-cb-tile.is-sel::after { opacity: 0; }
+.ibx-cb-brand:active,
+.ibx-cb-tile:active { transform: scale(0.95); }
+.ibx-cb-brand.is-apart { margin-top: calc(var(--gap) * 0.8); }
+
+/* une marque : ses consoles en dossier (deux sur deux), les plus fournies d'abord */
+.ibx-cb-folder {
+  position: absolute;
+  inset: 15%;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 9%;
+  align-content: center;
+  justify-items: center;
+}
+.ibx-cb-folder[data-n="1"] { grid-template-columns: 1fr; inset: 18%; }
+.ibx-cb-folder > * { width: 100%; aspect-ratio: 1; }
+.ibx-cb-folder .ibx-icon { filter: drop-shadow(0 2px 3px rgba(40, 20, 30, 0.2)); }
+.ibx-cb-platforms { position: absolute; inset: 13%; width: 74%; height: 74%; }
+
+/* une console : l'icône seule, centrée, et son nombre de jeux */
+.ibx-cb-icon {
+  position: absolute;
+  left: 21%;
+  top: 19%;
+  width: 58%;
+  height: 62%;
+  transition: transform 300ms var(--cb-ease);
+}
+.ibx-cb-tile.is-sel .ibx-cb-icon { transform: scale(1.05); }
+.ibx-cb-count {
+  position: absolute;
+  right: 8%;
+  bottom: 7%;
+  min-width: 1.6em;
+  padding: 0.28em 0.5em;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: max(0.6rem, calc(var(--tile) * 0.1));
+  line-height: 1;
+  text-align: center;
+  background: var(--cb-fill-2);
+  box-shadow: inset 0 0 0 1px var(--cb-edge);
+}
+.ibx-cb[data-look="dark"] .ibx-cb-count { color: #fff; }
+.ibx-cb-tile.is-empty { opacity: 0.5; }
+/* reflet qui traverse la case quand elle prend la croix */
+.ibx-cb-glint { position: absolute; inset: 0; border-radius: 22%; overflow: hidden; pointer-events: none; }
+.ibx-cb-glint::before {
+  content: "";
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: -60%;
+  width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: translateX(0) skewX(-14deg);
+  animation: ibx-cb-glint 900ms var(--cb-ease) 1 both;
+}
+@keyframes ibx-cb-glint { to { transform: translateX(420%) skewX(-14deg); } }
+
+/* crayon (fond des cases) et son choix */
+.ibx-cb-pen {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 2.1);
+  height: calc(var(--u) * 2.1);
+  margin-top: auto;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: var(--cb-fill);
+  box-shadow: inset 0 0 0 1.5px var(--cb-edge);
+  cursor: pointer;
+  font-size: calc(var(--u) * 0.95);
+  transition: transform 200ms var(--cb-ease);
+}
+.ibx-cb-pen.is-on { background: var(--cb-ring); color: var(--ibox-cream, #fff4f1); }
+:root[data-theme="dark"] .ibx-cb-pen.is-on { color: #3a1f28; }
+.ibx-cb-pen:active { transform: scale(0.92); }
+.ibx-cb-looks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  gap: calc(var(--u) * 0.5);
+  padding: calc(var(--u) * 0.5);
+  border-radius: calc(var(--u) * 1.2);
+  background: color-mix(in srgb, var(--cb-fill) 80%, rgba(255, 255, 255, 0.6));
+  box-shadow: inset 0 0 0 1.5px var(--cb-edge), 0 14px 30px -16px rgba(30, 15, 25, 0.6);
+}
+:root[data-theme="dark"] .ibx-cb-looks { background: rgba(30, 20, 28, 0.92); }
+.ibx-look-swatch {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: calc(var(--u) * 2.6);
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--u) * 0.8);
+  color: inherit;
+  cursor: pointer;
+  background: none;
+}
+.ibx-look-swatch .ibx-cb-face { border-radius: inherit; }
+.ibx-look-swatch[data-look="glass"] .ibx-cb-face { background: rgba(255, 255, 255, 0.2); }
+.ibx-look-swatch[data-look="color"] .ibx-cb-face { background: color-mix(in srgb, var(--cs-color) 45%, rgba(255, 255, 255, 0.5)); }
+.ibx-look-swatch[data-look="dark"] .ibx-cb-face { background: rgba(28, 18, 26, 0.8); }
+.ibx-look-swatch[data-look="dark"] { color: #fff; }
+.ibx-look-swatch[data-look="light"] .ibx-cb-face { background: #fff; }
+.ibx-look-swatch[data-look="light"] { color: #4a2e37; }
+.ibx-look-swatch::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2.5px var(--cb-ring); opacity: 0; transition: opacity 160ms ease; }
+.ibx-look-swatch.is-on::after { opacity: 1; }
+.ibx-look-name { position: relative; font-family: var(--font-display); font-weight: 600; font-size: max(0.62rem, calc(var(--u) * 0.62)); }
+
+/* ——— La carte : le logo complet de la console, sur une plaque ——— */
+.ibx-show { position: relative; width: 100%; height: 100%; min-height: 0; color: var(--ibox-ink); }
+:root[data-theme="dark"] .ibx-show { color: #fff; }
+.ibx-show-slide {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.6rem, 3.2cqh, 1.4rem);
+  padding: 0 clamp(0.4rem, 4%, 1.4rem);
+  will-change: transform, opacity;
+  container-type: size;
+}
+.ibx-show-plate {
+  --cs-color: #ff6a5c;
+  position: relative;
+  width: min(100%, 38rem, 170cqh);
+  aspect-ratio: 16 / 8.4;
+  flex: none;
+  overflow: hidden;
+  border-radius: clamp(1rem, 9%, 2.2rem);
+  background:
+    radial-gradient(70% 90% at 50% 60%, color-mix(in srgb, var(--cs-color) 18%, transparent), transparent 75%),
+    linear-gradient(165deg, rgba(58, 31, 40, 0.92), rgba(36, 20, 28, 0.9));
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 24px 44px -24px rgba(20, 10, 18, 0.75);
+  color: #fff;
+}
+:root[data-theme="dark"] .ibx-show-plate {
+  background:
+    radial-gradient(70% 90% at 50% 60%, color-mix(in srgb, var(--cs-color) 16%, transparent), transparent 75%),
+    linear-gradient(165deg, rgba(14, 9, 16, 0.62), rgba(14, 9, 16, 0.5));
+}
+/* le logo est contenu dans la plaque, centré sur sa boîte réelle : jamais coupé */
+.ibx-show-logo {
+  position: absolute;
+  inset: 15% 10%;
+  width: 80%;
+  height: 70%;
+  object-fit: contain;
+}
+/* logo foncé (PC Games, Nintendo rouge sur blanc…) : plaque claire, le logo garde ses couleurs */
+:root .ibx-show-plate[data-tone="dark"] {
+  background:
+    radial-gradient(70% 90% at 50% 60%, color-mix(in srgb, var(--cs-color) 10%, transparent), transparent 75%),
+    linear-gradient(165deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.74));
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.95), 0 24px 44px -24px rgba(20, 10, 18, 0.55);
+  color: #3a1f28;
+}
+.ibx-show-name {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 10%;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(1.1rem, 7cqmin, 2.4rem);
+  text-align: center;
+}
+.ibx-show-folder {
+  position: absolute;
+  inset: 16% 8% 30%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5%;
+}
+.ibx-show-folder > * { width: 19%; aspect-ratio: 1; flex: none; }
+.ibx-show-brand {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 11%;
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(0.8rem, 4.2cqmin, 1.35rem);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+.ibx-show-platforms { position: absolute; inset: 12% 0; width: 100%; height: 76%; }
+.ibx-show-row { display: flex; align-items: center; gap: clamp(0.5rem, 2.4cqh, 1rem); }
+.ibx-show-count { font-family: var(--font-display); font-weight: 600; font-size: clamp(0.85rem, 4.4cqh, 1.25rem); opacity: 0.8; }
+.ibx-show-cta,
+.ibx-show-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  border: 0;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(0.8rem, 4cqh, 1.05rem);
+  cursor: pointer;
+  transition: transform 180ms var(--ease-out-soft, ease);
+}
+.ibx-show-cta { padding: 0.6em 1.15em; color: #fff4f1; background: #3a1f28; box-shadow: 0 8px 18px -10px rgba(30, 15, 25, 0.6); }
+:root[data-theme="dark"] .ibx-show-cta { color: #3a1f28; background: #fff4f1; }
+.ibx-show-edit { justify-content: center; width: 2.4em; height: 2.4em; color: inherit; background: rgba(255, 255, 255, 0.5); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9); }
+:root[data-theme="dark"] .ibx-show-edit { background: rgba(255, 255, 255, 0.1); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.3); }
+.ibx-show-cta:active,
+.ibx-show-edit:active { transform: scale(0.95); }

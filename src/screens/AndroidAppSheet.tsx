@@ -1,6 +1,6 @@
 import { SPRING } from "@/motion/tokens";
 import { PlayJournalChip } from "@/components/game/PlayJournal";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import type { Game } from "@/domain/types";
 import { requirePlatform } from "@/domain/platforms";
@@ -23,61 +23,22 @@ import { MediaModal } from "@/components/library/MediaModal";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { sound } from "@/services/sound";
-import { CorrectionModal, Notice } from "./GameScreen";
-import { FactStrip, PcCase } from "./PcGameSheet";
+import { BARE_ZOOM, CorrectionModal, Notice, SPLIT_ZOOM, SplitSheet, useBareCase } from "./GameScreen";
+import { FactStrip, PcCase, useSplitSheetBack } from "./PcGameSheet";
+import { useSplitActive } from "@/services/secondScreen";
 import { humanError } from "@/services/humanError";
 
-/** Emplacement de l'icône de l'application parmi les logos (`android_apps::ICON_SLOT`). */
-const ICON_SLOT = 1;
-
 /**
- * Fiche d'une application Android : comme la fiche PC, le jeu dans son boîtier DVD en 3D
- * (bandeau « ANDROID ») à gauche ; à droite, l'icône, le temps de jeu, « Jouer » et la
- * désinstallation par la page d'Android.
+ * Désinstaller (page d'Android, l'utilisateur confirme) et retirer de la bibliothèque : fiche d'un
+ * seul écran et fiche du bas (§43.19). `onRemoved` : la fiche se referme.
  */
-export function AndroidAppSheet({ game }: { game: Game }) {
-  const platform = requirePlatform("android");
-  const reduced = useReducedMotion();
-  const [arriving] = useState(() => flightPending(game.id));
-  const favorite = useIsFavorite(game);
-  const toggleFavorite = useLibrary((s) => s.toggleFavorite);
+export function useAndroidAppActions(game: Game, onRemoved: () => void) {
   const reload = useLibrary((s) => s.reload);
-  const back = useNav((s) => s.back);
-  const [, soft, accent] = useArtPalette(game);
-  const icon = useMediaUrl(game, "logo", ICON_SLOT);
-  const [editingMedia, setEditingMedia] = useState(false);
-  const [correcting, setCorrecting] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
-  const pkg = packageOf(game);
-
-  useEffect(() => stageAmbientGame(game), [game]);
   // l'application a changé d'état (désinstallée, réinstallée) : l'ancien message ne vaut plus
   useEffect(() => setNote(null), [game.missing]);
-
-  const spec = caseFor("android");
-  const controller = useMemo(() => new InspectController(), []);
-  const [open, setOpen] = useState(false);
-  const [discOut, setDiscOut] = useState(false);
-
-  useScreenChrome({
-    title: game.title,
-    platform,
-    tint: [mixHex(accent, "#ffffff", 0.35), mixHex(soft, "#ffffff", 0.2)],
-    hints: [
-      { keys: ["↑", "↓", "←", "→"], label: "Naviguer" },
-      { keys: ["Entrée"], label: "Valider" },
-      { keys: ["Échap"], label: "Retour" },
-    ],
-  });
-
-  const enter = (delay: number) => ({
-    initial: { opacity: 0, y: reduced ? 0 : 18 },
-    animate: { opacity: 1, y: 0 },
-    transition: { ...SPRING.smooth, delay: reduced ? 0 : delay },
-  });
-
   const uninstall = async () => {
     if (busy || game.dbId === undefined) return;
     setBusy(true);
@@ -95,7 +56,6 @@ export function AndroidAppSheet({ game }: { game: Game }) {
       setBusy(false);
     }
   };
-
   const remove = async () => {
     if (busy || game.dbId === undefined) return;
     setBusy(true);
@@ -103,13 +63,80 @@ export function AndroidAppSheet({ game }: { game: Game }) {
       await androidAppsApi.remove(game.dbId);
       await reload();
       sound.play("select");
-      back();
+      onRemoved();
     } catch (e) {
       sound.play("error");
       setNote({ tone: "error", text: humanError(e) });
       setBusy(false);
     }
   };
+  return { busy, note, confirmRemove, setConfirmRemove, uninstall, remove };
+}
+
+/** Emplacement de l'icône de l'application parmi les logos (`android_apps::ICON_SLOT`). */
+export const ICON_SLOT = 1;
+
+/**
+ * Fiche d'une application Android : comme la fiche PC, le jeu dans son boîtier DVD en 3D
+ * (bandeau « ANDROID ») à gauche ; à droite, l'icône, le temps de jeu, « Jouer » et la
+ * désinstallation par la page d'Android.
+ */
+export function AndroidAppSheet({ game }: { game: Game }) {
+  const platform = requirePlatform("android");
+  const reduced = useReducedMotion();
+  const [arriving] = useState(() => flightPending(game.id));
+  const favorite = useIsFavorite(game);
+  const toggleFavorite = useLibrary((s) => s.toggleFavorite);
+  const back = useNav((s) => s.back);
+  const [, soft, accent] = useArtPalette(game);
+  const icon = useMediaUrl(game, "logo", ICON_SLOT);
+  const [editingMedia, setEditingMedia] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
+  const { busy, note, confirmRemove, setConfirmRemove, uninstall, remove } = useAndroidAppActions(game, back);
+  const pkg = packageOf(game);
+
+  useEffect(() => stageAmbientGame(game), [game]);
+
+  const spec = caseFor("android");
+  const bare = useBareCase();
+  // deux écrans, accueil en bas (§43.19) : le haut comme la fiche PC, le reste en bas
+  const split = useSplitActive();
+  const caseZone = useRef<HTMLDivElement>(null);
+  const controller = useMemo(() => new InspectController(split ? SPLIT_ZOOM : bare ? BARE_ZOOM : 1), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [open, setOpen] = useState(false);
+  const [discOut, setDiscOut] = useState(false);
+  useSplitSheetBack(split, open, discOut, setOpen, setDiscOut);
+
+  useScreenChrome({
+    title: bare ? "" : game.title,
+    platform,
+    tint: [mixHex(accent, "#ffffff", 0.35), mixHex(soft, "#ffffff", 0.2)],
+    hints: [
+      { keys: ["↑", "↓", "←", "→"], label: "Naviguer" },
+      { keys: ["Entrée"], label: "Valider" },
+      { keys: ["Échap"], label: "Retour" },
+    ],
+  });
+
+  const enter = (delay: number) => ({
+    initial: { opacity: 0, y: reduced ? 0 : 18 },
+    animate: { opacity: 1, y: 0 },
+    transition: { ...SPRING.smooth, delay: reduced ? 0 : delay },
+  });
+
+  if (split) {
+    return (
+      <SplitSheet
+        game={game}
+        platform={platform}
+        caseZone={caseZone}
+        viewer={<PcCase plain game={game} spec={spec} controller={controller} open={open} setOpen={setOpen} discOut={discOut} setDiscOut={setDiscOut} accent={accent} reduced={reduced} />}
+        play={<PlayControls game={game} beforeLaunch={() => { setDiscOut(false); setOpen(false); controller.setView("front"); }} />}
+        favorite={favorite}
+        onFavorite={() => void toggleFavorite(game)}
+      />
+    );
+  }
 
   return (
     <div className="ibox-game relative grid h-full grid-cols-[minmax(19rem,27rem)_minmax(0,1fr)] gap-10 px-[3rem] pb-4" style={themeVars(platform)}>
@@ -147,7 +174,7 @@ export function AndroidAppSheet({ game }: { game: Game }) {
         <motion.div {...enter(0.15)}>
           <FactStrip
             facts={[
-              { icon: "clock", label: "Temps de jeu", value: game.playSeconds ? formatPlayTime(game.playSeconds) : "Pas encore joué" },
+              { icon: "clock", label: "Temps de jeu", value: game.playSeconds ? formatPlayTime(game.playSeconds) : game.lastPlayedAt ? undefined : "Pas encore joué" },
               { icon: "play", label: "Dernière partie", value: game.lastPlayedAt ? relativeDay(game.lastPlayedAt) : undefined },
               { icon: "sparkle", label: "Année", value: game.year },
               { icon: "grid", label: "Genre", value: game.genre },

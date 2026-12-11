@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareGames, groupVariants, isFavorite, rowToGame } from "./library";
+import { compareGames, groupVariants, isFavorite, rowToGame, selectGame } from "./library";
 import { summarize } from "@/components/library/ScanStatus";
 import type { GameRowDto, ScanSummary } from "./nativeLibrary";
 
@@ -111,5 +111,17 @@ describe("summarize", () => {
     expect(summarize(base)).toBe("Aucun changement");
     expect(summarize({ ...base, added: 12, moved: 1, missing: 2 })).toBe("12 ajoutés · 1 déplacé · 2 introuvables");
     expect(summarize({ ...base, added: 1, isoNew: 3 })).toBe("1 ajouté · 3 .iso à classer");
+  });
+});
+
+describe("selectGame", () => {
+  const pc = rowToGame({ ...row, id: 42, platformId: "pc", title: "The Legend of Zelda: The Wind Waker HD" });
+  it("ouvre la fiche d'un jeu filtré de la bibliothèque mais montré par une collection", () => {
+    // jeu masqué ou console masquée : absent de `games`, présent dans `realGames`
+    expect(selectGame({ games: [], realGames: [pc] }, pc.id)?.title).toBe(pc.title);
+  });
+  it("garde la liste visible en priorité et ne trouve pas un jeu inconnu", () => {
+    expect(selectGame({ games: [pc], realGames: [] }, pc.id)).toBe(pc);
+    expect(selectGame({ games: [], realGames: [] }, "lib-999")).toBeUndefined();
   });
 });

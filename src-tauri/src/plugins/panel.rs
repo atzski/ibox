@@ -35,11 +35,6 @@ pub fn plugin(app: &AppHandle) -> Option<Arc<Active>> {
     super::all_active(app).into_iter().find(|a| a.allows("overlay") && a.manifest.overlay.as_ref().is_some_and(|o| o.entry.is_some()))
 }
 
-/// Le panneau remplace l'overlay de capture d'iBox (iClips : `clips-capture`).
-pub fn takes_capture(app: &AppHandle) -> bool {
-    plugin(app).is_some_and(|a| a.allows("clips-capture"))
-}
-
 /// Raccourci du panneau (permission `hotkey`).
 pub fn hotkey(app: &AppHandle) -> Option<crate::shortcut::Shortcut> {
     let a = plugin(app).filter(|a| a.allows("hotkey"))?;

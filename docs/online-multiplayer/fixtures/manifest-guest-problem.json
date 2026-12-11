@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "os": "linux",
+  "retroarch": "1.21.0",
+  "core": { "file": "snes9x_libretro", "name": "Snes9x", "version": "1.62.3", "installed": true },
+  "game": {
+    "found": true,
+    "fingerprint": { "crc": "DEADBEEF", "size": 1048576, "data": null, "patch": null }
+  },
+  "status": "blocked",
+  "problems": [
+    { "code": "GAME_DIFFERENT", "expected": "1A2B3C4D", "actual": "DEADBEEF" },
+    { "code": "RA_VERSION_DIFFERS", "expected": "1.22.2", "actual": "1.21.0" }
+  ]
+}

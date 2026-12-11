@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "./native";
 import { metadataApi } from "./metadata";
+import type { ScreenSide } from "./settings";
 
 /**
  * Fond d'écran personnel : l'image choisie est copiée par iBox dans son dossier
@@ -23,26 +24,41 @@ export const wallpaperApi = {
   },
 };
 
-/** Fond propre à l'écran d'accueil (copie locale, PC ou galerie en ligne). */
+/**
+ * Fond propre à l'écran d'accueil (copie locale, PC ou galerie en ligne). `screen` : le fichier d'un
+ * seul des deux écrans (docs/ANDROID.md §43) ; sans lui, celui des deux.
+ */
 export const homeWallpaperApi = {
-  async chooseFile(): Promise<boolean> {
+  async chooseFile(screen?: ScreenSide): Promise<boolean> {
     const path = await metadataApi.pickImage();
     if (!path) return false;
     const { invoke } = await import("@tauri-apps/api/core");
-    await invoke("home_wallpaper_set", { path });
+    await invoke("home_wallpaper_set", { path, screen });
     return true;
   },
-  async fromUrl(url: string): Promise<void> {
+  async fromUrl(url: string, screen?: ScreenSide): Promise<void> {
     const { invoke } = await import("@tauri-apps/api/core");
-    await invoke("home_wallpaper_from_url", { url });
+    await invoke("home_wallpaper_from_url", { url, screen });
   },
-  async clear(): Promise<void> {
+  async clear(screen?: ScreenSide): Promise<void> {
     if (!isTauri()) return;
     const { invoke } = await import("@tauri-apps/api/core");
-    await invoke("home_wallpaper_clear");
-    forgetWallpaper("home_wallpaper_read");
+    await invoke("home_wallpaper_clear", { screen });
+    forgetWallpaper(cacheKey("home_wallpaper_read", screen));
   },
 };
+
+/** Le même, réglé pour un écran (onglet « Votre image » du choix du fond). */
+export function homeWallpaperFor(screen: ScreenSide | undefined): Pick<typeof homeWallpaperApi, "chooseFile" | "fromUrl" | "clear"> {
+  return {
+    chooseFile: () => homeWallpaperApi.chooseFile(screen),
+    fromUrl: (url) => homeWallpaperApi.fromUrl(url, screen),
+    clear: () => homeWallpaperApi.clear(screen),
+  };
+}
+
+/** Clé du cache des images lues : la commande, et l'écran pour un fond propre à un écran. */
+const cacheKey = (command: string, screen?: ScreenSide) => (screen ? `${command}:${screen}` : command);
 
 /** Image de la case Ma collection (copie locale, PC ou galerie en ligne). */
 export const collectionWallpaperApi = {
@@ -112,16 +128,17 @@ export function forgetWallpaper(command: string): void {
   }
 }
 
-/** Adresse locale du fond personnel ; `stamp` change à chaque nouveau choix. */
-export function useWallpaperUrl(stamp: number | null, command: WallpaperRead = "wallpaper_read"): string | null {
-  const [url, setUrl] = useState<string | null>(() => cachedWallpaper(stamp, command));
+/** Adresse locale du fond personnel ; `stamp` change à chaque nouveau choix. `screen` : fond de l'accueil d'un seul écran. */
+export function useWallpaperUrl(stamp: number | null, command: WallpaperRead = "wallpaper_read", screen?: ScreenSide): string | null {
+  const key = cacheKey(command, screen) as WallpaperRead;
+  const [url, setUrl] = useState<string | null>(() => cachedWallpaper(stamp, key));
   useEffect(() => {
     if (stamp === null || !isTauri()) {
       setUrl(null);
       return;
     }
     // déjà lu : l'image revient tout de suite, sans écran vide
-    const ready = cachedWallpaper(stamp, command);
+    const ready = cachedWallpaper(stamp, key);
     if (ready) {
       setUrl(ready);
       return;
@@ -130,13 +147,13 @@ export function useWallpaperUrl(stamp: number | null, command: WallpaperRead = "
     void (async () => {
       try {
         const { invoke } = await import("@tauri-apps/api/core");
-        const bytes = await invoke<ArrayBuffer>(command);
+        const bytes = await invoke<ArrayBuffer>(command, screen ? { screen } : undefined);
         const made = URL.createObjectURL(new Blob([bytes]));
         const img = new Image();
         img.src = made;
         await img.decode().catch(() => undefined);
         // gardée même si l'écran a changé entre-temps : le prochain passage la trouvera prête
-        rememberWallpaper(command, stamp, made);
+        rememberWallpaper(key, stamp, made);
         if (alive) setUrl(made);
       } catch {
         if (alive) setUrl(null);
@@ -145,6 +162,6 @@ export function useWallpaperUrl(stamp: number | null, command: WallpaperRead = "
     return () => {
       alive = false;
     };
-  }, [stamp, command]);
+  }, [stamp, command, key, screen]);
   return url;
 }

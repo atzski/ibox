@@ -62,6 +62,9 @@ const DESTINATIONS: Destination[] = [
   { label: "Succès", hint: "Votre salle des trophées", icon: "trophy", route: { name: "achievements" } },
   { label: "iBox Community", hint: "Captures et clips partagés", icon: "community", route: { name: "community" } },
   { label: "SmartConfig", hint: "Réglages adaptés à votre PC", icon: "tune", route: { name: "smartconfig" }, needs: "smartConfig" },
+  // Android : la barre du haut n'a plus de bouton Paramètres, la recherche y mène (docs/ANDROID.md §51)
+  { label: "Console", hint: "Wi-Fi, Bluetooth, écran, batterie et démarrage", icon: "handheld", route: { name: "settings", tab: "console" }, needs: "consoleSettings" },
+  { label: "Paramètres", hint: "Tous les réglages d'iBox", icon: "gear", route: { name: "settings" } },
 ];
 
 /** Rond discret d'une ligne qui n'est pas un jeu : icône à l'encre, comme le menu des Réglages. */
@@ -160,7 +163,7 @@ export function QuickSearch({ games, onClose, onCollection }: { games: Game[]; o
       key: `go:${d.label}`,
       visual: <Tile><Icon name={d.icon} size="1.1em" /></Tile>,
       title: d.label,
-      detail: d.hint,
+      // moins de mots : l'icône et le nom suffisent ; la phrase sert encore à la recherche
       open: () => navigate(d.route),
     });
     const actions: { label: string; hint: string; icon: IconName; keywords: string; run: () => void }[] = [
@@ -174,7 +177,6 @@ export function QuickSearch({ games, onClose, onCollection }: { games: Game[]; o
       key: `do:${a.label}`,
       visual: <Tile><Icon name={a.icon} size="1.1em" /></Tile>,
       title: a.label,
-      detail: a.hint,
       open: a.run,
     });
 
@@ -252,7 +254,7 @@ export function QuickSearch({ games, onClose, onCollection }: { games: Game[]; o
           key: `settings:${c.id}`,
           visual: <Tile><Icon name={c.icon} size="1.1em" /></Tile>,
           title: c.label,
-          detail: <><span>Paramètres</span>{" · "}<span>{c.hint}</span></>,
+          detail: "Paramètres",
           open: () => navigate({ name: "settings", category: c.id }),
         })),
         best: best(foundPages),

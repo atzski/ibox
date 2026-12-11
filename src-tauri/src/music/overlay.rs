@@ -1,8 +1,12 @@
 //! Fenêtre `music` : le panneau Music in the Box, par-dessus le jeu. La fenêtre couvre tout
 //! l'écran d'iBox ou du jeu (`screen::pick`), transparente ; la carte s'y place selon le réglage de position.
 //! Ouverte par son raccourci (Alt+C par défaut, `shortcut.rs`) ou en maintenant Vue + Y sur une
-//! manette (XInput, lu en natif : la Gamepad API de Chromium ne voit rien quand la fenêtre est
-//! cachée ou sans focus).
+//! manette (XInput sous Windows, evdev sous Linux (`linux_pad.rs`), lus en natif : la Gamepad API
+//! de la WebView ne voit rien quand la fenêtre est cachée ou sans focus).
+//!
+//! Linux : fenêtre du jeu, focus et position par X11 (`x11win.rs`, Mode Bureau et bureaux X11).
+//! Sous Wayland et en Mode Jeu (gamescope), une application ne voit pas les fenêtres des autres :
+//! le lecteur s'ouvre sur l'écran d'iBox et gamescope décide seul de la fenêtre au premier plan.
 //!
 //! À l'ouverture, la fenêtre du jeu est retenue puis le panneau prend le focus (le jeu ne
 //! reçoit plus les entrées) ; à la fermeture, le focus est rendu au jeu. Pendant que le
@@ -205,7 +209,15 @@ fn foreground_center() -> Option<(i32, i32)> {
         (GetWindowRect(h, &mut r) != 0).then_some((r.left + (r.right - r.left) / 2, r.top + (r.bottom - r.top) / 2))
     }
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn foreground_center() -> Option<(i32, i32)> {
+    let win = PREVIOUS.load(Ordering::Relaxed);
+    if win == 0 || win == OWN.load(Ordering::Relaxed) {
+        return None;
+    }
+    crate::x11win::window_center(win as u32)
+}
+#[cfg(not(any(windows, target_os = "linux")))]
 fn foreground_center() -> Option<(i32, i32)> {
     None
 }
@@ -253,7 +265,11 @@ fn cursor() -> Option<(i32, i32)> {
     let mut p = POINT { x: 0, y: 0 };
     (unsafe { GetCursorPos(&mut p) } != 0).then_some((p.x, p.y))
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn cursor() -> Option<(i32, i32)> {
+    crate::x11win::pointer()
+}
+#[cfg(not(any(windows, target_os = "linux")))]
 fn cursor() -> Option<(i32, i32)> {
     None
 }
@@ -288,24 +304,16 @@ fn cursor_thread(app: AppHandle) {
     });
 }
 
-#[cfg(windows)]
+/// La souris est-elle sur la carte ? Sans position de la souris (Wayland, Mode Jeu) : oui, la
+/// fenêtre garde les clics.
 fn over_card(app: &AppHandle) -> bool {
-    use windows_sys::Win32::Foundation::POINT;
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
     let Some([x, y, w, h, scale]) = CARD.lock().ok().and_then(|c| *c) else { return true };
     let Some(win) = app.get_webview_window(LABEL) else { return true };
     let Ok(origin) = win.inner_position() else { return true };
-    let mut p = POINT { x: 0, y: 0 };
-    if unsafe { GetCursorPos(&mut p) } == 0 {
-        return true;
-    }
-    let cx = (p.x - origin.x) as f64 / scale;
-    let cy = (p.y - origin.y) as f64 / scale;
+    let Some((px, py)) = cursor() else { return true };
+    let cx = (px - origin.x) as f64 / scale;
+    let cy = (py - origin.y) as f64 / scale;
     cx >= x && cx <= x + w && cy >= y && cy <= y + h
-}
-#[cfg(not(windows))]
-fn over_card(_: &AppHandle) -> bool {
-    true
 }
 
 /// Le panneau a-t-il le clavier et la manette ?
@@ -315,7 +323,16 @@ fn has_focus() -> bool {
     let own = OWN.load(Ordering::Relaxed);
     own != 0 && unsafe { GetForegroundWindow() } as isize == own
 }
-#[cfg(not(windows))]
+/// Linux : sans X11 (Wayland, Mode Jeu), on ne sait pas : le panneau est réputé l'avoir.
+#[cfg(target_os = "linux")]
+fn has_focus() -> bool {
+    if !crate::x11win::available() {
+        return true;
+    }
+    let own = OWN.load(Ordering::Relaxed);
+    own != 0 && crate::x11win::active_window() == Some(own as u32)
+}
+#[cfg(not(any(windows, target_os = "linux")))]
 fn has_focus() -> bool {
     true
 }
@@ -383,6 +400,8 @@ pub fn show(app: &AppHandle) {
                 OWN.store(h.0 as isize, Ordering::Relaxed);
                 force_foreground(h.0 as isize);
             }
+            #[cfg(target_os = "linux")]
+            take_focus_x11();
             let _ = app.emit_to(LABEL, "music://open", ());
             super::diag::after_show(&app, LABEL);
         });
@@ -457,8 +476,46 @@ fn remember_foreground() {
         PREVIOUS.store(fg, Ordering::Relaxed);
     }
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn remember_foreground() {
+    // le panneau lui-même au premier plan (ouverture répétée) : on garde le jeu retenu
+    if visible() {
+        return;
+    }
+    if let Some(win) = crate::x11win::active_window() {
+        PREVIOUS.store(win as isize, Ordering::Relaxed);
+    }
+}
+#[cfg(not(any(windows, target_os = "linux")))]
 fn remember_foreground() {}
+
+/// Linux (X11) : la fenêtre du panneau est retrouvée une fois affichée (GTK l'affiche un peu
+/// après `show`), puis passée au premier plan par le gestionnaire de fenêtres : `set_focus` seul
+/// est refusé par la protection contre le vol du focus quand le jeu est actif (combo manette).
+#[cfg(target_os = "linux")]
+fn take_focus_x11() {
+    if !crate::x11win::available() {
+        return;
+    }
+    std::thread::spawn(|| {
+        for _ in 0..20 {
+            if !visible() {
+                return;
+            }
+            let own = match OWN.load(Ordering::Relaxed) {
+                0 => crate::x11win::own_window("iBox Musique").map(|w| w as isize).unwrap_or(0),
+                w => w,
+            };
+            if own != 0 {
+                OWN.store(own, Ordering::Relaxed);
+                if crate::x11win::active_window() == Some(own as u32) || !crate::x11win::activate(own as u32) {
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+}
 
 /// Passe une fenêtre au premier plan, même quand iBox n'est pas l'application active
 /// (combo manette) : on attache le fil au fil de la fenêtre active le temps du changement.
@@ -484,12 +541,12 @@ pub(crate) fn force_foreground(hwnd: isize) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn restore_foreground() {
     give_back_focus();
     PREVIOUS.store(0, Ordering::Relaxed);
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn restore_foreground() {}
 
 /// Rend le focus au jeu retenu à l'ouverture (le lecteur peut rester affiché).
@@ -501,7 +558,14 @@ fn give_back_focus() {
         force_foreground(prev);
     }
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn give_back_focus() {
+    let prev = PREVIOUS.load(Ordering::Relaxed);
+    if prev != 0 && prev != OWN.load(Ordering::Relaxed) {
+        crate::x11win::activate(prev as u32);
+    }
+}
+#[cfg(not(any(windows, target_os = "linux")))]
 fn give_back_focus() {}
 
 
@@ -600,7 +664,17 @@ fn xinput_slots() -> Option<[u16; 4]> {
     connected.then_some(slots)
 }
 
+/// Boutons de chaque manette (masques XInput) ; `None` : aucune manette.
 #[cfg(windows)]
+fn pad_slots() -> Option<Vec<u16>> {
+    xinput_slots().map(Vec::from)
+}
+#[cfg(target_os = "linux")]
+fn pad_slots() -> Option<Vec<u16>> {
+    crate::linux_pad::slots()
+}
+
+#[cfg(any(windows, target_os = "linux"))]
 fn pad_thread(app: AppHandle) {
     std::thread::spawn(move || {
         let mut before = 0u16;
@@ -618,7 +692,7 @@ fn pad_thread(app: AppHandle) {
                 continue;
             };
             // toutes les manettes réunies : n'importe laquelle ouvre et pilote le panneau
-            let Some(slots) = xinput_slots() else {
+            let Some(slots) = pad_slots() else {
                 // aucune manette : on vérifie une fois par seconde seulement
                 idle_checks += 1;
                 before = 0;
@@ -629,7 +703,7 @@ fn pad_thread(app: AppHandle) {
             };
             idle_checks = 0;
 
-            let now = slots.into_iter().fold(0, |all, buttons| all | buttons);
+            let now = slots.iter().fold(0, |all, buttons| all | buttons);
             if let Some(slot) = slots.iter().position(|buttons| buttons & combo == combo) {
                 let since = match combo_hold {
                     Some((previous, since)) if previous == slot => since,
@@ -669,7 +743,7 @@ fn pad_thread(app: AppHandle) {
         }
     });
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn pad_thread(_app: AppHandle) {}
 
 #[cfg(test)]

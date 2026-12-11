@@ -5,7 +5,6 @@ import { Icon } from "@/components/ui/Icon";
 import { Group, Row, Toggle } from "@/screens/settings/ui";
 import { getPlatform } from "@/domain/platforms";
 import { sound } from "@/services/sound";
-import { usePlatform } from "@/services/platform";
 import { isTauri } from "@/services/native";
 import { dropCover, myPcApi, playOnPc, resetCovers, useMyPc, wantCover, type LinkView, type MyPcConfig, type PcGame, type PcView } from "@/services/myPc";
 import { tr, uiLocale } from "@/i18n";
@@ -25,7 +24,6 @@ const QUALITY: { kbps: number | null; label: string; note: string }[] = [
 ];
 
 export function MyPcPanel() {
-  const android = usePlatform((p) => !!p.android);
   const [config, setConfig] = useState<MyPcConfig | null>(null);
   useEffect(() => {
     void myPcApi.config().then(setConfig, () => undefined);
@@ -41,9 +39,6 @@ export function MyPcPanel() {
       off?.();
     };
   }, []);
-  if (android) {
-    return <p className="max-w-[36rem] text-[0.92rem] font-semibold text-ink-soft">« Depuis mon PC » n'est pas encore disponible sur Android : utilisez un Steam Deck ou un autre PC.</p>;
-  }
   return (
     <div className="flex max-w-[38rem] flex-col">
       <DevicesBlock />

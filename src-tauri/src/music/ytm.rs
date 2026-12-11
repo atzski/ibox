@@ -14,9 +14,11 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager};
+#[cfg(desktop)]
+use tauri::{WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 #[cfg(mobile)]
-use crate::mobile::DesktopWindow;
+use tauri_plugin_ibox_android::music::IboxMusicExt;
 
 pub const LABEL: &str = "ytmusic";
 const HOME: &str = "https://music.youtube.com/";
@@ -39,9 +41,30 @@ pub fn known(app: &AppHandle) -> bool {
     data_dir(app).is_some_and(|d| d.is_dir())
 }
 
+/// Lecteur YouTube Music : la fenêtre WebView2 (bureau), la WebView du plugin `ibox-music` (Android).
+#[cfg(desktop)]
+pub type Player = WebviewWindow;
+#[cfg(mobile)]
+#[derive(Debug, Clone, Copy)]
+pub struct Player;
+
+#[cfg(desktop)]
 pub fn window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
 }
+
+/// Android : la WebView vit dans le plugin (`MusicPlayer.kt`) ; ouverte par [`open`], fermée par [`close`].
+#[cfg(mobile)]
+static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(mobile)]
+pub fn window(_: &AppHandle) -> Option<Player> {
+    OPEN.load(Ordering::Relaxed).then_some(Player)
+}
+
+/// Texte du bouton « Revenir à iBox » de la page montrée (Android), dans la langue d'iBox.
+#[cfg(mobile)]
+static BACK: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// Pont fourni par le plugin activé (ses `webview.scripts`) ; absent : celui d'iBox.
 static SCRIPTS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -95,7 +118,18 @@ fn guard(script: &str) -> String {
 }}")
 }
 
+/// Ferme la page (Music in the Box coupé). La musique s'arrête.
+#[cfg(mobile)]
+pub fn close(app: &AppHandle) {
+    let a = app.clone();
+    std::thread::spawn(move || {
+        OPEN.store(false, Ordering::Relaxed);
+        let _ = a.ibox_music().close();
+    });
+}
+
 /// Ferme la fenêtre (plugin désactivé, mis à jour ou désinstallé). La musique s'arrête.
+#[cfg(desktop)]
 pub fn close(app: &AppHandle) {
     let a = app.clone();
     std::thread::spawn(move || {
@@ -108,10 +142,27 @@ pub fn close(app: &AppHandle) {
     });
 }
 
-/// Android : pas de lecteur YouTube Music dans une seconde fenêtre.
+/// Android : la WebView du plugin `ibox-music`, créée au besoin, montrée ou cachée. Bloquant.
 #[cfg(mobile)]
-fn build(_: &AppHandle) -> Option<WebviewWindow> {
-    None
+fn build(app: &AppHandle, visible: bool) -> Option<Player> {
+    let bridge = guard(&SCRIPTS.lock().ok().and_then(|s| s.clone()).unwrap_or_else(|| BRIDGE.to_string()));
+    let back = BACK.lock().ok().and_then(|b| b.clone()).unwrap_or_else(|| "Revenir à iBox".into());
+    match app.ibox_music().open(visible, &bridge, &back) {
+        Ok(_) => {
+            OPEN.store(true, Ordering::Relaxed);
+            // page montrée = connexion possible : `known` le retient (comme le dossier WebView2 du PC)
+            if visible {
+                if let Some(d) = data_dir(app) {
+                    let _ = std::fs::create_dir_all(d);
+                }
+            }
+            Some(Player)
+        }
+        Err(e) => {
+            eprintln!("iBox : YouTube Music indisponible : {e}");
+            None
+        }
+    }
 }
 
 #[cfg(desktop)]
@@ -165,6 +216,12 @@ pub fn open(app: &AppHandle, visible: bool) -> bool {
     if !super::overlay::config().is_some_and(|c| c.webview) {
         return false;
     }
+    #[cfg(mobile)]
+    {
+        build(app, visible).is_some()
+    }
+    #[cfg(desktop)]
+    {
     let (tx, rx) = mpsc::channel();
     let a = app.clone();
     std::thread::spawn(move || {
@@ -185,11 +242,19 @@ pub fn open(app: &AppHandle, visible: bool) -> bool {
         });
     });
     rx.recv_timeout(CALL_TIMEOUT).unwrap_or(false)
+    }
 }
 
-/// Montre la fenêtre pour se connecter (ou la cache).
+/// Montre la fenêtre pour se connecter (ou la cache). `back` : texte du bouton de retour de la
+/// page montrée sur Android (langue d'iBox).
 #[tauri::command]
-pub async fn music_ytm_open(app: AppHandle, visible: bool) -> Result<(), String> {
+pub async fn music_ytm_open(app: AppHandle, visible: bool, back: Option<String>) -> Result<(), String> {
+    #[cfg(mobile)]
+    if let (Some(b), Ok(mut slot)) = (back, BACK.lock()) {
+        *slot = Some(b);
+    }
+    #[cfg(desktop)]
+    let _ = back;
     let ok = tauri::async_runtime::spawn_blocking(move || open(&app, visible)).await.map_err(|e| e.to_string())?;
     if ok { Ok(()) } else { Err("Fenêtre YouTube Music indisponible.".into()) }
 }
@@ -200,14 +265,14 @@ pub fn call(app: &AppHandle, cmd: &str, arg: Value) -> Result<Value, String> {
     let w = window(app).ok_or("YouTube Music n'est pas ouvert.")?;
     let id = SEQ.fetch_add(1, Ordering::Relaxed);
     let req = json!({ "id": id, "cmd": cmd, "arg": arg }).to_string();
-    let mut r = eval(&w, &format!("window.__ibox ? window.__ibox.start({req}) : JSON.stringify({{error: 'pont-absent'}})"))?;
+    let mut r = eval(app, &w, &format!("window.__ibox ? window.__ibox.start({req}) : JSON.stringify({{error: 'pont-absent'}})"))?;
     let deadline = Instant::now() + CALL_TIMEOUT;
     while is_pending(&r) {
         if Instant::now() > deadline {
             return Err("YouTube Music ne répond pas.".into());
         }
         std::thread::sleep(Duration::from_millis(120));
-        r = eval(&w, &format!("window.__ibox ? window.__ibox.take({id}) : JSON.stringify({{error: 'pont-absent'}})"))?;
+        r = eval(app, &w, &format!("window.__ibox ? window.__ibox.take({id}) : JSON.stringify({{error: 'pont-absent'}})"))?;
     }
     outcome(r)
 }
@@ -220,13 +285,21 @@ pub async fn music_ytm_call(app: AppHandle, cmd: String, arg: Option<Value>) -> 
 
 /// Évalue du JS et rend sa valeur. Le pont renvoie toujours une chaîne JSON ; WebView2
 /// la sérialise une seconde fois, d'où le double décodage.
-fn eval(w: &WebviewWindow, js: &str) -> Result<Value, String> {
+#[cfg(desktop)]
+fn eval(_: &AppHandle, w: &WebviewWindow, js: &str) -> Result<Value, String> {
     let (tx, rx) = mpsc::channel();
     w.eval_with_callback(js, move |raw| {
         let _ = tx.send(raw);
     })
     .map_err(|e| e.to_string())?;
     let raw = rx.recv_timeout(EVAL_TIMEOUT).map_err(|_| "La page YouTube Music ne répond pas.".to_string())?;
+    Ok(decode(&raw))
+}
+
+/// Android : `evaluateJavascript` rend aussi la valeur sérialisée en JSON, même décodage.
+#[cfg(mobile)]
+fn eval(app: &AppHandle, _: &Player, js: &str) -> Result<Value, String> {
+    let raw = app.ibox_music().eval(js).map_err(|e| e.to_string())?;
     Ok(decode(&raw))
 }
 

@@ -1,4 +1,5 @@
 import { useCapability } from "@/services/capabilities";
+import { usePlatform } from "@/services/platform";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { tr } from "@/i18n";
 import { useSettings } from "@/services/settings";
@@ -7,6 +8,7 @@ import { ExperimentalBadge } from "@/components/remoteplay/RemotePlayOnline";
 import { onlineApi } from "@/services/remotePlayOnline";
 import { diagnoseGuest, remotePlayApi, testNetwork, type GuestReport, type HostReport, type NetworkReport, type RemotePlayConfig } from "@/services/remotePlay";
 import { RemotePlaySession } from "@/components/remoteplay/RemotePlaySession";
+import { LanHosts } from "@/components/remoteplay/RemotePlayLan";
 import { Group, Row, Toggle } from "./ui";
 
 // ——— Remote Play ———
@@ -15,9 +17,9 @@ import { Group, Row, Toggle } from "./ui";
 const DEFAULT_STUN = ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"];
 
 export function RemotePlayPage() {
-  // sans hôte (Steam Deck) : seulement rejoindre la partie d'un ami
+  // sans hôte (Steam Deck, Android) : seulement rejoindre la partie d'un ami
   const hosts = useCapability("remotePlayHost");
-  return hosts ? <RemotePlayHostPage /> : <RemotePlayDeckPage />;
+  return hosts ? <RemotePlayHostPage /> : <RemotePlayGuestPage />;
 }
 
 /** Page ouverte ou Remote Play activé : l'interrupteur montre la valeur du compte iNetbox. */
@@ -36,23 +38,27 @@ function useSyncedAccept(enabled: boolean, setConfig: Dispatch<SetStateAction<Re
 }
 
 /**
- * Steam Deck : invité seulement (docs/STEAMDECK.md §6). Rejoindre une partie d'un PC iBox sous
- * Windows ; réception native (str0m) et décodage WebCodecs, vérifié ici.
+ * Invité seulement : Steam Deck (docs/STEAMDECK.md §6) et Android (docs/ANDROID.md §37). Rejoindre
+ * une partie d'un PC iBox sous Windows. Steam Deck : réception native (str0m) et décodage
+ * WebCodecs ; Android : WebRTC de la WebView (décodage matériel), vérifié ici.
  */
-function RemotePlayDeckPage() {
+function RemotePlayGuestPage() {
+  const android = usePlatform((p) => !!p.android);
   const [config, setConfig] = useState<RemotePlayConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [decoding, setDecoding] = useState<"checking" | "ok" | "missing">("checking");
 
   useEffect(() => {
     remotePlayApi.config().then(setConfig, () => setConfig(null));
+    // Android : l'image passe par le WebRTC de la WebView, sinon par l'invité natif (`guestEngine`)
+    if (android && typeof RTCPeerConnection !== "undefined") return void setDecoding("ok");
     void import("@/services/nativeGuest").then(({ probeWebCodecs }) =>
       probeWebCodecs().then(
         (p) => setDecoding(Object.values(p.codecs).some((c) => c.software || c.hardware) ? "ok" : "missing"),
         () => setDecoding("missing"),
       ),
     );
-  }, []);
+  }, [android]);
 
   useSyncedAccept(!!config?.enabled, setConfig);
 
@@ -70,36 +76,63 @@ function RemotePlayDeckPage() {
   };
 
   return (
-    <Group
-      title="Remote Play"
-      icon="gamepad"
-      note="Fonction expérimentale. Rejoignez la partie d'un ami qui joue sur un PC iBox sous Windows : le jeu tourne chez lui, vous jouez avec la manette du Steam Deck. Le Steam Deck rejoint des parties mais n'en partage pas."
-    >
-      <Row label="Activer Remote Play" note={error ?? "Expérimental, désactivé par défaut. Désactivé, aucune recherche d'invitations ne tourne."}>
-        <span className="flex items-center gap-3">
-          <ExperimentalBadge />
-          <Toggle checked={!!config?.enabled} onChange={toggle} label="Activer Remote Play" />
-        </span>
-      </Row>
-      {config?.enabled && (
-        <Row label="Accepter les demandes Remote Play de mes amis" note="Activé, vos amis iNetbox peuvent vous inviter ; vous acceptez ou refusez chaque invitation.">
-          <Toggle checked={!!config?.acceptRequests} onChange={setAccept} label="Accepter les demandes Remote Play de mes amis" />
-        </Row>
-      )}
-      <Row
-        label="Décodage vidéo"
+    <>
+      <Group
+        title="Remote Play"
+        icon="gamepad"
         note={
-          decoding === "ok"
-            ? "Disponible : l'image de l'hôte est décodée par ce Steam Deck."
-            : decoding === "missing"
-              ? "Indisponible : cette version d'iBox ne sait pas décoder l'image H.264 de l'hôte."
-              : "Vérification…"
+          android
+            ? "Fonction expérimentale. Rejoignez la partie d'un ami qui joue sur un PC iBox sous Windows : le jeu tourne chez lui, vous jouez avec la manette de la console. Sur une console à deux écrans, l'écran du bas montre la latence, le menu de la session et la discussion. La console rejoint des parties mais n'en partage pas."
+            : "Fonction expérimentale. Rejoignez la partie d'un ami qui joue sur un PC iBox sous Windows : le jeu tourne chez lui, vous jouez avec la manette du Steam Deck. Le Steam Deck rejoint des parties mais n'en partage pas."
         }
       >
-        <span className={`text-[0.9rem] font-black ${decoding === "ok" ? "text-[#2FA36B]" : decoding === "missing" ? "text-[#D14B4B]" : "text-ink-soft"}`}>
-          {decoding === "ok" ? "Disponible" : decoding === "missing" ? "Indisponible" : "…"}
-        </span>
-      </Row>
+        <Row label="Activer Remote Play" note={error ?? "Expérimental, désactivé par défaut. Désactivé, aucune recherche d'invitations ne tourne."}>
+          <span className="flex items-center gap-3">
+            <ExperimentalBadge />
+            <Toggle checked={!!config?.enabled} onChange={toggle} label="Activer Remote Play" />
+          </span>
+        </Row>
+        {config?.enabled && (
+          <Row label="Accepter les demandes Remote Play de mes amis" note="Activé, vos amis iNetbox peuvent vous inviter ; vous acceptez ou refusez chaque invitation.">
+            <Toggle checked={!!config?.acceptRequests} onChange={setAccept} label="Accepter les demandes Remote Play de mes amis" />
+          </Row>
+        )}
+        <Row
+          label="Décodage vidéo"
+          note={
+            decoding === "ok"
+              ? android
+                ? "Disponible : l'image de l'hôte est décodée par la console."
+                : "Disponible : l'image de l'hôte est décodée par ce Steam Deck."
+              : decoding === "missing"
+                ? "Indisponible : cette version d'iBox ne sait pas décoder l'image H.264 de l'hôte."
+                : "Vérification…"
+          }
+        >
+          <span className={`text-[0.9rem] font-black ${decoding === "ok" ? "text-[#2FA36B]" : decoding === "missing" ? "text-[#D14B4B]" : "text-ink-soft"}`}>
+            {decoding === "ok" ? "Disponible" : decoding === "missing" ? "Indisponible" : "…"}
+          </span>
+        </Row>
+      </Group>
+      {config?.enabled && <LanGroup />}
+    </>
+  );
+}
+
+/**
+ * Remote Play en réseau local (docs/REMOTE-PLAY.md §18) : les parties ouvertes par un PC du même
+ * réseau, à rejoindre sans compte iNetbox ni Internet.
+ */
+function LanGroup() {
+  return (
+    <Group
+      title="Sur ce réseau"
+      icon="home"
+      note="Les parties qu'un PC iBox de ce réseau a ouvertes (fiche du jeu › Remote Play › Sur ce réseau). Sans compte ni Internet, au plus court : l'image va directement du PC à cet appareil. Le même code s'affiche des deux côtés, et le PC accepte chaque demande."
+    >
+      <div className="px-1 py-2">
+        <LanHosts />
+      </div>
     </Group>
   );
 }
@@ -199,6 +232,18 @@ function RemotePlayHostPage() {
           </Row>
         )}
         {config?.enabled && (
+          <Row
+            label="Ouvrir le port sur la box (UPnP)"
+            note="Activé par défaut. Quand vous recevez des amis, iBox demande à votre box d'ouvrir un port pour la session, puis le referme à la fin : la connexion directe réussit plus souvent. Le port ne mène qu'à la session en cours, qui n'accepte que l'ami invité. Sans effet si l'UPnP est coupé sur la box."
+          >
+            <Toggle
+              checked={config.upnp !== false}
+              onChange={(upnp) => remotePlayApi.setConfig({ ...config, upnp }).then(setConfig, (e) => setError(String(e)))}
+              label="Ouvrir le port sur la box (UPnP)"
+            />
+          </Row>
+        )}
+        {config?.enabled && (
           <Row label="Priorité à la réactivité" note="Désactivé par défaut. Quand votre connexion limite le débit, iBox garde plus de marge : les images sont plus légères et arrivent plus vite chez vos invités, mais elles sont un peu moins fines. Sans effet sur une connexion rapide.">
             <Toggle
               checked={config.quality === "latency"}
@@ -209,6 +254,8 @@ function RemotePlayHostPage() {
         )}
         <p className="pt-3 text-[0.8rem] font-semibold text-ink-soft">En pair à pair, vos participants voient votre adresse IP (avertissement avant la première session). Aucun relais n'est utilisé. Verrouiller Windows coupe le partage.</p>
       </Group>
+
+      {config?.enabled && <LanGroup />}
 
       {/* session d'essai sans serveur (boucle locale, échange manuel) : outil de développement
           seulement, pour les procédures de docs/REMOTE-PLAY.md ; absente des versions publiées */}
@@ -250,7 +297,7 @@ function RemotePlayHostPage() {
             </Row>
             <Row
               label="Manettes des invités"
-              note={host.virtualPadDriver ? "Pilote ViGEmBus présent" : padError ?? "Pilote ViGEmBus absent : nécessaire pour que la manette de votre invité fonctionne (Windows demandera votre accord)"}
+              note={host.virtualPadDriver ? "Pilote ViGEmBus présent" : padError ?? "Pilote ViGEmBus absent : nécessaire pour la manette de votre invité, sauf dans les jeux lancés par iBox dans RetroArch, qui la reçoivent sans pilote (Windows demandera votre accord à l’installation)"}
             >
               {host.virtualPadDriver ? (
                 yes(true, "Prêt", "")

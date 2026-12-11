@@ -31,7 +31,8 @@ const XMB_GAP = 1.5;
 /** Cases de la disposition de l'accueil, dans l'ordre de lecture de la grille (pure). */
 export function xmbTiles(layout: HomeLayout): Tile[] {
   return layout.tiles
-    .filter((t) => t.type !== "title" && t.type !== "spacer" && t.type !== "image")
+    // applications et raccourcis d'Android (`ShortcutTile`) : pas dans la croix
+    .filter((t) => t.type !== "title" && t.type !== "spacer" && t.type !== "image" && t.type !== "app" && t.type !== "system")
     .sort((a, b) => cellOf(a).y - cellOf(b).y || cellOf(a).x - cellOf(b).x);
 }
 

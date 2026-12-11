@@ -101,7 +101,7 @@ export function AndroidEmulatorPanel({ info, detail, error, reload }: { info: Co
               <span className="text-[0.85rem] font-bold text-ink-soft">{detail.preferred ? "choisi par vous" : "choisi par iBox"}</span>
             </div>
             {current.note && <p className="mt-2 max-w-[36rem] text-[0.9rem] leading-relaxed font-semibold text-ink-soft">{current.note}</p>}
-            {current.core && <RetroArchCoreHint core={current.core} label={current.label} />}
+            {current.core && <RetroArchCoreHint core={current.core} label={current.label} ready={current.coreReady} />}
           </>
         ) : (
           <p className="max-w-[36rem] text-[0.95rem] leading-relaxed font-semibold text-ink-soft">

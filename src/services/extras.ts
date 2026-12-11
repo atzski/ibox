@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { isTauri } from "./native";
+import { hasDualProject } from "./dualProjects";
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!isTauri()) throw new Error("Disponible dans l'application Windows.");
@@ -60,7 +61,7 @@ export interface Collection {
 export const COLLECTION_COLORS = ["#8CCDF1", "#B9A6E8", "#9ADBB8", "#F7B6A0", "#F6D37C", "#F2A6C8", "#2F86E8", "#7A5AE8", "#2E9A58", "#F2683F", "#E040A0", "#344459"];
 
 /** Personnalisation d'une collection : logo d'un jeu (iiDB / SteamGridDB), fond d'un jeu, style de carte. */
-export interface SmartRule { kind: "unplayed" | "multiplayer" | "genre" | "platform"; value: string; source?: string }
+export interface SmartRule { kind: "unplayed" | "multiplayer" | "genre" | "platform" | "dualScreen"; value: string; source?: string }
 export function supportsMultiplayer(game: { players?: string }) {
   return (game.players?.match(/\d+/g) ?? []).some((n) => Number(n) >= 2);
 }
@@ -71,7 +72,22 @@ export function matchesSmartRule(rule: SmartRule, game: import("@/domain/types")
     case "genre": return !!rule.value.trim() && (game.genre ?? "").toLowerCase().includes(rule.value.trim().toLowerCase()) &&
       (!rule.source || game.pcInstalls?.some((install) => install.source === rule.source));
     case "platform": return game.platformId === rule.value || game.pcInstalls?.some((install) => install.source === rule.value);
+    // projets « 2 écrans » utilisables sur cet appareil (services/dualProjects.ts)
+    case "dualScreen": return hasDualProject(game);
   }
+}
+/**
+ * Jeux d'une collection, dans son ordre : règle automatique ou liste, puis ordre choisi. Pure : la
+ * carte de l'accueil, son étagère et l'écran du haut des deux écrans (`app/split.ts`) en partagent
+ * le résultat.
+ */
+export function collectionGames<G extends import("@/domain/types").Game>(c: Pick<Collection, "gameIds">, games: G[], style: CollectionStyle | undefined): G[] {
+  const byDb = new Map(games.map((g) => [g.dbId, g]));
+  const items = style?.rule ? games.filter((g) => matchesSmartRule(style.rule!, g)) : c.gameIds.map((id) => byDb.get(id)).filter((g): g is G => !!g);
+  const order = style?.gameOrder;
+  if (!order?.length) return items;
+  const positions = new Map(order.map((id, index) => [id, index]));
+  return [...items].sort((a, b) => (positions.get(a.dbId!) ?? Infinity) - (positions.get(b.dbId!) ?? Infinity));
 }
 export interface CollectionStyle {
   rule?: SmartRule;

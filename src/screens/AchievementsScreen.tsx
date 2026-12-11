@@ -1,6 +1,6 @@
 import { uiLocale } from "@/i18n";
 import { SPRING, TWEEN } from "@/motion/tokens";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { useScreenChrome } from "@/app/shellState";
@@ -18,9 +18,10 @@ import {
 import { steamApi, steamAppId, type SteamProgress } from "@/services/steamAchievements";
 import { RA_SYSTEM } from "@/services/achievementProgress";
 import { readCache, steamIdsOf, writeCache } from "@/services/achievementsCache";
-import { useMediaUrl } from "@/art/useMediaUrl";
 import { Button, Segmented } from "@/components/ui/Button";
 import { Icon, type IconName } from "@/components/ui/Icon";
+import { BrandIcon } from "@/components/ui/BrandIcon";
+import { GameArt } from "@/components/achievements/GameArt";
 import { Avatar } from "@/components/profile/Avatar";
 import { AchievementTile, AwardRibbon, GOLD, ProgressRing, SKY, StripeBar, formatDate } from "@/components/achievements/RaParts";
 import type { Game } from "@/domain/types";
@@ -127,21 +128,24 @@ export function AchievementsBody({ gameId, embedded = false }: { gameId?: string
 function Onboarding({ embedded }: { embedded: boolean }) {
   // Android : pas de jeux PC, donc pas de clé Steam
   const pcGames = useCapability("pcGames");
+  // dans l'onglet : centré dans la hauteur qui reste sous la barre (60vh le collait sous la barre
+  // sur un écran de 540 px, avec un grand vide dessous)
   return (
-    <div className={`grid place-items-center px-[3rem] ${embedded ? "min-h-[60vh] pb-10" : "h-full"}`}>
+    <div className={`grid place-items-center px-[3rem] ${embedded ? "min-h-[max(60vh,calc(100dvh-var(--ibox-bar-h)-2.5rem))] pb-4" : "h-full"}`}>
       <div className="max-w-[36rem] rounded-[2.2rem] bg-white p-9 text-center shadow-[var(--shadow-slab)]">
+        {/* le logo de l'onglet Succès, comme le badge d'iBox Community (pas une pastille jaune) */}
         <motion.span
-          initial={{ scale: 0.4, rotate: -14 }} animate={{ scale: 1, rotate: 0 }} transition={SPRING.pop}
-          className="mx-auto grid size-24 place-items-center rounded-full text-[var(--brand-outline)]"
-          style={{ background: GOLD }}
+          aria-hidden
+          initial={{ scale: 0.4, rotate: -14, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={SPRING.pop}
+          className="mx-auto block w-fit"
         >
-          <Icon name="trophy" size="3rem" />
+          <BrandIcon name="achievements" size="6.5rem" />
         </motion.span>
         <h1 className="mt-5 font-display text-[1.8rem] font-semibold text-ink">Votre salle des trophées</h1>
         <p className="mt-2 text-[0.98rem] font-semibold text-ink-soft">
           {pcGames
-            ? "Reliez RetroAchievements (gratuit) pour vos jeux rétro, et votre clé Steam pour vos jeux PC : succès, maîtrises, niveau de joueur et classement entre amis apparaîtront ici. Chaque succès débloqué s’affiche en direct pendant vos parties."
-            : "Reliez RetroAchievements (gratuit) pour vos jeux rétro : succès, maîtrises, niveau de joueur et classement entre amis apparaîtront ici. Chaque succès débloqué s’affiche en direct pendant vos parties."}
+            ? "Reliez RetroAchievements (gratuit) et votre clé Steam : vos succès apparaîtront ici."
+            : "Reliez RetroAchievements (gratuit) : vos succès apparaîtront ici."}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <Button variant="primary" icon="key" autoFocusScreen onClick={() => openLink({ kind: "settings", category: "services" })}>Relier RetroAchievements</Button>
@@ -184,9 +188,11 @@ function Section({ title, icon, action, children }: { title: string; icon: IconN
     <section className="mt-8">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2.5 font-display text-[1.3rem] font-semibold text-ink">
-          <span className="grid size-9 place-items-center rounded-full text-[var(--brand-outline)]" style={{ background: GOLD }}>
-            <Icon name={icon} size="1.05em" />
-          </span>
+          {icon === "trophy" ? <BrandIcon name="achievements" size="2.25rem" /> : (
+            <span className="grid size-9 place-items-center rounded-full bg-white text-[var(--tone-yellow-ink)] shadow-xs">
+              <Icon name={icon} size="1.05em" />
+            </span>
+          )}
           {title}
         </h2>
         {action}
@@ -208,11 +214,12 @@ function Hub({ user, steamGames, onGame }: { user?: string; steamGames: Game[]; 
   const appids = useMemo(() => steamIdsOf(steamGames), [steamGames]);
   const steam = useAsync(() => steamApi.summary(appids, force), [appids.join(","), refresh], appids.length > 0, "steam-summary");
   const live = useRaLive((s) => s.unlocked);
+  const library = useLibrary((s) => s.realGames);
 
   const entries = useMemo(() => {
     const out: Entry[] = (progress.data ?? []).map((g: RaGameProgress) => ({
       key: `ra-${g.id}`, source: "ra", id: g.id, title: g.title, subtitle: g.console, icon: g.icon,
-      earned: g.earned, total: g.total, lastAt: g.lastAt, award: g.award,
+      earned: g.earned, total: g.total, lastAt: g.lastAt, award: g.award, libGame: libraryGameFor(library, g.id, g.title, g.consoleId),
     }));
     for (const s of steam.data ?? ([] as SteamProgress[])) {
       const lib = steamGames.find((g) => steamAppId(g) === s.appid);
@@ -224,7 +231,7 @@ function Hub({ user, steamGames, onGame }: { user?: string; steamGames: Game[]; 
       });
     }
     return out.sort((a, b) => (b.lastAt ?? "").localeCompare(a.lastAt ?? ""));
-  }, [progress.data, steam.data, steamGames]);
+  }, [progress.data, steam.data, steamGames, library]);
 
   return (
     <>
@@ -320,24 +327,26 @@ function NextGoals({ entries, onGame }: { entries: Entry[]; onGame: (source: Sou
             <motion.button
               key={g.key}
               data-focusable
-              initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}
+              aria-label={`${g.title} : ${g.earned} / ${g.total}`}
+              initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...SPRING.smooth, delay: i * 0.06 }}
               whileHover={{ y: -4 }}
               onClick={() => onGame(g.source, g.id)}
-              className="ibox-focusable relative overflow-hidden rounded-[1.6rem] bg-white p-4 text-left shadow-[var(--shadow-slab)] [--ring-radius:26px]"
+              className="ibox-focusable relative overflow-hidden rounded-[1.6rem] bg-white text-left shadow-[var(--shadow-slab)] [--ring-radius:26px]"
             >
-              <span className="relative flex items-center gap-3">
-                <GameIcon entry={g} />
-                <span className="min-w-0 flex-1">
-                  <span data-no-i18n className="block truncate text-[0.98rem] font-bold text-ink">{g.title}</span>
-                  <span className="block text-[0.76rem] font-bold text-ink-soft">{g.subtitle}</span>
+              <span className="relative block h-[7rem]">
+                <GameArt game={g.libGame} title={g.title} icon={g.icon} steam={g.source === "steam"} bottom="0.5rem" />
+                <span className="absolute top-2.5 left-2.5"><SourceChip source={g.source} /></span>
+              </span>
+              <span className="block px-4 pt-3 pb-3.5">
+                <span className="block font-display text-[1.08rem] leading-snug font-semibold text-ink">
+                  Plus que <span className="text-accent-text">{left}</span> succès pour le 100 % !
                 </span>
-                <SourceChip source={g.source} />
+                <span className="mt-2 block"><StripeBar value={g.earned / g.total} color={GOLD} height={10} label={`Progression de ${g.title}`} /></span>
+                <span className="mt-1 flex justify-between gap-2 text-[0.74rem] font-extrabold text-ink-soft">
+                  <span data-no-i18n className="truncate">{g.subtitle}</span>
+                  <span className="shrink-0 tabular-nums">{g.earned} / {g.total}</span>
+                </span>
               </span>
-              <span className="relative mt-3 block font-display text-[1.15rem] font-semibold text-ink">
-                Plus que <span className="text-accent-text">{left}</span> succès pour le 100 % !
-              </span>
-              <span className="relative mt-2 block"><StripeBar value={g.earned / g.total} color={GOLD} height={12} label={`Progression de ${g.title}`} /></span>
-              <span className="relative mt-1 block text-right text-[0.74rem] font-extrabold text-ink-soft">{g.earned} / {g.total}</span>
             </motion.button>
           );
         })}
@@ -348,18 +357,8 @@ function NextGoals({ entries, onGame }: { entries: Entry[]; onGame: (source: Sou
 
 function SourceChip({ source }: { source: Source }) {
   return source === "steam"
-    ? <span className="shrink-0 rounded-full bg-ink px-2 py-0.5 text-[0.62rem] font-extrabold text-cream">Steam</span>
-    : <span className="shrink-0 rounded-full bg-cream-deep px-2 py-0.5 text-[0.62rem] font-extrabold text-ink">Rétro</span>;
-}
-
-function GameIcon({ entry, size = 56 }: { entry: Entry; size?: number }) {
-  const cover = useMediaUrl(entry.libGame ?? ({ id: "none", media: [] } as unknown as Game), "front");
-  const src = cover ?? entry.icon;
-  return src ? (
-    <img src={src} alt="" loading="lazy" className="shrink-0 rounded-[1rem] object-cover shadow-xs" style={{ width: size, height: size }} />
-  ) : (
-    <span className="grid shrink-0 place-items-center rounded-[1rem] bg-cream-deep" style={{ width: size, height: size }}><Icon name="disc" /></span>
-  );
+    ? <span className="shrink-0 rounded-full bg-[rgba(23,26,33,0.85)] px-2 py-0.5 text-[0.62rem] font-extrabold text-[#fff] shadow-xs">Steam</span>
+    : <span className="shrink-0 rounded-full bg-[rgba(255,255,255,0.92)] px-2 py-0.5 text-[0.62rem] font-extrabold text-[#2B2236] shadow-xs">Rétro</span>;
 }
 
 function RecentRow({ recent, live, loading, onGame }: { recent?: RaRecent[]; live: RaRecent[]; loading: boolean; onGame: (id: number) => void }) {
@@ -406,31 +405,54 @@ function RecentRow({ recent, live, loading, onGame }: { recent?: RaRecent[]; liv
 type Status = "progress" | "done" | "all";
 type SourceFilter = "all" | Source;
 
+/** Jeux montrés d'un coup, puis par paquets pendant qu'on descend (sans bouton). */
+const PAGE = 24;
+
 function GamesGrid({ entries, loading, error, onGame }: { entries: Entry[]; loading: boolean; error?: string; onGame: (source: Source, id: number) => void }) {
-  const [status, setStatus] = useState<Status>("progress");
+  // tous les jeux qui ont des succès, Steam compris, mélangés (du plus récent au plus ancien)
+  const [status, setStatus] = useState<Status>("all");
   const [source, setSource] = useState<SourceFilter>("all");
-  const [limit, setLimit] = useState(24);
+  const [limit, setLimit] = useState(PAGE);
   const hasBoth = entries.some((e) => e.source === "ra") && entries.some((e) => e.source === "steam");
   const list = entries.filter((g) =>
     (source === "all" || g.source === source) &&
     (status === "all" ? true : status === "done" ? g.total > 0 && g.earned >= g.total : g.earned < g.total));
+  // la suite arrive avant d'atteindre le bas (défilement continu, à la manette comme au doigt)
+  const more = useRef<HTMLDivElement>(null);
+  const hasMore = list.length > limit;
+  useEffect(() => {
+    const el = more.current;
+    if (!el || !hasMore) return;
+    const io = new IntersectionObserver((seen) => { if (seen.some((x) => x.isIntersecting)) setLimit((n) => n + PAGE); }, { rootMargin: "900px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, limit]);
   return (
     <Section title="Vos jeux" icon="gamepad" action={
       <div className="flex flex-wrap gap-2">
-        {hasBoth && <Segmented<SourceFilter> label="Source" value={source} onChange={(v) => { setSource(v); setLimit(24); }}
+        {hasBoth && <Segmented<SourceFilter> label="Source" value={source} onChange={(v) => { setSource(v); setLimit(PAGE); }}
           options={[{ value: "all", label: "Tous" }, { value: "ra", label: "Consoles" }, { value: "steam", label: "Steam" }]} />}
-        <Segmented<Status> label="État" value={status} onChange={(v) => { setStatus(v); setLimit(24); }}
-          options={[{ value: "progress", label: "En cours" }, { value: "done", label: "Terminés à 100 %" }, { value: "all", label: "Tous" }]} />
+        <Segmented<Status> label="État" value={status} onChange={(v) => { setStatus(v); setLimit(PAGE); }}
+          options={[{ value: "all", label: "Tous" }, { value: "progress", label: "En cours" }, { value: "done", label: "Terminés à 100 %" }]} />
       </div>
     }>
       {error && <p className="mb-2 text-peach-deep">{error}</p>}
-      {loading && !entries.length ? <Skeleton h="12rem" /> : list.length === 0 ? <Empty text="Rien ici pour l’instant." /> : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(17.5rem,1fr))] gap-3">
-          {list.slice(0, limit).map((g, i) => <GameCard key={g.key} g={g} index={i} onClick={() => onGame(g.source, g.id)} />)}
+      {loading && !entries.length ? <CardsSkeleton /> : list.length === 0 ? <Empty text="Rien ici pour l’instant." /> : (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(16.5rem,1fr))] gap-3">
+          {list.slice(0, limit).map((g, i) => <GameCard key={g.key} g={g} index={i % PAGE} onClick={() => onGame(g.source, g.id)} />)}
         </div>
       )}
-      {list.length > limit && <div className="mt-3 flex justify-center"><Button onClick={() => setLimit((n) => n + 24)}>Afficher plus</Button></div>}
+      {hasMore && <div ref={more} aria-hidden className="h-px" />}
     </Section>
+  );
+}
+
+/** Place des cartes pendant le premier chargement : même taille, rien ne saute à l'arrivée. */
+function CardsSkeleton() {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(16.5rem,1fr))] gap-3">
+      {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="ibox-shimmer h-[8.5rem] rounded-[1.4rem]" />)}
+    </div>
   );
 }
 
@@ -440,26 +462,24 @@ function GameCard({ g, index, onClick }: { g: Entry; index: number; onClick: () 
   return (
     <motion.button
       data-focusable
-      initial={{ opacity: 0, y: 12 }}
+      aria-label={`${g.title} : ${g.earned} / ${g.total}`}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       whileHover={{ y: -3 }}
-      transition={{ delay: Math.min(index, 18) * 0.025 }}
+      transition={{ ...SPRING.smooth, delay: Math.min(index, 12) * 0.02 }}
       onClick={onClick}
-      className="ibox-focusable flex items-center gap-3 rounded-[1.4rem] bg-white p-3 text-left shadow-[var(--shadow-slab)] [--ring-radius:22px]"
+      className="ibox-focusable ibox-ach-card relative h-[8.5rem] overflow-hidden rounded-[1.4rem] text-left shadow-[var(--shadow-slab)] [--ring-radius:22px]"
     >
-      <GameIcon entry={g} />
-      <span className="min-w-0 flex-1">
-        <span data-no-i18n className="block truncate text-[0.95rem] font-bold text-ink">{g.title}</span>
-        <span className="mt-0.5 flex items-center gap-1.5">
-          <SourceChip source={g.source} />
-          <span className="truncate text-[0.74rem] font-semibold text-ink-soft">{g.subtitle}</span>
+      <GameArt game={g.libGame} title={g.title} icon={g.icon} steam={g.source === "steam"} bottom="2.7rem" />
+      <span className="absolute top-2.5 left-2.5"><SourceChip source={g.source} /></span>
+      {done && <span className="absolute top-2.5 right-2.5"><AwardRibbon award={g.award ?? "mastered"} small /></span>}
+      <span className="absolute inset-x-3.5 bottom-2.5 block">
+        <span className="flex items-baseline justify-between gap-2 text-[0.74rem] font-extrabold text-[#fff] [text-shadow:0_1px_3px_rgba(0,0,0,0.55)]">
+          <span data-no-i18n className="truncate text-[rgba(255,255,255,0.85)]">{g.subtitle}</span>
+          <span className="shrink-0 tabular-nums">{g.earned}<span className="text-[rgba(255,255,255,0.65)]">/{g.total}</span></span>
         </span>
-        <span className="mt-1.5 flex items-center gap-2">
-          <span className="min-w-0 flex-1"><StripeBar value={ratio} color={done ? GOLD : SKY} height={8} label={`Progression de ${g.title}`} /></span>
-          <span className="shrink-0 text-[0.74rem] font-extrabold text-ink">{g.earned}<span className="text-ink-faint">/{g.total}</span></span>
-        </span>
+        <span className="mt-1 block rounded-full bg-[rgba(255,255,255,0.3)]"><StripeBar value={ratio} color={done ? GOLD : SKY} height={6} label={`Progression de ${g.title}`} /></span>
       </span>
-      {done ? <AwardRibbon award={g.award ?? "mastered"} small /> : <ProgressRing value={ratio} size={48} stroke={5} color={SKY} />}
     </motion.button>
   );
 }
@@ -493,8 +513,8 @@ function Showcase({ awards, entries, onGame }: { awards?: RaAward[]; entries: En
 function LinkRaCard() {
   return (
     <Section title="Classement entre amis" icon="user">
+      {/* le titre de la section dit déjà à quoi ça sert : le bouton suffit */}
       <div className="flex flex-wrap items-center gap-4 rounded-[1.6rem] bg-white p-5 shadow-[var(--shadow-slab)]">
-        <span className="min-w-0 flex-1 text-[0.92rem] font-semibold text-ink-soft">Reliez RetroAchievements pour vos jeux rétro, votre rang mondial et le classement avec les joueurs que vous suivez.</span>
         <Button icon="key" onClick={() => openLink({ kind: "settings", category: "services" })}>Relier RetroAchievements</Button>
       </div>
     </Section>
@@ -614,7 +634,6 @@ function Confetti() {
 }
 
 function GameHeader({ d, libGame, source }: { d: RaGameDetail; libGame?: Game; source: Source }) {
-  const cover = useMediaUrl(libGame ?? ({ id: "none", media: [] } as unknown as Game), "front");
   const total = d.achievements.length;
   const ratio = total ? d.earned / total : 0;
   const done = total > 0 && d.earned >= total;
@@ -624,7 +643,9 @@ function GameHeader({ d, libGame, source }: { d: RaGameDetail; libGame?: Game; s
     <div className="relative mt-4 overflow-hidden rounded-[2.2rem] bg-white shadow-[var(--shadow-slab)]">
       {done && <Confetti />}
       <div className="relative flex flex-wrap items-center gap-6 p-6">
-        <img src={cover ?? d.boxArt ?? d.icon} alt="" className="h-44 w-auto max-w-[10rem] rounded-[1.2rem] object-cover" />
+        <span className="relative block h-[9rem] w-[16rem] shrink-0 overflow-hidden rounded-[1.4rem] shadow-[var(--shadow-slab-sm)]">
+          <GameArt game={libGame} title={d.title} icon={d.icon} steam={source === "steam"} bottom="0.75rem" titleClass="text-[1.35rem]" />
+        </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <SourceChip source={source} />

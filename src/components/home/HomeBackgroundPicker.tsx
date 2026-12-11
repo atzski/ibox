@@ -1,25 +1,29 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { usePlatform } from "@/services/platform";
-import { invoke } from "@tauri-apps/api/core";
 import { Modal } from "@/components/ui/Modal";
 import { Button, Segmented } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { useSettings, type HomeBackground, type HomeBlur } from "@/services/settings";
+import { useSettings, type HomeBackground, type HomeBlur, type ScreenSide } from "@/services/settings";
 import { useLibrary } from "@/services/library";
 import { usePlatformArt, usePlatformArtStore } from "@/services/platformArt";
 import { hasMedia, useMediaUrl } from "@/art/useMediaUrl";
 import { PLATFORMS } from "@/domain/platforms";
 import { matchesQuery } from "@/domain/text";
 import { HOME_BLUR, HOME_PRESETS, type HomePreset } from "@/services/homeBackgrounds";
-import { homeWallpaperApi } from "@/services/wallpaper";
+import { homeWallpaperApi, homeWallpaperFor } from "@/services/wallpaper";
+import { screenBackground, useScreenSide } from "@/services/screenBackground";
 import { isTauri } from "@/services/native";
 import { sound } from "@/services/sound";
 import type { Game } from "@/domain/types";
 import { platformOnDevice } from "@/services/capabilities";
 import { useAppTheme } from "@/theme/useAppTheme";
 import { humanError } from "@/services/humanError";
+import { ArtSearchPanel } from "@/components/assets/ArtSearchPanel";
+import type { ArtPic } from "@/services/artSearch";
 
 type Tab = "presets" | "games" | "online" | "file";
+/** Deux écrans (§43) : le fond des deux écrans, ou d'un seul. */
+type Screens = "both" | ScreenSide;
 const RANDOM: HomeBackground = { type: "random" };
 export interface Pic { url: string; thumb: string }
 
@@ -29,11 +33,18 @@ export interface Pic { url: string; thumb: string }
  * Le fond choisi ne s'applique qu'à l'accueil.
  */
 export function HomeBackgroundPicker({ onClose }: { onClose: () => void }) {
+  // console à deux écrans (AYN Thor, docs/ANDROID.md §43) : on choisit l'écran, puis son fond,
+  // « comme Wallpaper Engine » ; les deux écrans d'abord
+  const twoScreens = useScreenSide() !== null;
+  const [screens, setScreens] = useState<Screens>("both");
+  const side = screens === "both" ? null : screens;
   // jamais choisi = « jeu au hasard » (comportement par défaut) ; constante : un nouvel objet
   // renvoyé par le sélecteur provoquerait une boucle de rendus
-  const stored = useSettings((s) => s.homeBackground);
+  const stored = useSettings((s) => screenBackground(s, side));
   const current = stored === undefined ? RANDOM : stored;
   const set = useSettings((s) => s.set);
+  // image de votre appareil ou de la galerie : le fichier de l'écran choisi
+  const wallpaper = useMemo(() => homeWallpaperFor(side ?? undefined), [side]);
   const blur = useSettings((s) => s.homeBackgroundBlur ?? "light");
   // netteté : seulement pour une image (la vôtre, un jeu, une console), pas pour les motifs iBox
   // (un jeu sans grande illustration n'a pas d'image de fond : rien à rendre net ou flou)
@@ -45,17 +56,38 @@ export function HomeBackgroundPicker({ onClose }: { onClose: () => void }) {
 
   const choose = (bg: HomeBackground | null) => {
     sound.play("view");
-    set("homeBackground", bg);
+    if (!side) {
+      // les deux écrans : le même fond en haut et en bas (un fond propre à un écran est oublié)
+      set("homeBackground", bg);
+      if (useSettings.getState().homeBackgroundScreens) set("homeBackgroundScreens", undefined);
+      return;
+    }
+    set("homeBackgroundScreens", { ...useSettings.getState().homeBackgroundScreens, [side]: bg });
   };
 
   return (
     <Modal
       title="Fond de l’accueil"
-      subtitle="Seul l’écran d’accueil change ; les autres écrans gardent leur fond."
+      subtitle={twoScreens ? "Pour les deux écrans, ou pour un seul : choisissez l’écran, puis son fond." : "Seul l’écran d’accueil change ; les autres écrans gardent leur fond."}
       onClose={onClose}
       width="min(64rem, 92vw)"
       headerAction={current ? <Button size="md" icon="reset" cue={null} onClick={() => choose(null)}>Ambiance iBox</Button> : undefined}
     >
+      {twoScreens && (
+        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="font-display text-[1.05rem] font-semibold text-ink">Écran</span>
+          <Segmented<Screens>
+            label="Écran"
+            value={screens}
+            onChange={(v) => { sound.play("select"); setScreens(v); }}
+            options={[
+              { value: "both", label: "Les deux écrans" },
+              { value: "top", label: "Écran du haut" },
+              { value: "bottom", label: "Écran du bas" },
+            ]}
+          />
+        </div>
+      )}
       <div className="mb-4">
         <Segmented<Tab>
           label="Origine du fond"
@@ -72,8 +104,8 @@ export function HomeBackgroundPicker({ onClose }: { onClose: () => void }) {
       <div className="max-h-[62vh] overflow-y-auto pr-1">
         {tab === "presets" && <PresetsTab current={current} choose={choose} />}
         {tab === "games" && <GamesTab current={current} choose={choose} />}
-        {tab === "online" && <OnlineTab choose={choose} />}
-        {tab === "file" && <FileTab current={current} choose={choose} />}
+        {tab === "online" && <OnlineTab choose={choose} target={wallpaper} />}
+        {tab === "file" && <FileTab current={current} choose={choose} target={wallpaper} />}
       </div>
       {image && (
         <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-t-2 border-[var(--ibox-cream)] pt-4">
@@ -219,50 +251,27 @@ function GamesTab({ current, choose }: { current: HomeBackground | null; choose:
   );
 }
 
-function OnlineTab({ choose }: { choose: (bg: HomeBackground) => void }) {
+/**
+ * Galerie en ligne : la recherche commune (catalogue d'illustrations en tête, toutes ses
+ * familles d'images ; autres sources en dessous), fonds proposés en premier.
+ */
+function OnlineTab({ choose, target = homeWallpaperApi }: { choose: (bg: HomeBackground) => void; target?: WallpaperTarget }) {
   const android = usePlatform((p) => !!p.android);
   const games = useLibrary((s) => s.realGames);
-  const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<{ id: number; name: string }[]>();
-  const [game, setGame] = useState<{ id: number; name: string } | null>(null);
-  const [pics, setPics] = useState<Pic[]>();
-  const [busy, setBusy] = useState<string | null>(null);
+  const [seed, setSeed] = useState({ q: "", n: 0 });
   const [error, setError] = useState("");
   const suggestions = useMemo(
     () => [...games].filter((g) => g.platformId !== "pc").sort((a, b) => (b.playSeconds ?? 0) - (a.playSeconds ?? 0)).slice(0, 8).map((g) => g.title.replace(/\s*[([].*$/, "")),
     [games],
   );
-
-  const search = async (q = query) => {
-    if (q.trim().length < 2 || !isTauri()) return;
-    setQuery(q);
-    setBusy("search");
-    setError("");
-    setGame(null);
-    setPics(undefined);
-    try { setHits(await invoke<{ id: number; name: string }[]>("avatar_steam_search", { query: q })); }
-    catch (e) { setError(humanError(e)); }
-    finally { setBusy(null); }
-  };
-  const open = async (hit: { id: number; name: string }) => {
-    setGame(hit);
-    setBusy("images");
-    setError("");
-    try { setPics(await invoke<Pic[]>("collection_sgdb_images", { id: hit.id, kind: "hero" })); }
-    catch (e) { setError(humanError(e)); }
-    finally { setBusy(null); }
-  };
-  const pick = async (pic: Pic) => {
-    setBusy(pic.url);
+  const pick = async (pic: ArtPic) => {
     setError("");
     try {
-      await homeWallpaperApi.fromUrl(pic.url);
-      choose({ type: "file", stamp: Date.now(), label: game?.name });
+      await target.fromUrl(pic.url);
+      choose({ type: "file", stamp: Date.now() });
     } catch (e) {
       sound.play("error");
       setError(humanError(e));
-    } finally {
-      setBusy(null);
     }
   };
 
@@ -270,44 +279,16 @@ function OnlineTab({ choose }: { choose: (bg: HomeBackground) => void }) {
     <>
       <p className="mb-3 text-[0.88rem] text-ink-soft">
         {android
-          ? "Des milliers d’illustrations de jeux, partagées par une communauté de fans. L’image choisie est téléchargée une fois puis gardée sur cet appareil."
-          : "Des milliers d’illustrations de jeux, partagées par une communauté de fans. L’image choisie est téléchargée une fois puis gardée sur ce PC."}
+          ? "Des milliers d’illustrations de jeux et de consoles, partagées par une communauté de fans. L’image choisie est téléchargée une fois puis gardée sur cet appareil."
+          : "Des milliers d’illustrations de jeux et de consoles, partagées par une communauté de fans. L’image choisie est téléchargée une fois puis gardée sur ce PC."}
       </p>
-      <form className="mb-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void search(); }}>
-        <input data-focusable data-autofocus aria-label="Chercher un jeu" placeholder="Chercher un jeu : Zelda, Mario Kart, Pokémon…" value={query} maxLength={100}
-          onChange={(e) => setQuery(e.target.value)} className="ibox-focusable flex-1 rounded-full bg-cream-deep px-4 py-2 font-semibold" />
-        <Button icon="search" type="submit" disabled={busy !== null || query.trim().length < 2}>Chercher</Button>
-      </form>
-      {!hits && suggestions.length > 0 && (
+      {suggestions.length > 0 && (
         <div className="mb-3 flex flex-wrap gap-2">
-          {suggestions.map((s) => <Button key={s} size="md" onClick={() => void search(s)}>{s}</Button>)}
+          {suggestions.map((s) => <Button key={s} size="md" onClick={() => setSeed((o) => ({ q: s, n: o.n + 1 }))}>{s}</Button>)}
         </div>
       )}
-      {error && <p role="alert" className="mb-3 text-peach-deep">{/clé|key/i.test(error) ? "Ajoutez la clé gratuite de la galerie en ligne dans Paramètres › Vous › Services connectés pour l'utiliser." : error}</p>}
-      {busy === "search" && <p className="text-ink-soft">Recherche…</p>}
-      {hits && !game && (
-        <div className="flex flex-wrap gap-2">
-          {hits.map((h) => <Button key={h.id} onClick={() => void open(h)}>{h.name}</Button>)}
-          {hits.length === 0 && <p className="text-ink-soft">Aucun jeu trouvé.</p>}
-        </div>
-      )}
-      {game && (
-        <>
-          <div className="mb-3 flex items-center gap-2">
-            <Button size="md" icon="back" onClick={() => { setGame(null); setPics(undefined); }}>Résultats</Button>
-            <span className="font-display text-[1.05rem] font-semibold text-ink">{game.name}</span>
-          </div>
-          {busy === "images" && <p className="text-ink-soft">Chargement des illustrations…</p>}
-          <div className={GRID}>
-            {pics?.map((p) => (
-              <Tile key={p.url} active={false} label={busy === p.url ? "Téléchargement…" : undefined} title="Utiliser ce fond" onClick={() => void pick(p)}>
-                <img src={p.thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
-              </Tile>
-            ))}
-          </div>
-          {pics?.length === 0 && <p className="text-ink-soft">Pas d’illustration pour ce jeu.</p>}
-        </>
-      )}
+      {error && <p role="alert" className="mb-3 text-peach-deep">{error}</p>}
+      {isTauri() && <ArtSearchPanel key={seed.n} want="hero" initialQuery={seed.q} placeholder="Jeu ou console : Zelda, Mario Kart, Wii…" onPicked={pick} />}
     </>
   );
 }

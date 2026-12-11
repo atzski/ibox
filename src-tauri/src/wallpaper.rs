@@ -12,6 +12,17 @@ const NAME: &str = "wallpaper";
 /// Fond propre à l'écran d'accueil (il remplace le fond général seulement là).
 const HOME: &str = "home";
 
+/// Fond de l'accueil d'un seul des deux écrans (AYN Thor, docs/ANDROID.md §43) : `top` ou
+/// `bottom` a son propre fichier ; sans écran, celui des deux.
+fn home_name(screen: Option<&str>) -> Result<&'static str, String> {
+    match screen {
+        None => Ok(HOME),
+        Some("top") => Ok("home-top"),
+        Some("bottom") => Ok("home-bottom"),
+        Some(_) => Err("Écran inconnu.".into()),
+    }
+}
+
 fn dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     // chaque profil local a ses propres fonds
     let d = crate::profile::scoped_dir(&app.path().app_data_dir().map_err(|e| e.to_string())?.join("wallpaper"));
@@ -109,19 +120,20 @@ pub(crate) fn home_store(app: &tauri::AppHandle, bytes: &[u8]) -> Result<(), Str
 
 /// Fond de l'accueil choisi sur le PC (copie).
 #[tauri::command]
-pub fn home_wallpaper_set(app: tauri::AppHandle, path: String) -> Result<(), String> {
+pub fn home_wallpaper_set(app: tauri::AppHandle, path: String, screen: Option<String>) -> Result<(), String> {
+    let name = home_name(screen.as_deref())?;
     let meta = fs::metadata(&path).map_err(|e| format!("Image illisible : {e}"))?;
     if !meta.is_file() || meta.len() > MAX_BYTES {
         return Err("Image illisible ou trop lourde (40 Mo au maximum).".into());
     }
     let bytes = fs::read(&path).map_err(|e| format!("Image illisible : {e}"))?;
-    store(&dir(&app)?, HOME, &bytes)
+    store(&dir(&app)?, name, &bytes)
 }
 
 /// Fond de l'accueil choisi dans la galerie en ligne (SteamGridDB, iiDB) : téléchargé une fois.
 #[tauri::command]
-pub async fn home_wallpaper_from_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    from_url(app, url, HOME).await
+pub async fn home_wallpaper_from_url(app: tauri::AppHandle, url: String, screen: Option<String>) -> Result<(), String> {
+    from_url(app, url, home_name(screen.as_deref())?).await
 }
 
 /// Télécharge une image de la galerie en ligne (SteamGridDB, iiDB seulement) sous `name`.
@@ -146,14 +158,14 @@ async fn from_url(app: tauri::AppHandle, url: String, name: &'static str) -> Res
 }
 
 #[tauri::command]
-pub fn home_wallpaper_read(app: tauri::AppHandle) -> Result<tauri::ipc::Response, String> {
-    let p = current_named(&dir(&app)?, HOME).ok_or("Aucun fond d'accueil.")?;
+pub fn home_wallpaper_read(app: tauri::AppHandle, screen: Option<String>) -> Result<tauri::ipc::Response, String> {
+    let p = current_named(&dir(&app)?, home_name(screen.as_deref())?).ok_or("Aucun fond d'accueil.")?;
     fs::read(p).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn home_wallpaper_clear(app: tauri::AppHandle) -> Result<(), String> {
-    match current_named(&dir(&app)?, HOME) {
+pub fn home_wallpaper_clear(app: tauri::AppHandle, screen: Option<String>) -> Result<(), String> {
+    match current_named(&dir(&app)?, home_name(screen.as_deref())?) {
         Some(p) => fs::remove_file(p).map_err(|e| e.to_string()),
         None => Ok(()),
     }
@@ -230,6 +242,22 @@ mod tests {
         assert!(install(&d, &fake).is_err());
         assert!(d.join("wallpaper.jpg").is_file(), "un échec garde le fond précédent");
         fs::remove_dir_all(base).ok();
+    }
+
+    #[test]
+    fn each_screen_has_its_own_home_background() {
+        assert_eq!(home_name(None).unwrap(), HOME);
+        assert!(home_name(Some("../home")).is_err());
+        let d = std::env::temp_dir().join(format!("ibox-home-screens-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        store(&d, home_name(None).unwrap(), &[0x89, b'P', b'N', b'G', 1]).unwrap();
+        store(&d, home_name(Some("top")).unwrap(), &[0xFF, 0xD8, 0xFF, 0xE0, 0]).unwrap();
+        store(&d, home_name(Some("bottom")).unwrap(), b"RIFF0000WEBPVP8 ").unwrap();
+        // « home » ne lit pas les fichiers des écrans, qui ne se remplacent pas entre eux
+        assert_eq!(current_named(&d, HOME).unwrap(), d.join("home.png"));
+        assert_eq!(current_named(&d, "home-top").unwrap(), d.join("home-top.jpg"));
+        assert_eq!(current_named(&d, "home-bottom").unwrap(), d.join("home-bottom.webp"));
+        fs::remove_dir_all(d).ok();
     }
 
     #[test]

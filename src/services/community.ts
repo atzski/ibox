@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { isTauri } from "./native";
+import { capabilities } from "./capabilities";
 import { call } from "./inetbox";
 import type { AvatarChoice } from "./settings";
 
@@ -19,7 +20,7 @@ export interface SharedCapture {
   size: number; createdAt: number; hasThumb?: boolean; authorId: string; authorName: string; avatar: AvatarChoice | null; mine: boolean;
   reactions?: Partial<Record<ReactionKey, number>>; myReaction?: ReactionKey | null; commentCount?: number;
   /** Masquée par la modération : seul son auteur la voit encore. */
-  hidden?: "reports" | "moderation" | null;
+  hidden?: "reports" | "moderation" | "filter" | null;
   /** Accueil : nombre de jeux posés dessus. */
   layoutGames?: number;
 }
@@ -27,7 +28,7 @@ export interface ShareComment {
   id: string; body: string; createdAt: number; authorId: string; authorName: string; avatar: AvatarChoice | null; mine: boolean; canDelete: boolean;
   /** Réponse : commentaire d'origine (un seul niveau). */
   parentId?: string | null;
-  hidden?: "reports" | "moderation" | null;
+  hidden?: "reports" | "moderation" | "filter" | null;
 }
 
 /** Motifs de signalement : clés stables côté serveur. */
@@ -46,7 +47,7 @@ export type ModerationTarget = "share" | "comment";
 export type ModerationRole = "owner" | "moderator";
 export interface ModerationItem {
   target: ModerationTarget; id: string; shareId: string; game: string | null; text: string; hasThumb: boolean; createdAt: number;
-  hidden: "reports" | "moderation" | null; authorId: string; authorName: string; reports: { reason: string; note: string; createdAt: number }[];
+  hidden: "reports" | "moderation" | "filter" | null; authorId: string; authorName: string; reports: { reason: string; note: string; createdAt: number }[];
 }
 export interface ModerationPage {
   role: ModerationRole; items: ModerationItem[];
@@ -151,8 +152,8 @@ export const captures = {
     }
     return invoke<{ id: string }>("community_share_image", body, { headers: { "x-post": asciiJson(thumb?.length ? { ...post, thumb: thumb.length } : post) } });
   },
-  settings: (clips: boolean, hotkey: boolean, clip: ClipSettings, outputDevice?: string | null, micDevice?: string | null) =>
-    (isTauri() ? invoke<void>("capture_settings", { clips, hotkey, clip, outputDevice: outputDevice ?? null, micDevice: micDevice ?? null }) : Promise.resolve()),
+  settings: (clips: boolean, clip: ClipSettings, outputDevice?: string | null, micDevice?: string | null) =>
+    (isTauri() ? invoke<void>("capture_settings", { clips, clip, outputDevice: outputDevice ?? null, micDevice: micDevice ?? null }) : Promise.resolve()),
 };
 
 const moderationOf = (r: FeedAnswer) =>
@@ -223,23 +224,46 @@ export const community = {
     }
     return hit;
   },
-  /** Photo de la fenêtre d'iBox (l'accueil à l'écran) : aperçu et miniature JPEG. */
+  /**
+   * Photo de l'accueil à l'écran : aperçu et miniature JPEG. Capture de la fenêtre là où iBox sait la
+   * faire (Windows) ; ailleurs (Android, Linux), la page se repeint elle-même (`homePhoto.ts`, §39) ;
+   * accueil sur l'écran du bas : c'est sa page qui se photographie.
+   */
   homeSnapshot: async (): Promise<HomeDraft> => {
+    const draft = (preview: Uint8Array, thumb: Uint8Array): HomeDraft =>
+      ({ preview, thumb, url: URL.createObjectURL(new Blob([preview as BlobPart], { type: "image/jpeg" })) });
+    const { currentSplitLayout, requestBottomShot } = await import("./secondScreen");
+    if (currentSplitLayout() === "bottom") {
+      const { fromBase64 } = await import("./homePhoto");
+      const shot = await requestBottomShot();
+      return draft(fromBase64(shot.preview), fromBase64(shot.thumb));
+    }
+    if (!capabilities().capture) {
+      const { photographPage } = await import("./homePhoto");
+      const shot = await photographPage();
+      return draft(shot.preview, shot.thumb);
+    }
     const bytes = new Uint8Array(await invoke<ArrayBuffer>("home_snapshot"));
     const size = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
-    const preview = bytes.slice(4, 4 + size);
-    return { preview, thumb: bytes.slice(4 + size), url: URL.createObjectURL(new Blob([preview], { type: "image/jpeg" })) };
+    return draft(bytes.slice(4, 4 + size), bytes.slice(4 + size));
   },
   /** Accueil partagé dans le mur : aperçu, description allégée et miniature à la suite, tailles et titre en en-tête. */
-  shareLayout: async (title: string, manifest: string, games: number, draft: HomeDraft) => {
+  /** `files` : images qu'iBox joint depuis le disque (collections, cases Décoration, fond, étagères). */
+  shareLayout: async (title: string, manifest: string, games: number, draft: HomeDraft, files?: { art: { id: number; kinds: string[] }[]; wallpaper: boolean; shelf: boolean }, tiles: { id: string; bytes: Uint8Array }[] = []) => {
     if (!isTauri()) throw { message: "Disponible dans l’application Windows." };
     const { invoke } = await import("@tauri-apps/api/core");
     const layout = new TextEncoder().encode(manifest);
-    const body = new Uint8Array(draft.preview.length + layout.length + draft.thumb.length);
+    // images des cases Jeu à la fin du corps, annoncées dans `files.tiles` (iBox les met dans le zip joint)
+    const extra = files ? tiles : [];
+    const body = new Uint8Array(draft.preview.length + layout.length + draft.thumb.length + extra.reduce((n, t) => n + t.bytes.length, 0));
     body.set(draft.preview);
     body.set(layout, draft.preview.length);
-    body.set(draft.thumb, draft.preview.length + layout.length);
-    const post = { title, games, preview: draft.preview.length, layout: layout.length, thumb: draft.thumb.length };
+    let at = draft.preview.length + layout.length;
+    body.set(draft.thumb, at);
+    at += draft.thumb.length;
+    for (const t of extra) { body.set(t.bytes, at); at += t.bytes.length; }
+    const sent = files ? { ...files, tiles: extra.map((t) => ({ id: t.id, size: t.bytes.length })) } : undefined;
+    const post = { title, games, preview: draft.preview.length, layout: layout.length, thumb: draft.thumb.length, ...(sent ? { files: sent } : {}) };
     return invoke<{ id: string }>("community_share_layout", body, { headers: { "x-post": asciiJson(post) } });
   },
   /** Publications du jour ; null avec un serveur plus ancien (sans limite quotidienne). */

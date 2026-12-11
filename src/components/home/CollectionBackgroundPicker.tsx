@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useMemo, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button, Segmented } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -13,8 +12,9 @@ import { collectionWallpaperApi } from "@/services/wallpaper";
 import { isTauri } from "@/services/native";
 import { sound } from "@/services/sound";
 import { platformOnDevice } from "@/services/capabilities";
-import { FileTab, GameHero, GRID, PlatformHero, Tile, type Pic } from "./HomeBackgroundPicker";
-import { humanError } from "@/services/humanError";
+import { FileTab, GameHero, GRID, PlatformHero, Tile } from "./HomeBackgroundPicker";
+import { ArtSearchPanel } from "@/components/assets/ArtSearchPanel";
+import type { ArtPic } from "@/services/artSearch";
 
 type Tab = "gallery" | "file";
 const RANDOM: CollectionBackground = { type: "random" };
@@ -134,83 +134,21 @@ function Gallery({ current, choose }: { current: CollectionBackground; choose: (
   );
 }
 
-/** Galerie en ligne (SteamGridDB) : cherchée avec le même champ, dès qu'on s'arrête d'écrire. */
+/**
+ * Galerie en ligne, cherchée avec le même champ : la recherche commune (catalogue
+ * d'illustrations en tête, autres sources en dessous), fonds proposés en premier.
+ */
 function Online({ query, choose }: { query: string; choose: (bg: HomeBackground) => void }) {
-  const [hits, setHits] = useState<{ id: number; name: string }[]>();
-  const [game, setGame] = useState<{ id: number; name: string } | null>(null);
-  const [pics, setPics] = useState<Pic[]>();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    setGame(null);
-    setPics(undefined);
-    setHits(undefined);
-    setError("");
-    const q = query.trim();
-    if (q.length < 2 || !isTauri()) return;
-    let alive = true;
-    const timer = window.setTimeout(() => {
-      setBusy("search");
-      invoke<{ id: number; name: string }[]>("avatar_steam_search", { query: q })
-        .then((h) => alive && setHits(h), (e) => alive && setError(humanError(e)))
-        .finally(() => alive && setBusy(null));
-    }, 500);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [query]);
-  const open = async (hit: { id: number; name: string }) => {
-    setGame(hit);
-    setBusy("images");
-    setError("");
-    try { setPics(await invoke<Pic[]>("collection_sgdb_images", { id: hit.id, kind: "hero" })); }
-    catch (e) { setError(humanError(e)); }
-    finally { setBusy(null); }
-  };
-  const pick = async (pic: Pic) => {
-    setBusy(pic.url);
-    setError("");
-    try {
-      await collectionWallpaperApi.fromUrl(pic.url);
-      choose({ type: "file", stamp: Date.now(), label: game?.name });
-    } catch (e) {
-      sound.play("error");
-      setError(humanError(e));
-    } finally {
-      setBusy(null);
-    }
-  };
   if (!isTauri()) return null;
+  const pick = async (pic: ArtPic) => {
+    await collectionWallpaperApi.fromUrl(pic.url);
+    choose({ type: "file", stamp: Date.now() });
+  };
   return (
     <section className="mb-5">
       <h3 className="mb-2 text-[0.75rem] font-extrabold text-ink-soft">En ligne</h3>
-      {query.trim().length < 2 && <p className="text-[0.88rem] text-ink-soft">Écrivez le nom d’un jeu pour voir des milliers d’illustrations de la communauté.</p>}
-      {error && <p role="alert" className="mb-3 text-peach-deep">{/clé|key/i.test(error) ? "Ajoutez la clé gratuite de la galerie en ligne dans Paramètres › Vous › Services connectés pour l'utiliser." : error}</p>}
-      {busy === "search" && <p className="text-ink-soft">Recherche…</p>}
-      {hits && !game && (
-        <div className="flex flex-wrap gap-2">
-          {hits.map((h) => <Button key={h.id} onClick={() => void open(h)}>{h.name}</Button>)}
-          {hits.length === 0 && <p className="text-ink-soft">Aucun jeu trouvé.</p>}
-        </div>
-      )}
-      {game && (
-        <>
-          <div className="mb-3 flex items-center gap-2">
-            <Button size="md" icon="back" onClick={() => { setGame(null); setPics(undefined); }}>Résultats</Button>
-            <span className="font-display text-[1.05rem] font-semibold text-ink" data-no-i18n>{game.name}</span>
-          </div>
-          {busy === "images" && <p className="text-ink-soft">Chargement des illustrations…</p>}
-          <div className={GRID}>
-            {pics?.map((p) => (
-              <Tile key={p.url} active={false} label={busy === p.url ? "Téléchargement…" : undefined} title="Utiliser cette image" onClick={() => void pick(p)}>
-                <img src={p.thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
-              </Tile>
-            ))}
-          </div>
-          {pics?.length === 0 && <p className="text-ink-soft">Pas d’illustration pour ce jeu.</p>}
-        </>
-      )}
+      {query.trim().length < 2 && <p className="text-[0.88rem] text-ink-soft">Écrivez le nom d’un jeu ou d’une console pour voir des milliers d’illustrations de la communauté.</p>}
+      <ArtSearchPanel want="hero" query={query} onPicked={pick} />
     </section>
   );
 }

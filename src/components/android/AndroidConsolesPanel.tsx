@@ -4,7 +4,7 @@ import { getPlatform } from "@/domain/platforms";
 import { consoleInfo } from "@/domain/platformCatalog";
 import { useNav } from "@/app/navigation";
 import { useLibrary } from "@/services/library";
-import { androidEmulatorsApi, onAndroidResumed, useAndroidEmulators, type AndroidPlatformDetail } from "@/services/androidEmulators";
+import { androidEmulatorsApi, onAndroidResumed, useAndroidEmulators, type AndroidEmulatorUpdate, type AndroidGameChoice, type AndroidPlatformDetail } from "@/services/androidEmulators";
 import { sound } from "@/services/sound";
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { Button } from "@/components/ui/Button";
@@ -136,6 +136,7 @@ export function AndroidConsolesPanel() {
           </Button>
         </div>
       )}
+      <AndroidEmulatorUpdates />
       {choosing && (
         <AndroidEmulatorChooser
           platform={choosing}
@@ -147,17 +148,95 @@ export function AndroidConsolesPanel() {
   );
 }
 
-/** Émulateur par défaut d'une console : installés, choix automatique, BIOS, renvoi vers Platforms. */
-export function AndroidEmulatorChooser({ platform, onClose, onChanged }: { platform: string; onClose: () => void; onChanged: () => void }) {
+/**
+ * Mises à jour des émulateurs suivis sur GitHub (à la manière d'Obtainium) : vérifiées à la
+ * demande, proposées avec le fichier APK ou la page des versions. Android demande toujours
+ * l'accord du joueur pour installer.
+ */
+function AndroidEmulatorUpdates() {
+  const [list, setList] = useState<AndroidEmulatorUpdate[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const check = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setList(await androidEmulatorsApi.updates());
+      sound.play("select");
+    } catch (e) {
+      setError(humanError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fresh = list?.filter((u) => u.newer) ?? [];
+  return (
+    <section className="mt-6 flex flex-col gap-3 rounded-2xl bg-cream-deep/60 p-4" data-nav-group="android-emulator-updates">
+      <div className="flex flex-wrap items-center gap-3">
+        <Icon name="download" className="shrink-0 text-accent-text" />
+        <div className="min-w-0 flex-1">
+          <p className="font-display text-[1.1rem] font-semibold text-ink">Mises à jour des émulateurs</p>
+          <p className="text-[0.82rem] font-semibold text-ink-soft">
+            {list === null
+              ? "iBox compare vos émulateurs à leur dernière version publiée sur GitHub."
+              : fresh.length > 0
+                ? fresh.length > 1
+                  ? `${fresh.length} mises à jour disponibles`
+                  : "1 mise à jour disponible"
+                : list.length > 0
+                  ? "Vos émulateurs suivis sont à jour."
+                  : "Aucun émulateur installé n'est suivi sur GitHub (ceux du Play Store se mettent à jour par le Play Store)."}
+          </p>
+        </div>
+        <Button icon="sync" disabled={busy} onClick={() => void check()}>
+          {busy ? "Vérification…" : list ? "Vérifier à nouveau" : "Vérifier"}
+        </Button>
+      </div>
+      {error && <p className="rounded-lg bg-peach-soft px-4 py-2 text-[0.88rem] font-bold text-peach-deep">{error}</p>}
+      {list?.map((u) => (
+        <div key={u.package} className="flex flex-wrap items-center gap-3 rounded-xl bg-white/60 px-3 py-2.5">
+          <Icon name={u.newer ? "update" : u.error ? "alert" : "check"} className={u.newer ? "text-accent-text" : u.error ? "text-peach-deep" : "text-mint-deep"} />
+          <div className="min-w-0 flex-1">
+            <p data-no-i18n className="truncate font-bold text-ink">
+              {u.name}
+            </p>
+            <p className="text-[0.8rem] font-semibold text-ink-soft">
+              {u.error ?? `Installée : ${u.installed ?? "inconnue"} · publiée : ${u.latest ?? "inconnue"}`}
+            </p>
+          </div>
+          {(u.newer || u.newer === null) && !u.error && (
+            <Button icon="download" variant={u.newer ? "primary" : undefined} onClick={() => void androidEmulatorsApi.open(u.apk ?? u.page).catch((e) => setError(humanError(e)))}>
+              {u.apk ? "Télécharger" : "Voir les versions"}
+            </Button>
+          )}
+        </div>
+      ))}
+      {fresh.length > 0 && (
+        <p className="text-[0.8rem] font-semibold text-ink-soft">Android demande votre accord avant d'installer. Une application installée depuis le Play Store se met à jour par le Play Store.</p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Émulateur par défaut d'une console : installés, choix automatique, BIOS, renvoi vers Platforms.
+ * Avec `game` : émulateur de ce jeu seulement (fiche du jeu), « celui de la console » par défaut.
+ */
+export function AndroidEmulatorChooser({ platform, game, onClose, onChanged }: { platform: string; game?: { id: number; title: string }; onClose: () => void; onChanged: () => void }) {
   const go = useNav((s) => s.go);
   const [detail, setDetail] = useState<AndroidPlatformDetail | null>(null);
+  const [own, setOwn] = useState<AndroidGameChoice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const p = getPlatform(platform);
   const name = p?.shortName ?? platform;
+  const gameId = game?.id;
 
   const reload = useCallback(() => {
     androidEmulatorsApi.platform(platform).then(setDetail, (e: Error) => setError(e.message));
-  }, [platform]);
+    if (gameId !== undefined) androidEmulatorsApi.game(gameId).then(setOwn, (e: Error) => setError(e.message));
+  }, [platform, gameId]);
   useEffect(reload, [reload]);
   // la liste arrive après l'ouverture : le focus va sur l'option active
   useEffect(() => {
@@ -166,7 +245,7 @@ export function AndroidEmulatorChooser({ platform, onClose, onChanged }: { platf
 
   const choose = async (label: string | null) => {
     try {
-      await androidEmulatorsApi.choose(platform, label);
+      await (gameId !== undefined ? androidEmulatorsApi.gameChoose(gameId, label) : androidEmulatorsApi.choose(platform, label));
       sound.play("select");
       reload();
       onChanged();
@@ -178,30 +257,41 @@ export function AndroidEmulatorChooser({ platform, onClose, onChanged }: { platf
   // émulateurs autonomes d'abord, puis les cœurs de RetroArch (ordre d'ES-DE dans chaque groupe)
   const installed = [...(detail?.options.filter((o) => o.component) ?? [])].sort((a, b) => Number(b.standalone) - Number(a.standalone));
   const missing = new Set(detail?.options.filter((o) => !o.component).map((o) => o.emulator) ?? []);
-  const current = detail?.options.find((o) => o.label === detail.effective) ?? null;
+  // choix en cours : celui du jeu (fiche du jeu) ou celui de la console
+  const preferred = game ? (own?.preferred ?? null) : (detail?.preferred ?? null);
+  const effective = game ? (own?.effective ?? null) : (detail?.effective ?? null);
+  const current = detail?.options.find((o) => o.label === effective) ?? null;
+  const consoleName = detail?.options.find((o) => o.label === own?.console)?.name ?? null;
 
   return (
-    <Modal title={`Émulateur ${name}`} subtitle={current ? current.name : undefined} onClose={onClose} width="44rem">
+    <Modal title={game ? "Émulateur de ce jeu" : `Émulateur ${name}`} subtitle={game ? game.title : current ? current.name : undefined} onClose={onClose} width="44rem">
       {error && <p className="mb-3 rounded-lg bg-peach-soft px-4 py-2 text-[0.88rem] font-bold text-peach-deep">{error}</p>}
-      {!detail ? (
+      {!detail || (game && !own) ? (
         <p className="text-[0.92rem] font-semibold text-ink-soft">Recherche des émulateurs installés…</p>
       ) : (
         <div className="flex max-h-[62vh] flex-col gap-4 overflow-y-auto pr-1">
           <div data-nav-group={`android-choose-${platform}`} className="flex flex-col gap-2">
             <button
               data-focusable
-              data-autofocus={!detail.preferred || undefined}
+              data-autofocus={!preferred || undefined}
               onClick={() => void choose(null)}
               className="ibox-focusable flex items-center gap-3 rounded-xl bg-white/70 px-4 py-3 text-left ring-1 ring-ink/6 [--ring-radius:var(--radius-lg)]"
             >
-              <Icon name={detail.preferred ? "sparkle" : "check"} className={detail.preferred ? "text-ink-faint" : "text-mint-deep"} />
-              <span className="min-w-0 flex-1">
-                <span className="block font-bold text-ink">Automatique</span>
-                <span className="block text-[0.82rem] font-semibold text-ink-soft">iBox prend l'émulateur autonome installé, RetroArch en dernier.</span>
-              </span>
+              <Icon name={preferred ? "sparkle" : "check"} className={preferred ? "text-ink-faint" : "text-mint-deep"} />
+              {game ? (
+                <span className="min-w-0 flex-1">
+                  <span className="block font-bold text-ink">Celui de la console</span>
+                  <span className="block text-[0.82rem] font-semibold text-ink-soft">{consoleName ? `Aujourd'hui : ${consoleName}` : "Le même que les autres jeux de cette console."}</span>
+                </span>
+              ) : (
+                <span className="min-w-0 flex-1">
+                  <span className="block font-bold text-ink">Automatique</span>
+                  <span className="block text-[0.82rem] font-semibold text-ink-soft">iBox prend l'émulateur autonome installé, RetroArch en dernier.</span>
+                </span>
+              )}
             </button>
             {installed.map((o) => {
-              const active = !!detail.preferred && o.label === detail.effective;
+              const active = !!preferred && o.label === effective;
               return (
                 <button
                   key={o.label}
@@ -219,7 +309,7 @@ export function AndroidEmulatorChooser({ platform, onClose, onChanged }: { platf
                   </span>
                   {o.core &&
                     (active ? (
-                      <RetroArchCoreHint core={o.core} label={o.label} />
+                      <RetroArchCoreHint core={o.core} label={o.label} ready={o.coreReady} />
                     ) : (
                       <span data-no-i18n className="pl-9 font-mono text-[0.74rem] text-ink-faint">
                         {o.core}

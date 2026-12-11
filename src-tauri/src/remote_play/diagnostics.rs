@@ -131,10 +131,9 @@ mod win {
             .unwrap_or(0)
     }
 
+    /// Même test que le bandeau : le bus doit répondre, une clé de service seule ne suffit pas.
     fn vigem_installed() -> bool {
-        winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
-            .open_subkey(r"SYSTEM\CurrentControlSet\Services\ViGEmBus")
-            .is_ok()
+        crate::remote_play::pad_driver::installed()
     }
 
     unsafe fn gpus() -> windows::core::Result<Vec<Gpu>> {

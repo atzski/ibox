@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NATIVE_INDEX_BASE, applyNativePad, nativePads } from "./nativePad";
+import { NATIVE_INDEX_BASE, applyNativePad, firstConnectedPad, nativePads } from "./nativePad";
 import { PadProcessor } from "./gamepad";
 
 const state = (pressed: number[]) => ({
@@ -41,5 +41,19 @@ describe("relais natif de la manette", () => {
     applyNativePad(state([]));
     expect(applyNativePad({ index: 0, id: "", connected: false })).toBe(true);
     expect(nativePads()).toHaveLength(0);
+  });
+
+  it("l'invité d'un PC distant lit l'état brut, sans les appuis mémorisés pour la navigation", () => {
+    applyNativePad(state([]));
+    nativePads(true);
+    applyNativePad(state([0]));
+    applyNativePad(state([]));
+    // la navigation verrait encore l'appui bref ; le PC distant, lui, voit le bouton relâché
+    expect(nativePads()[0].buttons[0].pressed).toBe(true);
+    expect(firstConnectedPad()?.buttons[0].pressed).toBe(false);
+    applyNativePad(state([0]));
+    expect(firstConnectedPad()?.buttons[0].pressed).toBe(true);
+    applyNativePad({ index: 0, id: "", connected: false });
+    expect(firstConnectedPad()).toBeUndefined();
   });
 });

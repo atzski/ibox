@@ -42,7 +42,7 @@ export function MusicSettings() {
       </Group>
       <Group title="YouTube Music" icon="user">
         <Row label="Compte" note="Connectez-vous une fois dans la fenêtre YouTube Music : iBox garde la session sur ce PC, à part du reste de l’application.">
-          <Button icon="open" onClick={() => void music.connect()}>
+          <Button icon="play" onClick={() => void music.connect()}>
             Ouvrir YouTube Music
           </Button>
         </Row>

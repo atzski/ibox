@@ -49,7 +49,8 @@ export function PlatformSheet({ platformId }: { platformId: string }) {
   const info = consoleInfo(platformId);
   const android = usePlatform((p) => !!p.android);
   if (!info) return null;
-  return android ? <AndroidSheet info={info} /> : <Sheet info={info} />;
+  // Android : le PC n'a pas d'émulateur, sa fiche est celle de « Depuis mon PC » (§31)
+  return android && info.id !== "pc" ? <AndroidSheet info={info} /> : <Sheet info={info} />;
 }
 
 /** Android : les émulateurs Android de la console (table d'ES-DE) au lieu des émulateurs pour PC. */
@@ -86,7 +87,7 @@ function Sheet({ info, android }: { info: ConsoleInfo; android?: AndroidState })
 
   const loadRequirements = useCallback(() => {
     // Android : BIOS vérifiés par la fiche Android (AndroidEmulatorPanel)
-    if (android) return;
+    if (android || info.id === "pc") return;
     void emulatorsApi.requirements(info.id).then(setRequirements).catch(() => setRequirements([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info.id]);

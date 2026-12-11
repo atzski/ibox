@@ -710,6 +710,55 @@ pub mod commands {
         run(move || Ok(client()?.parent_gallery(parent_id, "logo", None).map_err(|e| e.to_string())?.items)).await
     }
 
+    /// Recherche commune des sélecteurs d'images : jeux, consoles et licences du catalogue
+    /// d'illustrations, d'un seul champ. Chaque liste peut être vide ; une clé absente est une erreur.
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct ArtCatalogHits {
+        games: Vec<iidb::ParentHit>,
+        platforms: Vec<iidb::PlatformHit>,
+        licences: Vec<iidb::CollectionCandidate>,
+    }
+
+    #[tauri::command]
+    pub async fn art_iidb_search(q: String) -> Result<ArtCatalogHits> {
+        let q = q.trim().chars().take(100).collect::<String>();
+        if q.chars().count() < 2 {
+            return Ok(ArtCatalogHits { games: vec![], platforms: vec![], licences: vec![] });
+        }
+        run(move || {
+            let c = client()?;
+            // jeux d'abord : une erreur (clé, réseau) s'arrête là ; consoles et licences sont un plus
+            let games = c.find_parents(&q, 12).map_err(|e| e.to_string())?;
+            let platforms = c.find_platforms(&q, 6).unwrap_or_default();
+            let licences = c.search_collections(&q).map(|mut l| { l.truncate(8); l }).unwrap_or_default();
+            Ok(ArtCatalogHits { games, platforms, licences })
+        })
+        .await
+    }
+
+    /// Images d'un jeu (`game`), d'une console (`platform`) ou d'une licence (`licence`) du
+    /// catalogue, groupées par type ; jamais de captures d'écran ni de sons.
+    #[tauri::command]
+    pub async fn art_iidb_images(kind: String, id: i64, types: Vec<String>) -> Result<Vec<iidb::ArtGroup>> {
+        // l'écran demande un type à la fois, le plus utile d'abord, et montre chaque groupe dès qu'il arrive
+        if types.is_empty() || types.len() > 8 || !types.iter().all(|t| iidb::allowed_type(&kind, t)) {
+            return Err("Type d'image inconnu.".into());
+        }
+        run(move || {
+            let c = client()?;
+            let mut out = Vec::new();
+            for t in &types {
+                let g = c.art_group(&kind, id, t).map_err(|e| e.to_string())?;
+                if !g.items.is_empty() {
+                    out.push(g);
+                }
+            }
+            Ok(out)
+        })
+        .await
+    }
+
     #[tauri::command]
     pub async fn collection_sgdb_images(app: AppHandle, id: u64, kind: String) -> Result<Vec<crate::metadata::steamgriddb::Image>> {
         let http = app.state::<MetadataState>().http.clone();
