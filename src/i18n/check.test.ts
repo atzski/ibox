@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error script Node sans types
-import { candidates, dictionaryKeys, knownExceptions, missingKeys } from "../../scripts/i18n-check.mjs";
+import { candidates, dictionaryKeys, hasKotlin, knownExceptions, missingKeys } from "../../scripts/i18n-check.mjs";
 import { translate } from "./index";
 
 /**
@@ -31,7 +31,8 @@ describe("contrôle des traductions", () => {
     expect(untranslated.filter((f) => !known.has(f.text)).map((f) => `${f.text}  ← ${f.where}`)).toEqual([]);
   });
 
-  it("la liste des exceptions ne garde que des textes encore là", () => {
+  // sans le natif Android (dépôt public), ses exceptions ne peuvent pas être retrouvées
+  it.skipIf(!hasKotlin())("la liste des exceptions ne garde que des textes encore là", () => {
     const still = new Set(untranslated.map((f) => f.text));
     expect([...known].filter((t) => !still.has(t))).toEqual([]);
   });

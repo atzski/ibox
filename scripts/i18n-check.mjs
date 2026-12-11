@@ -11,7 +11,7 @@
 //   - clés d'en.ts absentes ou vides dans les autres langues (ja.ts, pt-BR.ts).
 // Les exceptions (journaux, mots-clés, noms propres) sont dans src/i18n/check.known.json.
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -34,8 +34,14 @@ export function tsStrings() {
 }
 
 /** Messages du Kotlin qui arrivent à l'écran ; `$x` et `${…}` deviennent {0}, {1}… */
+/** Le natif Android n'est pas dans le dépôt public : ses textes ne sont alors pas contrôlés. */
+export function hasKotlin() {
+  return existsSync(join(root, "src-tauri/plugins/ibox-android/android/src/main/java"));
+}
+
 export function kotlinStrings() {
   const dir = join(root, "src-tauri/plugins/ibox-android/android/src/main/java");
+  if (!existsSync(dir)) return [];
   const files = [];
   (function walk(d) {
     for (const f of readdirSync(d)) {
