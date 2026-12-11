@@ -75,16 +75,20 @@ export function gameTint(game: Game | undefined, steam: boolean): [string, strin
  * Sans logo : le titre, en grand. Sans fond : un dégradé aux couleurs de la console, et l'icône
  * du jeu (RetroAchievements) floutée par CSS s'il n'est pas dans la bibliothèque.
  */
-export const GameArt = memo(function GameArt({ game, title, icon, steam = false, logoClass = "max-h-[62%] max-w-[78%]", titleClass = "text-[1.25rem]", bottom = "2.6rem" }: {
+export const GameArt = memo(function GameArt({ game, title, icon, steam = false, titleClass = "text-[1.25rem]", top = "0.75rem", bottom = "2.6rem", side = "11%" }: {
   game?: Game;
   title: string;
   /** Icône distante (RetroAchievements) : dernier recours pour la couleur du fond. */
   icon?: string;
   steam?: boolean;
-  logoClass?: string;
   titleClass?: string;
-  /** Place laissée en bas pour le texte de la carte. */
+  /**
+   * Zone libre du logo, marge comprise : sous ce qui est posé en haut de la carte (badge), au-dessus
+   * de son pied (texte, barre), et de chaque côté. Le logo y est centré et y tient entier.
+   */
+  top?: string;
   bottom?: string;
+  side?: string;
 }) {
   const backdrop = useBlurredBackdrop(game);
   const logo = useMediaUrl(game, "logo");
@@ -100,10 +104,15 @@ export const GameArt = memo(function GameArt({ game, title, icon, steam = false,
       ) : null}
       {/* voile : le logo et le texte restent lisibles sur n'importe quel fond */}
       <span className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(10,8,20,0.08),rgba(10,8,20,0.18)_45%,rgba(10,8,20,0.62))]" />
-      <span className="absolute inset-x-0 top-0 grid place-items-center px-4" style={{ bottom }}>
+      {/*
+        * La boîte couvre exactement la zone libre ; l'image la remplit et `object-fit: contain` la
+        * centre et la réduit : large, haute ou carrée, elle ne déborde jamais (pas de pourcentage de
+        * hauteur sur une piste de grille, qui laissait les grands logos à leur taille naturelle).
+        */}
+      <span className="absolute grid place-items-center" style={{ top, bottom, left: side, right: side }}>
         {logo && logoOk ? (
           <img src={logo} alt="" draggable={false} onError={() => setLogoOk(false)}
-            className={`ibox-art-in object-contain drop-shadow-[0_3px_10px_rgba(0,0,0,0.45)] ${logoClass}`} />
+            className="ibox-art-in absolute inset-0 size-full object-contain object-center drop-shadow-[0_3px_10px_rgba(0,0,0,0.45)]" />
         ) : (
           <span data-no-i18n className={`line-clamp-2 text-center font-display leading-tight font-semibold text-[#fff] drop-shadow-[0_2px_8px_rgba(0,0,0,0.55)] ${titleClass}`}>{title}</span>
         )}

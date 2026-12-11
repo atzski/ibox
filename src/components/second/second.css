@@ -91,7 +91,6 @@
 }
 .ibx2-stat-label { font-size: 0.7rem; font-weight: 700; color: var(--ibox-ink-soft); }
 .ibx2-stat-value { grid-column: 2; font-family: var(--font-display); font-weight: 700; font-size: 1rem; color: var(--ibox-ink); }
-.ibx2-summary { margin: 2px 0 0; font-size: 0.88rem; line-height: 1.4; color: var(--ibox-ink-soft); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* — raccourcis — */
 .ibx2-shortcuts { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; }

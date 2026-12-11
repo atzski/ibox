@@ -46,6 +46,7 @@ pub fn needed_with_margin(bytes: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn niveaux() {
@@ -58,13 +59,14 @@ mod tests {
 
     #[test]
     fn volume_le_plus_proche() {
-        let c = Path::new("C:\\");
-        let sd = Path::new("C:\\Essai\\Carte SD");
-        let roots = [c, sd];
-        assert_eq!(volume_of(Path::new("C:\\Roms\\snes"), &roots), Some(0));
-        assert_eq!(volume_of(Path::new("C:\\Essai\\Carte SD\\ROMs"), &roots), Some(1));
-        assert_eq!(volume_of(Path::new("D:\\Roms"), &roots), None);
+        // racines du système de la machine de test : `C:\` sous Windows, `/c` ailleurs
+        let (c, d) = if cfg!(windows) { (PathBuf::from("C:\\"), PathBuf::from("D:\\")) } else { (PathBuf::from("/c"), PathBuf::from("/d")) };
+        let sd = c.join("Essai").join("Carte SD");
+        let roots = [c.as_path(), sd.as_path()];
+        assert_eq!(volume_of(&c.join("Roms").join("snes"), &roots), Some(0));
+        assert_eq!(volume_of(&sd.join("ROMs"), &roots), Some(1));
+        assert_eq!(volume_of(&d.join("Roms"), &roots), None);
         // « Carte SDX » n'est pas dans « Carte SD » (composants entiers)
-        assert_eq!(volume_of(Path::new("C:\\Essai\\Carte SDX"), &roots), Some(0));
+        assert_eq!(volume_of(&c.join("Essai").join("Carte SDX"), &roots), Some(0));
     }
 }

@@ -483,6 +483,11 @@ mod tests {
         let conn = crate::db::open_in_memory().unwrap();
         let exe = tmp.path().join(if cfg!(windows) { "Dolphin.exe" } else { "dolphin-emu" });
         fs::write(&exe, b"MZ").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let disc = tmp.path().join("MP4.iso");
         let mut bytes = head(b"GMPE01", 0, 0);
         bytes.extend(vec![0u8; 64]);

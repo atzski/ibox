@@ -3,7 +3,6 @@ import { openOptions } from "@/input/options";
 import { favoriteOption } from "@/components/game/gameOptions";
 import { interfaceAsleep } from "@/services/attention";
 import { Achievements } from "@/components/game/Achievements";
-import { firstSentences } from "@/domain/sentences";
 import "./sheetB.css";
 import { PlayJournalFact } from "@/components/game/PlayJournal";
 import { SavesPanel } from "@/components/extras/SavesPanel";
@@ -223,8 +222,6 @@ export function PcGameSheet({ game }: { game: Game }) {
             // le détail des parties lancées depuis iBox, au bout des repères
             extra={<PlayJournalFact game={game} />}
           />
-          {/* trois phrases au plus, comme la fiche du bas (§43.17) */}
-          {game.description && <p data-no-i18n className="ibox-sheet-text">{firstSentences(game.description, 3)}</p>}
           <FileDetails rows={fileRows} />
         </motion.div>
         {/* Jouer et le favori à leur place, en bas de la colonne ; collés au pied quand elle défile (§43.32) */}

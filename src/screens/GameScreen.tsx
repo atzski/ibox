@@ -4,7 +4,6 @@ import { favoriteOption } from "@/components/game/gameOptions";
 import { saved } from "@/services/saved";
 import "./gameTools.css";
 import "./sheetB.css";
-import { firstSentences } from "@/domain/sentences";
 import { interfaceAsleep } from "@/services/attention";
 import { SPRING, TWEEN } from "@/motion/tokens";
 import { Achievements } from "@/components/game/Achievements";
@@ -400,8 +399,6 @@ function GameSheet({ game }: { game: Game }) {
         />
         {/* mises à jour et DLC Wii U / Switch rattachés au jeu, à installer dans l'émulateur */}
         <GameAddons game={game} />
-        {/* trois phrases au plus, comme la fiche du bas (§43.17) */}
-        {game.description && <p data-no-i18n className="ibox-sheet-text">{firstSentences(game.description, 3)}</p>}
         <FileDetails rows={fileRows} />
         </div>
         {/* Jouer et le favori à leur place, en bas de la colonne ; collés au pied quand elle défile (§43.32) */}

@@ -51,8 +51,12 @@ function isMargin(s: { mean: number; std: number }): boolean {
   return s.std < 6 && (s.mean > 232 || s.mean < 24);
 }
 
-/** Bandes uniformes claires ou sombres retirées des quatre bords (au plus `MAX_MARGIN` chacun). */
-export function trimMargins(p: Pixels): Crop {
+/**
+ * Bandes uniformes claires ou sombres retirées des quatre bords (au plus `MAX_MARGIN` chacun).
+ * `light: false` : seules les bandes sombres (fond du scanner) comptent, le blanc fait partie
+ * de l'image (fond blanc d'une tranche 3DS ou Wii).
+ */
+export function trimMargins(p: Pixels, { light = true }: { light?: boolean } = {}): Crop {
   const { width: w, height: h } = p;
   if (w < 8 || h < 8) return { ...FULL_CROP };
   const maxX = Math.floor(w * MAX_MARGIN);
@@ -62,10 +66,11 @@ export function trimMargins(p: Pixels): Crop {
   let y0 = 0;
   let y1 = h;
   // les coins (où deux marges de couleurs différentes se croisent) ne comptent pas
-  while (y0 < maxY && isMargin(lineStats(p, "y", y0, maxX, w - maxX))) y0++;
-  while (h - y1 < maxY && isMargin(lineStats(p, "y", y1 - 1, maxX, w - maxX))) y1--;
-  while (x0 < maxX && isMargin(lineStats(p, "x", x0, Math.max(y0, maxY), Math.min(y1, h - maxY)))) x0++;
-  while (w - x1 < maxX && isMargin(lineStats(p, "x", x1 - 1, Math.max(y0, maxY), Math.min(y1, h - maxY)))) x1--;
+  const margin = (s: { mean: number; std: number }) => isMargin(s) && (light || s.mean < 24);
+  while (y0 < maxY && margin(lineStats(p, "y", y0, maxX, w - maxX))) y0++;
+  while (h - y1 < maxY && margin(lineStats(p, "y", y1 - 1, maxX, w - maxX))) y1--;
+  while (x0 < maxX && margin(lineStats(p, "x", x0, Math.max(y0, maxY), Math.min(y1, h - maxY)))) x0++;
+  while (w - x1 < maxX && margin(lineStats(p, "x", x1 - 1, Math.max(y0, maxY), Math.min(y1, h - maxY)))) x1--;
   return { x0: x0 / w, x1: x1 / w, y0: y0 / h, y1: y1 / h };
 }
 
@@ -121,6 +126,23 @@ function peaksIn(profile: Float32Array, from: number, to: number): number[] {
   return out;
 }
 
+/** Rupture moins franche d'une petite fenêtre : le plus haut maximum local, nettement au-dessus du reste. */
+function softPeak(profile: Float32Array, from: number, to: number): number | null {
+  const a = Math.max(1, Math.floor(from));
+  const b = Math.min(profile.length - 2, Math.ceil(to));
+  if (b - a < 2) return null;
+  const values: number[] = [];
+  for (let x = a; x <= b; x++) values.push(profile[x]);
+  values.sort((u, v) => u - v);
+  const median = values[Math.floor(values.length / 2)];
+  let best: number | null = null;
+  for (let x = a; x <= b; x++) {
+    const v = profile[x];
+    if (v >= 0.3 && v - median >= 0.15 && v >= profile[x - 1] && v > profile[x + 1] && (best === null || v > profile[best])) best = x;
+  }
+  return best;
+}
+
 /**
  * Bords de la tranche d'un scan complet. `expected` : découpe d'après les proportions du boîtier
  * (`fullScanSplit`), en fractions de la zone utile `crop` (marges retirées).
@@ -163,10 +185,76 @@ export function findSpine(p: Pixels, expected: { backEnd: number; frontStart: nu
     if (dist <= spineW * 0.6 + cw * 0.01 && (!single || dist < single.dist)) single = { at: x + 1, edge, dist };
   }
   if (single) {
+    // l'autre bord, souvent moins franc (dos clair contre une tranche blanche), cherché tout près
+    // de sa place attendue avec un seuil plus bas
+    const other = single.edge === "l" ? single.at + spineW : single.at - spineW;
+    const near = softPeak(profile, other - 1 - spineW * 0.35, other - 1 + spineW * 0.35);
+    if (near !== null) {
+      const [l, r] = single.edge === "l" ? [single.at, near + 1] : [near + 1, single.at];
+      if (ok(l, r)) return { backEnd: l / w, frontStart: r / w, detected: true };
+    }
     const l = single.edge === "l" ? single.at : single.at - spineW;
     return { backEnd: l / w, frontStart: (l + spineW) / w, detected: false };
   }
   return fallback;
+}
+
+/** Part de la largeur où chercher, de chaque côté, une bande du dos ou de la face collée à la tranche. */
+const STRIP_REACH = 0.12;
+
+/**
+ * Zone utile d'une image de tranche seule (LaunchBox « Box - Spine », ScreenScraper…) : marges
+ * sombres du scanner retirées, puis bande du dos ou de la face restée collée à un bord, repérée
+ * par une rupture verticale franche près de ce bord (le reste de la bande est sans rupture).
+ * Le blanc des bords est gardé : c'est souvent le fond de la tranche, logo compris.
+ */
+export function spineBounds(p: Pixels): Crop {
+  const crop = trimMargins(p, { light: false });
+  const { width: w } = p;
+  const a = Math.floor(crop.x0 * w);
+  const b = Math.ceil(crop.x1 * w);
+  const reach = Math.max(3, Math.floor((b - a) * STRIP_REACH));
+  if (b - a < 12) return crop;
+  const profile = edgeProfile(p, crop);
+  // pic le plus net d'une plage ; la bande s'arrête au bout de son plateau, côté tranche
+  const strongest = (from: number, to: number) => {
+    let at = -1;
+    for (let x = Math.max(0, from); x <= Math.min(profile.length - 1, to); x++) if (profile[x] >= 0.3 && (at < 0 || profile[x] > profile[at])) at = x;
+    return at;
+  };
+  const left = strongest(a, a + reach - 1);
+  if (left >= 0) {
+    let x = left;
+    while (x + 1 < a + reach && profile[x + 1] >= profile[left] * 0.6) x++;
+    // la rupture est entre x et x + 2
+    crop.x0 = Math.min(x + 2, b - 1) / w;
+  }
+  const right = strongest(b - reach - 2, b - 3);
+  if (right >= 0) {
+    let x = right;
+    while (x - 1 > b - reach - 2 && profile[x - 1] >= profile[right] * 0.6) x--;
+    crop.x1 = Math.max(x + 1, Math.ceil(crop.x0 * w) + 1) / w;
+  }
+  return crop;
+}
+
+/**
+ * Partie d'une tranche (largeur `sw`, hauteur `sh`) posée sur une face de proportions `aspect`
+ * (largeur / hauteur) : toute la largeur est gardée, bords compris, et l'image est un peu étirée
+ * plutôt que rognée sur les côtés. Le haut et le bas ne sont coupés que si l'écart dépasse
+ * `stretch` ; les côtés seulement pour une image bien plus large que la face.
+ */
+export function spineSource(sw: number, sh: number, aspect: number, stretch = 1.3): { x: number; y: number; w: number; h: number } {
+  const ideal = sw / aspect;
+  if (sh > ideal * stretch) {
+    const h = ideal * stretch;
+    return { x: 0, y: (sh - h) / 2, w: sw, h };
+  }
+  if (sh < ideal / stretch) {
+    const w = sh * aspect * stretch;
+    return { x: (sw - w) / 2, y: 0, w, h: sh };
+  }
+  return { x: 0, y: 0, w: sw, h: sh };
 }
 
 /**

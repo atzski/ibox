@@ -584,10 +584,12 @@ mod tests {
     #[test]
     fn fichier_info_du_coeur() {
         let tmp = tempfile::tempdir().unwrap();
-        let exe = tmp.path().join("retroarch.exe");
+        let exe = tmp.path().join(if cfg!(windows) { "retroarch.exe" } else { "retroarch" });
         fs::write(&exe, b"MZ").unwrap();
+        // `cores` créé d'abord : sinon, sous Linux, ~/.config/retroarch/cores de la machine
+        fs::create_dir_all(tmp.path().join("cores")).unwrap();
         let cores = emu_profiles::cores_dir(&exe);
-        fs::create_dir_all(&cores).unwrap();
+        assert_eq!(cores, tmp.path().join("cores"));
         fs::create_dir_all(tmp.path().join("info")).unwrap();
         assert!(!core_info(&exe, "snes9x_libretro").installed);
         fs::write(cores.join(format!("snes9x_libretro.{}", core_ext())), b"core").unwrap();
@@ -660,8 +662,10 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
         }
+        // `cores` créé d'abord : sinon, sous Linux, ~/.config/retroarch/cores de la machine
+        fs::create_dir_all(tmp.join("RA").join("cores")).unwrap();
         let cores = emu_profiles::cores_dir(&exe);
-        fs::create_dir_all(&cores).unwrap();
+        assert_eq!(cores, tmp.join("RA").join("cores"));
         fs::write(cores.join(format!("snes9x_libretro.{}", core_ext())), b"core").unwrap();
         fs::create_dir_all(tmp.join("RA/info")).unwrap();
         fs::write(tmp.join("RA/info/snes9x_libretro.info"), "corename = \"Snes9x\"\ndisplay_version = \"1.62.3\"\n").unwrap();
@@ -689,8 +693,8 @@ mod tests {
         assert_eq!(host.manifest.core.version.as_deref(), Some("1.62.3"));
         assert_eq!(host.manifest.status, Status::Ready, "{:?}", host.manifest.problems);
         assert_eq!(host.game_path.as_deref(), Some(rom.as_path()));
-        // chemins comparés une fois résolus : le dossier temporaire peut être en nom court (RUNNER~1)
-        assert_eq!(host.exe.as_deref().map(|p| std::fs::canonicalize(p).unwrap()), Some(std::fs::canonicalize(&exe).unwrap()));
+        // chemins résolus : sur la CI Windows, le dossier temporaire est en nom court (RUNNER~1)
+        assert_eq!(host.exe.as_deref().map(|p| fs::canonicalize(p).unwrap()), Some(fs::canonicalize(&exe).unwrap()));
         assert_eq!(host.profile.max_players, 4);
         // le manifeste ne contient aucun chemin local
         let json = serde_json::to_string(&host.manifest).unwrap();

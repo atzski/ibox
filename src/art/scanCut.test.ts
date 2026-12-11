@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { findSpine, spineNeedsRotation, trimMargins, type Pixels } from "./scanCut";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
+import { edgeProfile, findSpine, spineBounds, spineNeedsRotation, spineSource, trimMargins, type Pixels } from "./scanCut";
 
 type RGB = [number, number, number];
 
@@ -105,5 +108,83 @@ describe("tranche couchée", () => {
   it("plus large que haute : tournée", () => {
     expect(spineNeedsRotation(1124, 96)).toBe(true);
     expect(spineNeedsRotation(96, 1124)).toBe(false);
+  });
+});
+
+// ——— Scans réels (retour d'essai 1.0.65 : tranches de Pokémon Y et Super Mario Galaxy 2) ———
+
+/** Image réelle de `testdata/` : RVB brut compressé, dimensions dans le nom (`nom.LxH.rgb.gz`). */
+function real(name: string): Pixels {
+  const [width, height] = name.match(/\.(\d+)x(\d+)\.rgb\.gz$/)!.slice(1).map(Number);
+  const rgb = gunzipSync(readFileSync(fileURLToPath(new URL(`./testdata/${name}`, import.meta.url))));
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0, j = 0; i < width * height; i++, j += 3) {
+    data[i * 4] = rgb[j];
+    data[i * 4 + 1] = rgb[j + 1];
+    data[i * 4 + 2] = rgb[j + 2];
+    data[i * 4 + 3] = 255;
+  }
+  return { data, width, height };
+}
+
+/** Bords de la tranche du scan GameTDB réduit à 480 px (profil des ruptures : pics en 225 et 251). */
+const EXPECTED_SMG2 = { backEnd: 226, frontStart: 252 };
+
+/** Face de tranche du boîtier 3D (`ART_SIZE.spine`). */
+const SPINE_FACE = 96 / 1124;
+
+describe("tranches réelles", () => {
+  it("Pokémon Y (3DS, LaunchBox) : rien n'est retiré, ni le logo 3DS en haut ni les bords blancs", () => {
+    const p = real("pokemon-y-3ds-spine.77x800.rgb.gz");
+    expect(spineBounds(p)).toEqual({ x0: 0, x1: 1, y0: 0, y1: 1 });
+    // toute la largeur sur la face (l'ancienne découpe en gardait 75 %, centrée)
+    const r = spineSource(77, 800, SPINE_FACE);
+    expect(r).toMatchObject({ x: 0, w: 77 });
+    expect(r.h).toBeGreaterThan(800 * 0.97);
+  });
+
+  it("Super Mario Galaxy 2 (Wii, LaunchBox) : la bande du dos collée à gauche est retirée, rien d'autre", () => {
+    const p = real("mario-galaxy-2-wii-spine.163x2147.rgb.gz");
+    const b = spineBounds(p);
+    // bande du dos : colonnes 0 à 6 ; le fond blanc et le titre commencent juste après
+    expect(b.x0 * 163).toBeGreaterThanOrEqual(6);
+    expect(b.x0 * 163).toBeLessThanOrEqual(9);
+    expect(b.x1).toBe(1);
+    expect(b.y0).toBe(0);
+    expect(b.y1).toBe(1);
+    // plus aucune rupture franche dans la tranche gardée près du bord gauche
+    const profile = edgeProfile(p, b);
+    const from = Math.ceil(b.x0 * 163);
+    expect(Math.max(...profile.slice(from, from + 20))).toBeLessThan(0.05);
+    // la largeur gardée va entière sur la face, la hauteur à peine étirée
+    const sw = 163 * (b.x1 - b.x0);
+    expect(spineSource(sw, 2147, SPINE_FACE)).toMatchObject({ x: 0, y: 0, w: sw, h: 2147 });
+  });
+
+  it("Super Mario Galaxy 2 (Wii, scan complet GameTDB) : tranche trouvée entre le dos et la face", () => {
+    const p = real("mario-galaxy-2-wii-full.480x319.rgb.gz");
+    const crop = trimMargins(p);
+    // proportions du boîtier Wii (fullScanSplit) : 14 mm sur 135 + 14 + 135
+    const spine = 14 / 284;
+    const cut = findSpine(p, { backEnd: (1 - spine) / 2, frontStart: (1 + spine) / 2 }, crop);
+    expect(cut.detected).toBe(true);
+    const px = (f: number) => f * 480;
+    // bords mesurés sur l'image, à ±2 px
+    expect(Math.abs(px(cut.backEnd) - EXPECTED_SMG2.backEnd)).toBeLessThanOrEqual(2);
+    expect(Math.abs(px(cut.frontStart) - EXPECTED_SMG2.frontStart)).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("spineSource", () => {
+  it("étire légèrement plutôt que de rogner les côtés, coupe le haut et le bas au-delà", () => {
+    expect(spineSource(100, 1000, 0.1)).toEqual({ x: 0, y: 0, w: 100, h: 1000 });
+    expect(spineSource(100, 1200, 0.1)).toEqual({ x: 0, y: 0, w: 100, h: 1200 });
+    const tall = spineSource(100, 2000, 0.1);
+    expect(tall.w).toBe(100);
+    expect(tall.h).toBeCloseTo(1300);
+    expect(tall.y).toBeCloseTo(350);
+    const wide = spineSource(300, 1000, 0.1);
+    expect(wide.h).toBe(1000);
+    expect(wide.w).toBeCloseTo(130);
   });
 });

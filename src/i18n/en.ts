@@ -7999,6 +7999,12 @@ export const STRINGS: Record<string, string> = {
   "Les tranches sont découpées en suivant l’image, sans marges ni déformation. Nouvelle source ScreenScraper pour les tranches, les dos et les boîtiers complets : ajoutez votre compte ScreenScraper dans Paramètres › Jaquettes et informations pour aller plus vite.": "Spines are cut by following the image, without margins or stretching. New ScreenScraper source for spines, backs and full cases: add your ScreenScraper account in Settings › Covers and information to go faster.",
   "Émulateurs : plus de choix": "Emulators: more choice",
   "Chaque console propose plus d’émulateurs et de cœurs. Sous Windows et Linux, le cœur RetroArch qui manque s’installe tout seul au lancement, vérifié, puis le jeu démarre.": "Every console offers more emulators and cores. On Windows and Linux, a missing RetroArch core installs itself at launch, verified, then the game starts.",
+  "Des tranches entières": "Whole spines",
+  "La tranche des boîtiers n’est plus rognée ni décalée : elle garde toute sa largeur, sans bout de dos ou de face collé sur le bord. Vos boîtiers sont repeints au premier lancement.": "Case spines are no longer cropped or shifted: they keep their full width, with no strip of the back or front stuck to the edge. Your cases are repainted on first launch.",
+  "Des fiches plus épurées": "Cleaner game pages",
+  "La description du jeu quitte la fiche : place à la jaquette, aux actions et à vos infos de jeu.": "The game description leaves the game page, making room for the cover, the actions and your play info.",
+  "Logos centrés dans Succès": "Centered logos in Achievements",
+  "Dans l’onglet Succès, le logo de chaque jeu est centré et tient entier dans sa carte, sans déborder sur la progression.": "In the Achievements tab, each game's logo is centered and fits whole in its card, without spilling over the progress.",
 };
 
 /** Former name of the dictionary (scripts and tests). */

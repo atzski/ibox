@@ -7673,4 +7673,10 @@ export const STRINGS: Record<string, string> = {
   "Les tranches sont découpées en suivant l’image, sans marges ni déformation. Nouvelle source ScreenScraper pour les tranches, les dos et les boîtiers complets : ajoutez votre compte ScreenScraper dans Paramètres › Jaquettes et informations pour aller plus vite.": "背表紙は画像に沿って切り出され、余白もゆがみもありません。背表紙・裏面・ケース全体の新しい取得元として ScreenScraper を追加しました。設定 › カバーと情報 で ScreenScraper アカウントを追加すると、より速くなります。",
   "Émulateurs : plus de choix": "エミュレーターの選択肢が増加",
   "Chaque console propose plus d’émulateurs et de cœurs. Sous Windows et Linux, le cœur RetroArch qui manque s’installe tout seul au lancement, vérifié, puis le jeu démarre.": "どのゲーム機でも、選べるエミュレーターとコアが増えました。Windows と Linux では、足りない RetroArch コアが起動時に自動でインストール・検証され、そのままゲームが始まります。",
+  "Des tranches entières": "背表紙をまるごと",
+  "La tranche des boîtiers n’est plus rognée ni décalée : elle garde toute sa largeur, sans bout de dos ou de face collé sur le bord. Vos boîtiers sont repeints au premier lancement.": "ケースの背表紙が切れたりずれたりしなくなりました。幅はそのままで、裏面や表面の一部が端に残ることもありません。ケースは最初の起動時に描き直されます。",
+  "Des fiches plus épurées": "すっきりしたゲームページ",
+  "La description du jeu quitte la fiche : place à la jaquette, aux actions et à vos infos de jeu.": "ゲームの説明文をゲームページから外し、カバー、操作、プレイ情報を大きく見せます。",
+  "Logos centrés dans Succès": "実績のロゴを中央に",
+  "Dans l’onglet Succès, le logo de chaque jeu est centré et tient entier dans sa carte, sans déborder sur la progression.": "実績タブでは、各ゲームのロゴがカードの中央に収まり、進行状況に重なることはありません。",
 };

@@ -60,7 +60,6 @@
   content: attr(aria-label); order: 1; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 :is(.ibx2-sheet-main, .ibx2-sheet-keys) > * > svg, .ibx2-sheet-keys > .ibox-game-tools > * > svg { width: 1.2em; height: 1.2em; flex: none; }
-.ibox-sheet-text { font-size: 1rem; line-height: 1.5; color: color-mix(in srgb, var(--color-ink) 86%, transparent); white-space: pre-line; margin: 0; }
 /* colonne étroite de la fiche à un écran : repères plus serrés, la valeur passe à la ligne au lieu d'être coupée */
 @layer utilities {
   .ibox-sheet-b > dl.flex-wrap > div { padding: .6rem .7rem; gap: .5rem !important; }

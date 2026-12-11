@@ -7,7 +7,6 @@ import { stageAmbientGame } from "@/app/shellState";
 import { Backdrop } from "@/components/shell/Backdrop";
 import { input } from "@/input/InputController";
 import { relativeDay } from "@/domain/text";
-import { firstSentences } from "@/domain/sentences";
 import { formatPlayTime } from "@/services/launcher";
 import { PlatformGlyph } from "@/components/platform/PlatformGlyph";
 import { Achievements } from "@/components/game/Achievements";
@@ -36,8 +35,8 @@ import type { SecondSheet } from "./model";
 /**
  * Fiche du jeu sur l'écran du bas (deux écrans, accueil en bas, docs/ANDROID.md §43.13). L'écran du
  * haut garde le fond, le logo, le boîtier 3D, Jouer et Favori ; ici, sur le fond du jeu : le temps
- * de jeu et le journal, les succès, SmartConfig, les outils (Images, Plus), les compléments, la
- * description et les informations du fichier. Mêmes pièces que la fiche d'un seul écran
+ * de jeu et le journal, les succès, SmartConfig, les outils (Images, Plus), les compléments et
+ * les informations du fichier (plus de description). Mêmes pièces que la fiche d'un seul écran
  * (`screens/GameScreen.tsx`) : la base reste en haut, ses appels y sont relayés (`remote.ts`).
  *
  * Manette : elle reste en haut ; bas depuis Jouer amène la croix ici (touches rejouées), haut
@@ -193,8 +192,6 @@ function PcDetails({ game }: { game: Game }) {
           />
         )}
       </div>
-      {/* trois phrases au plus, comme les consoles (§43.17) */}
-      {game.description && <p data-no-i18n className="ibx2-sheet-text">{firstSentences(game.description, 3)}</p>}
       <FileDetails rows={rows} />
       {correcting && <CorrectionModal game={game} onClose={() => setCorrecting(false)} />}
       {editingMedia && game.dbId !== undefined && <MediaModal game={game} onClose={() => setEditingMedia(false)} />}
@@ -250,7 +247,6 @@ function AndroidDetails({ game }: { game: Game }) {
           {!game.missing && <Button variant="ghost" tone="red" icon="trash" className="!h-10 !px-4" disabled={busy} onClick={() => void uninstall()}>Désinstaller</Button>}
         </div>
       )}
-      {game.description && <p data-no-i18n className="ibx2-sheet-text">{firstSentences(game.description, 3)}</p>}
       <FileDetails rows={[["Développeur", game.developer], ["Éditeur", game.publisher]]} />
       {correcting && <CorrectionModal game={game} onClose={() => setCorrecting(false)} />}
       {editingMedia && <MediaModal game={game} onClose={() => setEditingMedia(false)} />}
@@ -314,8 +310,6 @@ function Details({ game }: { game: Game }) {
         )}
       </div>
       <GameAddons game={game} />
-      {/* trois phrases au plus : un résumé, pas un pavé (§43.17) */}
-      {game.description && <p data-no-i18n className="ibx2-sheet-text">{firstSentences(game.description, 3)}</p>}
       <FileDetails rows={rows} />
       {correcting && <CorrectionModal game={game} onClose={() => setCorrecting(false)} />}
       {editingMedia && <MediaModal game={game} onClose={() => setEditingMedia(false)} />}

@@ -743,6 +743,11 @@ mod tests {
         let conn = crate::db::open_in_memory().unwrap();
         let exe = tmp.path().join(if cfg!(windows) { "PPSSPPWindows64.exe" } else { "PPSSPP" });
         fs::write(&exe, b"MZ").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let game = tmp.path().join("mhfu.iso");
         fs::write(&game, psp_iso(&sfo("ULUS10391", "1.01"))).unwrap();
         conn.execute("INSERT INTO folders (id, path, added_at) VALUES (1, 'x', 'x')", []).unwrap();

@@ -7673,4 +7673,10 @@ export const STRINGS: Record<string, string> = {
   "Les tranches sont découpées en suivant l’image, sans marges ni déformation. Nouvelle source ScreenScraper pour les tranches, les dos et les boîtiers complets : ajoutez votre compte ScreenScraper dans Paramètres › Jaquettes et informations pour aller plus vite.": "As lombadas são recortadas seguindo a imagem, sem margens nem distorção. Nova fonte ScreenScraper para lombadas, versos e caixas completas: adicione sua conta ScreenScraper em Configurações › Capas e informações para ir mais rápido.",
   "Émulateurs : plus de choix": "Emuladores: mais opções",
   "Chaque console propose plus d’émulateurs et de cœurs. Sous Windows et Linux, le cœur RetroArch qui manque s’installe tout seul au lancement, vérifié, puis le jeu démarre.": "Cada console oferece mais emuladores e núcleos. No Windows e no Linux, o núcleo do RetroArch que falta se instala sozinho ao iniciar, verificado, e o jogo começa.",
+  "Des tranches entières": "Lombadas inteiras",
+  "La tranche des boîtiers n’est plus rognée ni décalée : elle garde toute sa largeur, sans bout de dos ou de face collé sur le bord. Vos boîtiers sont repeints au premier lancement.": "A lombada das caixas não é mais cortada nem deslocada: mantém toda a largura, sem pedaço do verso ou da capa grudado na borda. Suas caixas são repintadas na primeira inicialização.",
+  "Des fiches plus épurées": "Páginas de jogo mais limpas",
+  "La description du jeu quitte la fiche : place à la jaquette, aux actions et à vos infos de jeu.": "A descrição do jogo sai da página, abrindo espaço para a capa, as ações e suas informações de jogo.",
+  "Logos centrés dans Succès": "Logos centralizados em Conquistas",
+  "Dans l’onglet Succès, le logo de chaque jeu est centré et tient entier dans sa carte, sans déborder sur la progression.": "Na aba Conquistas, o logo de cada jogo fica centralizado e inteiro no cartão, sem invadir o progresso.",
 };

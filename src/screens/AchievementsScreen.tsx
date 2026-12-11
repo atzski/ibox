@@ -334,7 +334,7 @@ function NextGoals({ entries, onGame }: { entries: Entry[]; onGame: (source: Sou
               className="ibox-focusable relative overflow-hidden rounded-[1.6rem] bg-white text-left shadow-[var(--shadow-slab)] [--ring-radius:26px]"
             >
               <span className="relative block h-[7rem]">
-                <GameArt game={g.libGame} title={g.title} icon={g.icon} steam={g.source === "steam"} bottom="0.5rem" />
+                <GameArt game={g.libGame} title={g.title} icon={g.icon} steam={g.source === "steam"} top="2.55rem" bottom="0.7rem" />
                 <span className="absolute top-2.5 left-2.5"><SourceChip source={g.source} /></span>
               </span>
               <span className="block px-4 pt-3 pb-3.5">
@@ -451,7 +451,7 @@ function GamesGrid({ entries, loading, error, onGame }: { entries: Entry[]; load
 function CardsSkeleton() {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(16.5rem,1fr))] gap-3">
-      {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="ibox-shimmer h-[8.5rem] rounded-[1.4rem]" />)}
+      {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="ibox-shimmer h-[9rem] rounded-[1.4rem]" />)}
     </div>
   );
 }
@@ -468,9 +468,9 @@ function GameCard({ g, index, onClick }: { g: Entry; index: number; onClick: () 
       whileHover={{ y: -3 }}
       transition={{ ...SPRING.smooth, delay: Math.min(index, 12) * 0.02 }}
       onClick={onClick}
-      className="ibox-focusable ibox-ach-card relative h-[8.5rem] overflow-hidden rounded-[1.4rem] text-left shadow-[var(--shadow-slab)] [--ring-radius:22px]"
+      className="ibox-focusable ibox-ach-card relative h-[9rem] overflow-hidden rounded-[1.4rem] text-left shadow-[var(--shadow-slab)] [--ring-radius:22px]"
     >
-      <GameArt game={g.libGame} title={g.title} icon={g.icon} steam={g.source === "steam"} bottom="2.7rem" />
+      <GameArt game={g.libGame} title={g.title} icon={g.icon} steam={g.source === "steam"} top="2.55rem" bottom="2.85rem" titleClass="text-[1.05rem]" />
       <span className="absolute top-2.5 left-2.5"><SourceChip source={g.source} /></span>
       {done && <span className="absolute top-2.5 right-2.5"><AwardRibbon award={g.award ?? "mastered"} small /></span>}
       <span className="absolute inset-x-3.5 bottom-2.5 block">
@@ -644,7 +644,7 @@ function GameHeader({ d, libGame, source }: { d: RaGameDetail; libGame?: Game; s
       {done && <Confetti />}
       <div className="relative flex flex-wrap items-center gap-6 p-6">
         <span className="relative block h-[9rem] w-[16rem] shrink-0 overflow-hidden rounded-[1.4rem] shadow-[var(--shadow-slab-sm)]">
-          <GameArt game={libGame} title={d.title} icon={d.icon} steam={source === "steam"} bottom="0.75rem" titleClass="text-[1.35rem]" />
+          <GameArt game={libGame} title={d.title} icon={d.icon} steam={source === "steam"} top="0.9rem" bottom="0.9rem" titleClass="text-[1.35rem]" />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">

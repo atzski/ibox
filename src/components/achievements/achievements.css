@@ -8,4 +8,4 @@
   .ibox-art-in { animation: none; }
 }
 /* longues listes : les cartes hors de l'écran ne sont ni mises en page ni peintes */
-.ibox-ach-card { content-visibility: auto; contain-intrinsic-size: auto 8.5rem; }
+.ibox-ach-card { content-visibility: auto; contain-intrinsic-size: auto 9rem; }

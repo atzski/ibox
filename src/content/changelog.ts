@@ -10,6 +10,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.0.66",
+    date: "2026-12-11",
+    highlights: [
+      { icon: "front", title: "Des tranches entières", text: "La tranche des boîtiers n’est plus rognée ni décalée : elle garde toute sa largeur, sans bout de dos ou de face collé sur le bord. Vos boîtiers sont repeints au premier lancement." },
+      { icon: "shelf", title: "Des fiches plus épurées", text: "La description du jeu quitte la fiche : place à la jaquette, aux actions et à vos infos de jeu." },
+      { icon: "trophy", title: "Logos centrés dans Succès", text: "Dans l’onglet Succès, le logo de chaque jeu est centré et tient entier dans sa carte, sans déborder sur la progression." },
+    ],
+  },
+  {
     version: "1.0.65",
     date: "2026-12-11",
     highlights: [

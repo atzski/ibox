@@ -315,7 +315,10 @@ pub fn update(conn: &Connection, id: i64, name: &str, args: &[String], fullscree
         return Err(LaunchError::Invalid("Les arguments doivent contenir {rom} (le fichier du jeu) ou {dir} (son dossier).".into()));
     }
     for core in cores.values() {
-        if core.contains(['/', '\\']) || core.contains("..") || !core.to_lowercase().ends_with(".dll") {
+        // `.dll` partout (nom de référence) ; `.so` sous Linux : c'est ce que liste `emulator_cores`
+        // et ce qu'enregistre `add` pour un cœur déjà présent
+        let lower = core.to_lowercase();
+        if core.contains(['/', '\\']) || core.contains("..") || !(lower.ends_with(".dll") || lower.ends_with(".so")) {
             return Err(LaunchError::Invalid(format!("Cœur invalide : {core}")));
         }
     }
@@ -563,7 +566,9 @@ mod tests {
         add(&conn, dolphin.to_str().unwrap()).unwrap();
         assert_eq!(core_need(&conn, 1).unwrap(), None, "Dolphin n'a pas de cœur");
         let ra = tmp.path().join("RetroArch").join(if cfg!(windows) { "retroarch.exe" } else { "retroarch" });
-        fs::create_dir_all(ra.parent().unwrap()).unwrap();
+        // dossier `cores` à côté du programme : sans lui, sous Linux, `cores_dir` désigne le
+        // vrai ~/.config/retroarch/cores de la machine
+        fs::create_dir_all(ra.parent().unwrap().join("cores")).unwrap();
         fs::write(&ra, b"MZ").unwrap();
         #[cfg(unix)]
         {
@@ -587,7 +592,7 @@ mod tests {
         assert_eq!(read(&conn, emu.id).unwrap().cores.get("snes").map(String::as_str), Some("snes9x_libretro.dll"));
         assert_eq!(core_need(&conn, 2).unwrap().map(|n| n.core), Some("snes9x_libretro".into()));
         let cores = profiles::cores_dir(&ra);
-        fs::create_dir_all(&cores).unwrap();
+        assert_eq!(cores, ra.parent().unwrap().join("cores"));
         fs::write(cores.join(profiles::core_file("snes9x_libretro.dll")), b"MZ").unwrap();
         assert_eq!(core_need(&conn, 2).unwrap(), None);
         assert_eq!(core_need(&conn, 99).unwrap(), None);
@@ -624,6 +629,9 @@ mod tests {
         let mut bad = BTreeMap::new();
         bad.insert("n64".to_string(), r"..\..\evil.dll".to_string());
         assert!(update(&conn, emu.id, "D", &["{rom}".into()], true, &bad).is_err());
+        let mut so = BTreeMap::new();
+        so.insert("n64".to_string(), "mupen64plus_next_libretro.so".to_string());
+        assert!(update(&conn, emu.id, "D", &["{rom}".into()], true, &so).is_ok(), "cœur Linux");
 
         fs::remove_file(&rom).unwrap();
         assert!(matches!(plan(&conn, 1), Err(LaunchError::GameMissing(_))));

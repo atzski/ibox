@@ -4,7 +4,7 @@ import { bandLabels, mediaMention, pcStores } from "@/domain/pcBand";
 import { caseFor } from "@/three/cases/caseSpecs";
 import { MOTIFS } from "./motifs";
 import type { ArtAssets, Palette } from "./assets";
-import { spineNeedsRotation, findSpine, trimMargins, FULL_CROP, type Crop, type Pixels } from "./scanCut";
+import { spineNeedsRotation, findSpine, trimMargins, spineBounds, spineSource, FULL_CROP, type Crop, type Pixels } from "./scanCut";
 import { alpha, fitTitle, hashString, luminance, mixHex, mulberry32, shade, vGradient, wrapText, type Ctx } from "./paint";
 
 /**
@@ -679,25 +679,33 @@ function paintBack(game: Game, a: ArtAssets, dims: { w: number; h: number } = AR
 
 // ——— Tranche ———
 
+/** Tranche posée sur toute la face, bords compris (`spineSource` : étirée plutôt que rognée). */
+function drawSpine(ctx: Ctx, src: Source, w: number, h: number, region: Region) {
+  const [fx0, fx1, fy0 = 0, fy1 = 1] = region;
+  const r = spineSource(src.width * (fx1 - fx0), src.height * (fy1 - fy0), w / h);
+  ctx.drawImage(src, src.width * fx0 + r.x, src.height * fy0 + r.y, r.w, r.h, 0, 0, w, h);
+}
+
 function paintSpine(game: Game, a: ArtAssets, dims: { w: number; h: number } = ART_SIZE.spine): PaintCanvas {
   const { w, h } = dims;
   const [c, ctx] = makeCanvas(w, h);
   if (a.spine) {
-    const region = regionOf(marginsOf(a.spine));
+    const px = pixelsOf(a.spine);
+    const region = regionOf(px ? spineBounds(px) : FULL_CROP);
     const sw = a.spine.width * (region[1] - region[0]);
     const sh = a.spine.height * (region[3]! - region[2]!);
     if (spineNeedsRotation(sw, sh) && w < h) {
-      // tranche fournie couchée : un quart de tour (lecture de haut en bas), puis recadrée
+      // tranche fournie couchée : un quart de tour (lecture de haut en bas)
       ctx.save();
       ctx.translate(w, 0);
       ctx.rotate(Math.PI / 2);
-      drawCover(ctx, a.spine, 0, 0, h, w, region);
+      drawSpine(ctx, a.spine, h, w, region);
       ctx.restore();
-    } else drawCover(ctx, a.spine, 0, 0, w, h, region);
+    } else drawSpine(ctx, a.spine, w, h, region);
     return c;
   }
   if (a.full) {
-    drawCover(ctx, a.full, 0, 0, w, h, scanLayout(game.platformId, a.full).spine);
+    drawSpine(ctx, a.full, w, h, scanLayout(game.platformId, a.full).spine);
     return c;
   }
 

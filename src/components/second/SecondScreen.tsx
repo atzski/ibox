@@ -258,7 +258,6 @@ function GameCardView({ game, launching }: { game: SecondGame; launching: boolea
           <Stat icon="play" label="Parties" value={String(game.playCount ?? 0)} />
           {last && <Stat icon="history" label="Dernière partie" value={last.toLocaleDateString(document.documentElement.lang || "fr", { day: "numeric", month: "short" })} />}
         </div>
-        {game.summary && <p className="ibx2-summary" data-raw>{game.summary}</p>}
         <div className="ibx2-actions">
           <Tap className="ibox-btn ibox-btn-primary ibx2-btn ibx2-btn-primary" onTap={() => send({ type: "game", action: "play" })} label="Jouer" disabled={launching}>
             <Icon name="play" size="1.1em" />
