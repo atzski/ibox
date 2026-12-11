@@ -201,7 +201,7 @@ function Build-Linux([string]$dest) {
     & $wsl -d $Distro -u root -- bash -lc "tr -d '\r' < '$script' > /root/ibox-release.sh && bash /root/ibox-release.sh release"
     if ($LASTEXITCODE -ne 0) { throw "Échec de la construction Linux (code $LASTEXITCODE). Rien n'est publié." }
   } finally {
-    foreach ($var in $vars) { [Environment]::SetEnvironmentVariable($var, $saved[$var]) }
+    foreach ($var in $vars) { if ($null -eq $saved[$var] -or $saved[$var] -eq "") { Remove-Item -LiteralPath "Env:$var" -ErrorAction SilentlyContinue } else { [Environment]::SetEnvironmentVariable($var, $saved[$var]) } }
   }
 }
 
@@ -282,7 +282,7 @@ if (-not $Publish) {
     npx tauri build --bundles nsis
     if ($LASTEXITCODE -ne 0) { throw "Échec de la compilation Tauri (code $LASTEXITCODE)." }
   } finally {
-    foreach ($var in $saved.Keys) { [Environment]::SetEnvironmentVariable($var, $saved[$var]) }
+    foreach ($var in $saved.Keys) { if ($null -eq $saved[$var] -or $saved[$var] -eq "") { Remove-Item -LiteralPath "Env:$var" -ErrorAction SilentlyContinue } else { [Environment]::SetEnvironmentVariable($var, $saved[$var]) } }
     Pop-Location
   }
 

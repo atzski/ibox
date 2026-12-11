@@ -101,7 +101,7 @@ function Build-AndroidRelease {
     & (Join-Path $Root "scripts\android-build.ps1") -Target aarch64 -Release | Out-Host
     if (-not $?) { throw "Échec de la construction Android. Rien n'est publié." }
   } finally {
-    foreach ($var in $vars) { [Environment]::SetEnvironmentVariable($var, $saved[$var]) }
+    foreach ($var in $vars) { if ($null -eq $saved[$var] -or $saved[$var] -eq "") { Remove-Item -LiteralPath "Env:$var" -ErrorAction SilentlyContinue } else { [Environment]::SetEnvironmentVariable($var, $saved[$var]) } }
   }
 
   $built = Join-Path $Root "src-tauri\gen\android\app\build\outputs\apk\arm64\release\app-arm64-release.apk"
